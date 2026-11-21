@@ -124,11 +124,39 @@ pub fn is_user_correspondence_send(
         || message_id.starts_with("peer-rank:")
         || message_id.starts_with("push1-")
         || message_id.starts_with("fh")
+        // Фоновые «тихие» кадры: видеоаватары, гифки/стикеры, видео-кружки
+        // собеседника, отклики, отметки о прочтении. Всё это летит и тогда,
+        // когда человек ничего не отправлял, и открывать по ним 15-секундное
+        // окно радио/STUN/mDNS/PEX — значит держать телефон на связи без
+        // единой человеческой отправки. Отчёт `сервер7` (2026-11-21): 40 окон
+        // отправки при 0 сообщениях в чате.
+        || chat_id.starts_with("avatar-video-announce:")
+        || chat_id.starts_with("avatar-video-ready:")
     {
         return false;
     }
+    // Явная подсказка Android в транспортном ID (`eph1-…`) означает служебный
+    // кадр: `message_kind` уже говорит об этом, но проверяем ещё раз до разбора
+    // тела — тело может быть запечатано как обычная переписка.
     crate::network::relay_queue::message_kind(message_id, trimmed, payload)
         == crate::network::relay_queue::RelayPayloadKind::Correspondence
+}
+
+/// Открывает ли ВЫЗОВ замок «человек что-то отправил», а не сама полезность кадра.
+///
+/// User-initiated retry (`refresh_retention`) historically opened the gate
+/// unconditionally. That was wrong for background callers: Android's outbox
+/// pump, deletion/custody repair and control-message retries all call
+/// `retryMessage`, and each such call bought a 15-second radio window plus a
+/// blocking helper attempt — while no person had typed anything. The frame
+/// itself decides now; the retry flag only keeps its real meaning (refresh the
+/// absolute relay retention).
+pub fn is_user_activity_send(
+    message_id: &str,
+    chat_id: &str,
+    payload: &[u8],
+) -> bool {
+    is_user_correspondence_send(message_id, chat_id, payload)
 }
 
 #[derive(Debug, Default)]
@@ -281,6 +309,32 @@ mod tests {
             "chat-alice",
             b"APU1|sealed-rank-broadcast",
         ));
+        // Фоновые кадры видеоаватара: собеседник их не ждёт как переписку, и
+        // человек в этот момент ничего не отправлял (отчёт сервер7: 40 окон
+        // отправки при 0 сообщениях в чате).
+        assert!(!is_user_correspondence_send(
+            "avatar-video-announce:00000000-0000-4000-8000-000000000003",
+            "pk_alice",
+            b"APUGRP1|avv1|an|pk_alice||0|1|1700000000000",
+        ));
+        assert!(!is_user_correspondence_send(
+            "avatar-video-ready:00000000-0000-4000-8000-000000000004",
+            "pk_alice",
+            b"APUGRP1|avv1|rd|pk_alice|deadbeef",
+        ));
+    }
+
+    #[test]
+    fn a_background_retry_does_not_open_the_radio_window_by_itself() {
+        // Фоновые досылки (насос очереди, удаление, сверка кастодии) зовут
+        // retryMessage: сам факт повтора больше не открывает окно — его
+        // открывает только настоящая переписка.
+        assert!(!is_user_activity_send(
+            "eph1-00000000-0000-4000-8000-000000000005",
+            "chat-alice",
+            b"APU1|sealed-control",
+        ));
+        assert!(is_user_activity_send("msg-1", "chat-alice", b"APU1|sealed-chat"));
     }
 
     #[test]

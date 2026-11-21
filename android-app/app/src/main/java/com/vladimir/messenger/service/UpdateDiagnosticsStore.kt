@@ -171,8 +171,9 @@ object UpdateDiagnosticsStore {
     fun snapshot(context: Context): UpdateDiagnosticFacts {
         val preferences = prefs(context)
         val (allowed, channelEnabled, channelImportance) = notificationState(context)
+        val currentVersion = preferences.getString(KEY_CURRENT_VERSION, "").orEmpty()
         return UpdateDiagnosticFacts(
-            currentVersion = preferences.getString(KEY_CURRENT_VERSION, "").orEmpty(),
+            currentVersion = currentVersion,
             latestVersion = preferences.getString(KEY_LATEST_VERSION, "").orEmpty(),
             lastCheckAtMs = preferences.getLong(KEY_LAST_CHECK_AT, 0L),
             checkDurationMs = preferences.getLong(KEY_CHECK_DURATION, -1L).takeIf { it >= 0L },
@@ -198,8 +199,41 @@ object UpdateDiagnosticsStore {
                 null
             },
             startupWaitMs = preferences.getLong(KEY_STARTUP_WAIT_MS, -1L).takeIf { it >= 0L },
-            pendingOfficialVersion = preferences.getString(KEY_PENDING_OFFICIAL_VERSION, "").orEmpty(),
+            pendingOfficialVersion = pendingOfficial(context, currentVersion),
         )
+    }
+
+    /**
+     * Версия, которую «официальный» канал всё ещё предлагает поставить.
+     *
+     * Пусто, если она уже не новее установленной. Иначе в «Логах» навсегда
+     * остаётся след давно обновлённого телефона: отчёт `сервер1` (2026-11-21)
+     * показывал `pending_official_version=v11.74.555` при работающей
+     * `v11.74.558` — то есть запись положили до обновления и снять её было
+     * некому. Устаревшую отметку здесь же и стираем: повторно она не нужна.
+     */
+    private fun pendingOfficial(context: Context, currentVersion: String): String {
+        val preferences = prefs(context)
+        val stored = preferences.getString(KEY_PENDING_OFFICIAL_VERSION, "").orEmpty()
+        if (stored.isBlank()) return ""
+        val current = preferences.getString(KEY_CURRENT_VERSION, "").orEmpty()
+        // Установленная версия известна самому приложению; отчёт берёт её из
+        // BuildConfig, поэтому сверяем с обоими и не зависим от порядка записи.
+        val newer = isVersionNewerForReport(context, stored)
+            || (currentVersion.isNotBlank() && isVersionNewer(currentVersion, stored)) ||
+            (current.isNotBlank() && isVersionNewer(current, stored))
+        if (!newer) {
+            preferences.edit().remove(KEY_PENDING_OFFICIAL_VERSION).apply()
+            return ""
+        }
+        return stored
+    }
+
+    private fun isVersionNewerForReport(context: Context, pending: String): Boolean {
+        val installed = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+        return installed.isNotBlank() && isVersionNewer(installed, pending)
     }
 
     private fun notificationState(context: Context): Triple<Boolean?, Boolean?, Int?> {

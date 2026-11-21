@@ -148,6 +148,95 @@ fn mqtt_link_set_error(error: String) {
     MQTT_LINK.last_error_ms.store(unix_ms(), Ordering::Relaxed);
 }
 
+/// Ошибка вторичного канала: в строке состояния её видно только тогда, когда
+/// основной канал действительно не работает.
+///
+/// Отчёт с телефона 2026-11-21 (пять устройств, `v11.74.558`): у всех пяти в
+/// «Логах» стояло «Брокер: на связи, подтверждена 8 с назад; 14 с назад была
+/// ошибка: вторичный: Websocket: HTTP error: 500 Internal Server Error».
+/// Основной канал был жив всё это время: ошибку записал вторичный, а снимать её
+/// было некому — ConnAck основного не трогал чужую запись. Человек читал это как
+/// «связь сломана» и шёл пересоздавать ключи.
+fn mqtt_link_error_is_secondary(error: &str) -> bool {
+    error.starts_with("вторичный:")
+}
+
+/// Основной брокер подтвердил связь: запись вторичного канала больше не
+/// описывает состояние связи и снимается. Чужая ошибка (основная) остаётся.
+fn mqtt_link_clear_secondary_error() {
+    if let Ok(mut slot) = MQTT_LINK.last_error.lock() {
+        if mqtt_link_error_is_secondary(&slot) {
+            slot.clear();
+            MQTT_LINK.last_error_ms.store(0, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Похоже ли падение вторичного канала на отказ САМОГО моста, а не сети.
+///
+/// HTTP 5xx на рукопожатии WebSocket означает, что до сервера мы дошли, а он
+/// отказал: `wss://p2p-relay.apuchat.workers.dev/mqtt` вернул 500 (Durable
+/// Object не поднялся, лимит SQLite свободного тарифа, деплой). Такую поломку
+/// переподключением не лечат: в отчёте `сервер7` за 1 ч 45 мин вторичный
+/// канал долбил сломанный Worker каждые 30 с (и каждый `wake_reconnect` от
+/// смены сети будил его раньше срока) — это десятки лишних TLS-рукопожатий и
+/// пробуждений радио на ровном месте.
+fn secondary_error_is_server_failure(error: &str) -> bool {
+    error.contains("HTTP error: 5")
+        || error.contains("HTTP error: 4")
+        || error.contains("server_unavailable")
+}
+
+/// Потолок паузы вторичного канала при отказе самого моста.
+///
+/// 10 минут: пока Worker болен, второй канал бесполезен, а основного хватает.
+/// Если владелец передеплоит Worker, телефон вернётся к мосту сам — минуты
+/// ожидания для резервного канала приемлемы, секунды штурма — нет.
+const MQTT_SECONDARY_SERVER_FAILURE_BACKOFF_MAX_SECS: u64 = 600;
+
+/// Сколько раз подряд резервный канал получил отказ самого моста (HTTP 4xx/5xx
+/// на рукопожатии). Счётчик только для журнала: строку о таком отказе пишем
+/// первый раз и дальше степенями двойки, а не на каждой попытке.
+static MQTT_SECONDARY_SERVER_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+/// Сколько успешных постановок в очередь уже напечатано (см. `MQTT FANOUT QUEUED`).
+static MQTT_FANOUT_LOGGED: AtomicU64 = AtomicU64::new(0);
+
+/// Сколько пауз вторичного канала уже напечатано (см. `MQTT SECONDARY STATUS`).
+static MQTT_SECONDARY_BACKOFF_LOGGED: AtomicU64 = AtomicU64::new(0);
+
+/// Сколько входящих публикаций за процесс пишем в logcat подробно, прежде чем
+/// перейти на степени двойки. Строка на каждый кадр превращала «Логи» в
+/// 91 852 строки за полтора часа и заметно грела процессор.
+const MQTT_IN_LOG_FIRST: u64 = 64;
+static MQTT_IN_LOGGED: AtomicU64 = AtomicU64::new(0);
+
+/// Тела входящих публикаций в logcat: по умолчанию выключены (это шифротекст).
+/// Владелец или разработчик включает их на время разбора, а не всегда.
+static MQTT_LOG_PAYLOADS: AtomicBool = AtomicBool::new(false);
+
+/// Включить/выключить печать тел входящих MQTT-публикаций в logcat.
+///
+/// По умолчанию выключено: в отчёте «Логи» тела и так скрыты, а печать
+/// шифротекста на каждый кадр стоит процессорного времени (см. `MQTT IN`).
+pub fn set_mqtt_payload_logging(enabled: bool) {
+    MQTT_LOG_PAYLOADS.store(enabled, Ordering::Relaxed);
+    tracing::info!("MQTT: payload logging {}", if enabled { "on" } else { "off" });
+}
+
+/// Следующая пауза вторичного канала.
+///
+/// Отказ моста растёт быстрее и до большего потолка, чем сетевая ошибка: у
+/// Worker нет причин «отойти» через полминуты, а у мобильной сети — есть.
+fn next_secondary_backoff(current_secs: u64, server_failure: bool) -> u64 {
+    let base = next_reconnect_backoff(current_secs);
+    if !server_failure {
+        return base;
+    }
+    base.saturating_mul(2)
+        .clamp(2, MQTT_SECONDARY_SERVER_FAILURE_BACKOFF_MAX_SECS)
+}
+
 /// Память о том, что прямой TCP в этой сети режется (рукопожатие проходит,
 /// а данные умирают): следующий выбор брокера начинается сразу с WSS-моста.
 /// Ставится автоматически серией ошибок подряд, снимается после получаса
@@ -510,16 +599,34 @@ async fn forward_incoming_publish(
         return Ok(());
     }
 
-    tracing::info!(
-        "MQTT IN: broker={} topic={} payload_len={} payload={:?}",
-        broker_id,
-        topic,
-        payload.len(),
-        String::from_utf8_lossy(payload)
-            .chars()
-            .take(200)
-            .collect::<String>()
-    );
+    // Тело входящей публикации — шифротекст, а печать его на КАЖДЫЙ кадр стоила
+    // процессору больше, чем сам кадр: отчёт `сервер7` (2026-11-21) показал
+    // `MQTT_входящие=91 852` за 1 ч 45 мин при `CPU 135 %`. Строка с топиком и
+    // длиной остаётся (по ней «Логи» считают входящие), но пишется не на каждый
+    // кадр: первые [MQTT_IN_LOG_FIRST] и дальше степени двойки. Тело — только по
+    // явному запросу отладки ([set_mqtt_payload_logging]).
+    let seen = MQTT_IN_LOGGED.fetch_add(1, Ordering::Relaxed) + 1;
+    let log_this = seen <= MQTT_IN_LOG_FIRST || seen.is_power_of_two();
+    if log_this {
+        tracing::info!(
+            "MQTT IN: broker={} topic={} payload_len={} total={}",
+            broker_id,
+            topic,
+            payload.len(),
+            seen
+        );
+        if MQTT_LOG_PAYLOADS.load(Ordering::Relaxed) {
+            tracing::info!(
+                "MQTT IN BODY: broker={} topic={} payload={:?}",
+                broker_id,
+                topic,
+                String::from_utf8_lossy(payload)
+                    .chars()
+                    .take(200)
+                    .collect::<String>()
+            );
+        }
+    }
     let ingress_kind = classify_mqtt_ingress(&topic, payload);
     let remaining_capacity = event_tx.capacity();
     if mqtt_ingress_disposition(
@@ -1144,11 +1251,19 @@ impl MqttTransport {
                 failures.join(",")
             );
         } else {
-            tracing::info!(
-                "MQTT FANOUT QUEUED: operation={} brokers={} max_fanout=2",
-                operation,
-                outcome.queued.len()
-            );
+            // Успешная постановка в очередь — самый частый случай (18 282
+            // пересылки за 1 ч 45 мин в отчёте `сервер7`, 2026-11-21), и она
+            // не сообщает ничего, кроме «канал работает». Пишем первую и
+            // дальше степени двойки; отказы и деградация — всегда.
+            let seen = MQTT_FANOUT_LOGGED.fetch_add(1, Ordering::Relaxed) + 1;
+            if should_log_bounded_counter(seen) {
+                tracing::info!(
+                    "MQTT FANOUT QUEUED: operation={} brokers={} max_fanout=2 total={}",
+                    operation,
+                    outcome.queued.len(),
+                    seen
+                );
+            }
         }
         Ok(outcome)
     }
@@ -1388,18 +1503,59 @@ impl MqttTransport {
                             // канал сейчас жив: вторичный TCP (1883) на мобильной сети часто
                             // режется оператором, и эта помеха не должна выглядеть в настройках
                             // как отказ основного соединения.
+                            //
+                            // Отказ самого моста (HTTP 500/4xx на рукопожатии) — другое
+                            // дело: он означает, что резервного канала сейчас не будет
+                            // вообще. Об этом стоит сказать один раз в журнал, но не в
+                            // строку состояния связи: основной канал в это время работает,
+                            // и человек не должен читать «ошибка» рядом с «на связи».
+                            let server_failure = secondary_error_is_server_failure(&error.to_string());
                             if !eventloop_primary_for_secondary.is_ready() {
                                 mqtt_link_set_error(format!("вторичный: {}", error));
+                            } else if server_failure {
+                                let total = MQTT_SECONDARY_SERVER_FAILURES
+                                    .fetch_add(1, Ordering::Relaxed)
+                                    + 1;
+                                if should_log_bounded_counter(total) {
+                                    tracing::warn!(
+                                        "MQTT SECONDARY STATUS: broker=secondary state=backoff reason=bridge_unavailable total={} primary=ready (основной канал работает; резервный вернётся сам)",
+                                        total
+                                    );
+                                }
                             }
                             secondary_liveness.mark_poll_error();
                             secondary_liveness.mark_backoff();
-                            tracing::warn!(
-                                "MQTT SECONDARY STATUS: broker=secondary state=backoff retry_in={}s error={}",
+                            let retry_in = next_secondary_backoff(
                                 reconnect_backoff_secs,
-                                error
+                                server_failure,
                             );
-                            RECONNECT_WAKE.wait(reconnect_backoff_secs, &mut reconnect_generation).await;
-                            reconnect_backoff_secs = next_reconnect_backoff(reconnect_backoff_secs);
+                            // Строка на каждую попытку — это тот же шум, что и
+                            // `MQTT IN` на каждый кадр: в отчётах четырёх
+                            // телефонов (2026-11-21) она шла каждые 30 секунд
+                            // часами. Пишем первую, степени двойки и каждую смену
+                            // характера ошибки (сеть ↔ отказ моста).
+                            let backoff_seen = MQTT_SECONDARY_BACKOFF_LOGGED
+                                .fetch_add(1, Ordering::Relaxed)
+                                + 1;
+                            if should_log_bounded_counter(backoff_seen) {
+                                tracing::warn!(
+                                    "MQTT SECONDARY STATUS: broker=secondary state=backoff retry_in={}s total={} error={}",
+                                    retry_in,
+                                    backoff_seen,
+                                    error
+                                );
+                            }
+                            RECONNECT_WAKE.wait(retry_in, &mut reconnect_generation).await;
+                            // Сетевые ошибки идут обычной лестницей (1, 2, 4 … 30 с),
+                            // отказ моста сразу начинается с удвоенной и растёт до
+                            // MQTT_SECONDARY_SERVER_FAILURE_BACKOFF_MAX_SECS: штурм
+                            // сломанного Worker каждые 30 с — лишние рукопожатия и
+                            // пробуждения радио без единого шанса на успех.
+                            reconnect_backoff_secs = if server_failure {
+                                retry_in
+                            } else {
+                                next_reconnect_backoff(reconnect_backoff_secs)
+                            };
                         }
                     }
                 }
@@ -1555,6 +1711,10 @@ impl MqttTransport {
                         }
                         eventloop_liveness.mark_connack();
                         mqtt_link_mark_connack();
+                        // Ошибка вторичного канала не описывает связь, пока
+                        // основной жив: снимаем её здесь, иначе одна неудача
+                        // резервного моста висит в «Логах» часами.
+                        mqtt_link_clear_secondary_error();
                         eventloop_liveness.mark_forwarding();
                         if event_tx
                             .send(MqttNotification::ConnectionAcknowledged(connection_token))

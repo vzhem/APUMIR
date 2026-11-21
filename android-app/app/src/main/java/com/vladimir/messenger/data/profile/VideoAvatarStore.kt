@@ -57,18 +57,53 @@ object VideoAvatarStore {
      */
     fun set(context: Context, path: String?, caption: String = "", circle: Boolean = true) {
         val active = path?.takeIf { it.isNotBlank() }
+        val previous = _path.value
+        val previousCircle = _circle.value
+        val storedCaption = if (active == null) "" else caption.take(VideoAvatarPolicy.MAX_CAPTION_CHARS)
+        write(context, active, storedCaption, circle)
+        // Контакты узнают о новом ролике (или его снятии) сразу, а не к следующему
+        // анонсу: мост к координатору обмена видеоаватарами.
+        //
+        // Только когда ролик ДЕЙСТВИТЕЛЬНО сменился (или человек сменил форму
+        // показа — её видно в кружке у собеседника). Каждое зеркальное
+        // обновление подписи/формы (ProfileMirror), каждая установка того же
+        // пути и повторный `set` из редактора раньше объявляли видео заново
+        // всем контактам. Отчёт `сервер7` (2026-11-21): «объявления: принято
+        // 17 123, не ушло сразу 49 259» — то есть объявления уходили чаще,
+        // чем раз в две минуты, и каждое публиковалось в брокер.
+        if (previous != active || previousCircle != circle) {
+            com.vladimir.messenger.data.avatavideo.AvatarVideoGossip.onMyVideoChanged(context)
+        }
+    }
+
+    /**
+     * Записать видеоаватар, приехавший ЗЕРКАЛОМ со второго устройства.
+     *
+     * Отличие от [set] ровно одно и важное: объявления контактам здесь нет.
+     * Второе устройство той же личности — не новый ролик для друзей, и
+     * повторный анонс на каждое зеркальное обновление профиля превращался в
+     * шторм служебных кадров (см. [set]).
+     */
+    fun setMirrored(context: Context, path: String?, caption: String, circle: Boolean) {
+        val active = path?.takeIf { it.isNotBlank() }
+        write(
+            context,
+            active,
+            if (active == null) "" else caption.take(VideoAvatarPolicy.MAX_CAPTION_CHARS),
+            circle,
+        )
+    }
+
+    private fun write(context: Context, active: String?, storedCaption: String, circle: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY, active.orEmpty())
-            .putString(KEY_CAPTION, if (active == null) "" else caption.take(VideoAvatarPolicy.MAX_CAPTION_CHARS))
+            .putString(KEY_CAPTION, storedCaption)
             .putBoolean(KEY_CIRCLE, circle)
             .apply()
         _path.value = active
-        _caption.value = if (active == null) "" else caption.take(VideoAvatarPolicy.MAX_CAPTION_CHARS)
+        _caption.value = storedCaption
         _circle.value = circle
-        // Контакты узнают о новом ролике (или его снятии) сразу, а не к следующему
-        // анонсу: мост к координатору обмена видеоаватарами.
-        com.vladimir.messenger.data.avatavideo.AvatarVideoGossip.onMyVideoChanged(context)
     }
 
     /** Убрать видеоаватар, не трогая обычную картинку. */

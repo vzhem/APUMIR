@@ -1168,22 +1168,10 @@ class ChatRepository @Inject constructor(
     /** ACKs only acknowledge our outgoing rows; an old ACK cannot downgrade READ. */
     suspend fun markOutgoingMessageDelivered(messageId: String): Boolean {
         if (messageId.isBlank()) return false
-        val target = messageDao.getMessageById(messageId)
-        val targetKind = when {
-            target == null -> "unknown"
-            !target.isFromMe -> "not_mine"
-            target.status in setOf(
-                MessageStatus.PENDING.name,
-                MessageStatus.QUEUED_OFFLINE.name,
-                MessageStatus.SENT.name,
-                MessageStatus.FAILED.name,
-                MessageStatus.LOCAL_FILE.name,
-                MessageStatus.FILE_EXPIRED.name,
-            ) -> "matched"
-            else -> "terminal"
-        }
-        com.vladimir.messenger.data.diagnostics.TransferDiagnostics
-            .noteDeliveryAckTarget(targetKind)
+        // Служебные кадры (eph1-/push1-) считаются отдельно: строки в чате у них
+        // нет по устройству, и «ACK без локальной строки» — не про них.
+        com.vladimir.messenger.data.receipt.DeliveryAckTarget
+            .classifyAndCount(database, messageId)
         val changed = messageDao.markOutgoingMessageDelivered(messageId) > 0
         // Диагностика: подтверждение — единственное доказательство, что
         // собеседник ПОЛУЧИЛ сообщение. Считаем только настоящую смену

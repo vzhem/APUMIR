@@ -2399,21 +2399,18 @@ class FileTransferReceiver(
         )
     }
 
-    /**
-     * Повтор ACK по личным входящим, которые ещё не собраны. После обрыва
-     * прямого канала отправитель ждёт contiguous ACK, а единственное
-     * подтверждение могло застрять в очереди — без напоминания окно стоит.
-     */
+    /** Повтор ACK по личным входящим, которые ещё не собраны (шаг — IncomingReminderPolicy). */
     suspend fun remindIncompleteIncoming() {
         mutex.withLock {
             val now = nowMs()
-            for (row in transferDao.getActiveIncoming(now)) {
-                val last = ackRemindedAt[row.transferId]
-                if (last != null && now - last < INVENTORY_INTERVAL_MS) continue
+            val active = transferDao.getActiveIncoming(now)
+            // Завершённые передачи не должны держать отметки всё время жизни
+            // процесса: их переносили сюда, а убирать было некому.
+            ackRemindedAt.keys.retainAll(active.mapTo(HashSet()) { it.transferId })
+            for (row in active) {
+                if (!IncomingReminderPolicy.due(now, row.updatedAtMs, ackRemindedAt[row.transferId])) continue
                 ackRemindedAt[row.transferId] = now
-                val contiguous = contiguousPrefixes[row.transferId]
-                    ?: discoverContiguousPrefix(row.transferId)
-                sendFileAck(row.transferId, contiguous)
+                sendFileAck(row.transferId, contiguousPrefixes[row.transferId] ?: discoverContiguousPrefix(row.transferId))
             }
         }
     }
@@ -2435,7 +2432,7 @@ class FileTransferReceiver(
         /** Инвентарь (этап 8) охватывает не больше стольких недостающих кусков за раз. */
         const val MAX_INVENTORY_CHUNKS = 4096
         /** Инвентарь хранителям - не чаще, чем раз в столько (подтверждения идут и так на каждый кусок). */
-        const val INVENTORY_INTERVAL_MS = 10_000L
+        const val INVENTORY_INTERVAL_MS = IncomingReminderPolicy.INTERVAL_MS
         /** Хранитель, от которого столько не было кусков (а просили), в дележе не участвует. */
         const val HOLDER_STALE_MS = 45_000L
         /** Сидов общей копии файла группы (K2), у которых качаем одновременно; лишние предложения - без ответа. */

@@ -375,6 +375,8 @@ object Counters {
     const val MSG_ACK_TARGET_NOT_MINE = "msg_ack_target_not_mine"
     /** ACK correlation: a local row exists but is already terminal/unexpected. */
     const val MSG_ACK_TARGET_TERMINAL = "msg_ack_target_terminal"
+    /** ACK на служебный кадр: строки в чате нет по устройству, это не «ACK без строки». */
+    const val MSG_ACK_TARGET_SERVICE = "msg_ack_target_service"
 
     /** Попытки открыть sealed-пакеты: не уникальные сообщения и не доказанная потеря. */
     const val MSG_IN_NOT_OPENED = "msg_in_not_opened"
@@ -669,9 +671,6 @@ object DiagnosticsReport {
 
     private const val MAX_JOURNAL_LINES = 240
 
-    /** Ошибка брокера свежая — её показываем в сводке, даже если связь уже есть. */
-    private const val FRESH_ERROR_SEC = 300
-
     /** Текст, который владелец копирует и присылает разработчику. */
     fun render(
         facts: DiagnosticsFacts,
@@ -739,40 +738,7 @@ object DiagnosticsReport {
         }
         lines += network
 
-        // ── Брокер сообщений ────────────────────────────────────────────────
-        val mqtt = MqttLinkText.parse(facts.mqttLine)
-        lines += when {
-            mqtt == null -> DiagnosticsLine(
-                DiagnosticsLevel.INFO,
-                "Брокер",
-                "ядро ещё не выбирало путь связи",
-            )
-            mqtt.connected && mqtt.errorAgoSec != null && mqtt.errorAgoSec <= FRESH_ERROR_SEC ->
-                DiagnosticsLine(
-                    DiagnosticsLevel.WARN,
-                    "Брокер",
-                    "на связи, подтверждена ${MqttLinkText.humanAgo(mqtt.connAckAgoSec ?: 0)} · ${mqtt.path}; " +
-                        "${MqttLinkText.humanAgo(mqtt.errorAgoSec)} была ошибка: " +
-                        MqttLinkText.humanError(mqtt.errorText),
-                )
-            mqtt.connected -> DiagnosticsLine(
-                DiagnosticsLevel.OK,
-                "Брокер",
-                "на связи, подтверждена ${MqttLinkText.humanAgo(mqtt.connAckAgoSec ?: 0)} · ${mqtt.path}",
-            )
-            mqtt.connAckAgoSec != null -> DiagnosticsLine(
-                DiagnosticsLevel.WARN,
-                "Брокер",
-                "был перебой ${MqttLinkText.humanAgo(mqtt.errorAgoSec ?: 0)} — подключаемся сами · ${mqtt.path}",
-            )
-            mqtt.errorAgoSec != null -> DiagnosticsLine(
-                DiagnosticsLevel.WARN,
-                "Брокер",
-                "нет ответа ${MqttLinkText.humanAgo(mqtt.errorAgoSec)} " +
-                    "(${MqttLinkText.humanError(mqtt.errorText)}) · ${mqtt.path}",
-            )
-            else -> DiagnosticsLine(DiagnosticsLevel.INFO, "Брокер", "подключаемся… · ${mqtt.path}")
-        }
+        lines += brokerSummaryLine(facts)
 
         // ── Ядро ────────────────────────────────────────────────────────────
         lines += CoreDiagnosticStage.summary(facts)
@@ -959,9 +925,7 @@ object DiagnosticsReport {
             facts.peerKeyChangedAtMs > 0L -> DiagnosticsLine(
                 DiagnosticsLevel.WARN,
                 "Сообщения",
-                "подписанный ключ собеседника не совпал с закреплённым; " +
-                    "проверьте его личность по другому каналу перед обновлением QR" +
-                    ageSuffix(facts, facts.peerKeyChangedAtMs, "замечено"),
+                keyMismatchSummaryLine(facts, ageSuffix(facts, facts.peerKeyChangedAtMs, "замечено")),
             )
             // Самая дорогая для владельца картина: свои сообщения уходят и
             // подтверждаются, а входящих нет ни одного.
@@ -1148,6 +1112,7 @@ object DiagnosticsReport {
         appendLine("ACK без локальной строки=${c[Counters.MSG_ACK_TARGET_UNKNOWN] ?: 0L}")
         appendLine("ACK по строке не с этого телефона=${c[Counters.MSG_ACK_TARGET_NOT_MINE] ?: 0L}")
         appendLine("ACK по уже завершённой/неподходящей строке=${c[Counters.MSG_ACK_TARGET_TERMINAL] ?: 0L}")
+        appendLine("ACK на служебный кадр (без строки по устройству)=${c[Counters.MSG_ACK_TARGET_SERVICE] ?: 0L}")
         appendLine("отложено (ожидает связь/ключи; число попыток)=${c[Counters.MSG_QUEUED_OFFLINE] ?: 0L}")
         appendLine("не ушло (узел отказал или нет сети)=${c[Counters.MSG_SEND_FAILED] ?: 0L}")
         appendLine("последнее входящее=${lastSeenText(facts, facts.lastIncomingAtMs)}")
@@ -1320,12 +1285,9 @@ object DiagnosticsReport {
             Counters.CORE_FAILURES,
             Counters.MSG_IN,
             Counters.MSG_OUT,
-            Counters.MSG_ACK,
-            Counters.MSG_ACK_TARGET_MATCHED,
-            Counters.MSG_ACK_TARGET_UNKNOWN,
-            Counters.MSG_ACK_TARGET_NOT_MINE,
-            Counters.MSG_ACK_TARGET_TERMINAL,
-            Counters.MSG_IN_NOT_OPENED,
+            Counters.MSG_ACK, Counters.MSG_ACK_TARGET_MATCHED, Counters.MSG_ACK_TARGET_UNKNOWN,
+            Counters.MSG_ACK_TARGET_NOT_MINE, Counters.MSG_ACK_TARGET_TERMINAL,
+            Counters.MSG_ACK_TARGET_SERVICE, Counters.MSG_IN_NOT_OPENED,
             Counters.MSG_IN_LOCAL_CRYPTO_UNAVAILABLE,
             Counters.MSG_IN_NOT_OPENED_STALE,
             Counters.MSG_IN_BAD_SENDER,

@@ -33,6 +33,10 @@ class CoreWorkWakeLock(context: Context) {
         recordFailure = { operation, error ->
             Log.w(TAG, "work wake lock $operation failed", error)
         },
+        // Хвост удержания и потолок берутся из класса, чтобы тест и телефон
+        // считали одно и то же: пачка событий — один acquire, простой — сразу сон.
+        holdTailMs = WorkWakeLeases.DEFAULT_HOLD_TAIL_MS,
+        maxHoldMs = WORK_WAKE_LOCK_MS,
     )
 
     /** Взять аренду; её закрытие идемпотентно. */
@@ -46,6 +50,15 @@ class CoreWorkWakeLock(context: Context) {
             lease.close()
         }
     }
+
+    /**
+     * Снять замок, если работы нет и окно удержания истекло.
+     *
+     * Замок держится коротким хвостом после последней аренды, а не до
+     * платформенного таймаута: поток событий стоит одного acquire, а простой
+     * телефон сразу отпускает CPU. Зовётся службой по её же таймеру.
+     */
+    fun releaseIfIdle() = leases.releaseIfIdleExpired()
 
     /** Снять всё при окончательной остановке этой службы. */
     fun releaseAll() = leases.releaseAll()

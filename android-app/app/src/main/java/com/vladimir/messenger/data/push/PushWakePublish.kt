@@ -77,6 +77,13 @@ internal object PushWakePublish {
         // давало тысячи пустых попыток (владелец 2026-11-18).
         val epochWaitUntil = noEpochUntilMs[peerId]
         if (epochWaitUntil != null && epochWaitUntil > now) return Outcome.WithinBudget
+        // Нет закреплённого ключа или второй стороны ещё нет в доверии: это
+        // ТОЖЕ не лечится частотой. Отчёт `сервер7` (2026-11-21): «пробуждения
+        // 8 250, последнее not_registered» за 1 ч 45 мин — то есть телефон
+        // каждые 15 секунд читал журналы и ходил в резолвер доверия, чтобы
+        // получить тот же ответ. Пока привязка не изменится, ждём редко.
+        val trustWaitUntil = trustMissingUntilMs[peerId]
+        if (trustWaitUntil != null && trustWaitUntil > now) return Outcome.WithinBudget
         val previous = lastAttemptAtMs[peerId]
         if (previous != null && now >= previous && now - previous < MIN_ATTEMPT_INTERVAL_MS) {
             return Outcome.WithinBudget
@@ -107,10 +114,16 @@ internal object PushWakePublish {
             // Подпись в отчёте: «просили и не дождались» — это не то же самое,
             // что «собеседник ещё не писал».
             PushDiagnostics.noteWakeDetail("epoch_missing_requested")
-        } else if (outcome != Outcome.NoPeerEpoch) {
+        } else if (outcome == Outcome.NotRegistered) {
+            // Ключ/доверие не готовы: повтор через NO_TRUST_RETRY_MS, а не
+            // каждые 15 секунд. Снимается первым же успешным резолвом.
+            trustMissingUntilMs[peerId] = now + NO_TRUST_RETRY_MS
+        } else {
             noEpochUntilMs.remove(peerId)
+            trustMissingUntilMs.remove(peerId)
         }
         if (outcome == Outcome.Accepted) {
+            trustMissingUntilMs.remove(peerId)
             PushDiagnostics.noteWakeAccepted()
             // A 202 proves the endpoint answers; the startup /health probe can be
             // hours old and would otherwise keep reporting an outage.
@@ -281,6 +294,7 @@ internal object PushWakePublish {
     internal fun notePeerEpochLearned(peerId: String) {
         if (peerId.isBlank()) return
         noEpochUntilMs.remove(peerId)
+        trustMissingUntilMs.remove(peerId)
         lastAttemptAtMs.remove(peerId)
     }
 
@@ -333,7 +347,19 @@ internal object PushWakePublish {
      * отправки сообщения) пойдёт сразу.
      */
     private val noEpochUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** Собеседник без готового доверия: до этого момента пробуждения не повторяем. */
+    private val trustMissingUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private const val NO_EPOCH_RETRY_MS = 10 * 60_000L
+    /**
+     * Между попытками, когда второй стороны нет в доверии (нет закреплённого
+     * ключа или обменного секрета) — час.
+     *
+     * 8250 попыток за 1 ч 45 мин в отчёте `сервер7` (2026-11-21) — это не
+     * пробуждения, а чтения журналов: служба отвечала `not_registered` всегда.
+     * Пока привязка не изменится, ответ не изменится, а первое же успешное
+     * разрешение доверия снимает ожидание.
+     */
+    private const val NO_TRUST_RETRY_MS = 60 * 60_000L
     /**
      * Между попытками — 15 секунд.
      *

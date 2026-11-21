@@ -26,6 +26,11 @@ use crate::network::quic_client::QuicConnection;
 
 pub const MAX_INBOUND_FILE_SESSIONS: usize = 16;
 
+/// Сколько ждём первый упорядоченный поток файловой сессии. Обычное прямое
+/// соединение может вообще не нести файлов: ждать на нём дольше нескольких
+/// секунд — значит держать задачу и порт чтения без пользы.
+const FILE_SESSION_ACCEPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Receives F4 C1 streams from the existing direct QUIC endpoint. It intentionally has no
 /// filesystem/network work in the `DirectTransport` read loop: every session has an independent
 /// bounded permit and cannot block interactive uni-stream traffic.
@@ -60,9 +65,45 @@ impl InboundFileSessionServer {
     }
 
     pub async fn handle_connection(self: Arc<Self>, connection: QuicConnection) {
+        // Порядок важен: сначала ждём сам упорядоченный поток, и только потом
+        // занимаем слот допуска. Раньше слот брали сразу и в нём же ждали поток
+        // (5 с). Прямое QUIC-соединение с обычными кадрами, где файловой сессии
+        // нет вовсе, держало слот эти пять секунд, а затем писало в отчёт
+        // «rejected inbound authenticated file session … accept ordered stream»
+        // (отчёт `сервер3`, 2026-11-21). Отказ по несуществующей сессии — это не
+        // проблема связи, а шум; настоящее превышение вместимости — проблема, и
+        // у него теперь своя строка.
+        let (send, recv) = match tokio::time::timeout(
+            FILE_SESSION_ACCEPT_TIMEOUT,
+            connection.accept_file_session_stream(),
+        )
+        .await
+        {
+            Ok(Ok(streams)) => streams,
+            Ok(Err(error)) => {
+                tracing::debug!(
+                    "F4: no inbound file session stream from {}: {}",
+                    connection.remote_address(),
+                    error
+                );
+                return;
+            }
+            Err(_) => {
+                // Соединение живо и занято обычными кадрами: молча уходим,
+                // слот не занят, отказом это не считается.
+                tracing::debug!(
+                    "F4: no inbound file session stream from {} within {}s",
+                    connection.remote_address(),
+                    FILE_SESSION_ACCEPT_TIMEOUT.as_secs()
+                );
+                return;
+            }
+        };
+
         let Ok(_permit) = Arc::clone(&self.permits).try_acquire_owned() else {
-            tracing::debug!(
-                "F4: inbound file-session limit reached; refusing stream from {}",
+            tracing::warn!(
+                "F4: inbound file-session limit reached ({}); refusing stream from {}",
+                MAX_INBOUND_FILE_SESSIONS,
                 connection.remote_address()
             );
             connection.close(b"file session capacity");
@@ -74,8 +115,10 @@ impl InboundFileSessionServer {
         };
         let mut admission = self.ingress.admission_handle();
         let now_ms = crate::storage::models::now_ms();
-        let mut session = match FileReceiveSession::accept_with_resolver(
+        let mut session = match FileReceiveSession::accept_streams_with_resolver(
             &connection,
+            send,
+            recv,
             self.local_identity.legacy_routing_node_id(),
             &*self.local_identity,
             &resolver,

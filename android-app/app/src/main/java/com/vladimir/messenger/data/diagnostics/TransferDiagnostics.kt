@@ -228,6 +228,7 @@ object TransferDiagnostics {
             "matched" -> Counters.MSG_ACK_TARGET_MATCHED
             "not_mine" -> Counters.MSG_ACK_TARGET_NOT_MINE
             "terminal" -> Counters.MSG_ACK_TARGET_TERMINAL
+            "service" -> Counters.MSG_ACK_TARGET_SERVICE
             else -> Counters.MSG_ACK_TARGET_UNKNOWN
         }
         bump(key)

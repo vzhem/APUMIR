@@ -228,7 +228,10 @@ class VideoAvatarContract(unittest.TestCase):
         self.assertIn("private fun capFor(kind: String): Long", mirror)
         self.assertIn("fun transferOf(state: State, kind: String)", mirror)
         self.assertIn("FIELD_AV, FIELD_VAV -> File(context.filesDir, \"avatar\")", mirror)
-        self.assertIn("VideoAvatarStore.set(", mirror)
+        # Не set(): зеркальная запись не объявляет чужой ролик контактам
+        # заново (отчёт сервер7: 49 259 повторов объявления при 12420 принятых).
+        self.assertIn("VideoAvatarStore.setMirrored(", mirror)
+        self.assertIn("fun setMirrored(", read(JAVA / "data/profile/VideoAvatarStore.kt"))
         self.assertIn("AvatarFiles.pruneVideos(app, keep = target)", mirror)
         # Отпечаток видеоаватара — отдельная строка hello/hb: старая сборка её
         # не знает, и общий отпечаток гонял бы снимок профиля каждые 10 секунд.

@@ -170,9 +170,19 @@ export class MqttBridge {
         parse_errors: 0,
         drops: 0,
         v5_refused: 0,
+        upgrade_failures: 0,
+        last_upgrade_error: null,
         last_error: null,
       };
     }
+  }
+
+  /** Отказ на рукопожатии: считаем и запоминаем причину для /mqtt/health. */
+  noteUpgradeFailure(error, stage) {
+    this.ensureMem();
+    this.stats.upgrade_failures = (this.stats.upgrade_failures || 0) + 1;
+    this.stats.last_upgrade_error = [stage, short(error)].filter(Boolean).join(": ");
+    console.error("MQTT bridge: upgrade failed (" + this.stats.last_upgrade_error + ")");
   }
 
   mqttSockets() {
@@ -248,15 +258,44 @@ export class MqttBridge {
       });
     }
     if (this.mqttSockets().length >= MQTT_MAX_CLIENTS) {
-      return json({ error: "broker busy" }, 503);
+      this.noteUpgradeFailure("broker busy");
+      return json({ error: "broker busy", max_clients: MQTT_MAX_CLIENTS }, 503);
     }
-    const pair = new WebSocketPair();
+    // Рукопожатие — единственное место, где отказ виден телефону как HTTP-код.
+    // Раньше исключение отсюда уходило наружу и превращалось в 500 без
+    // причины: в отчётах с четырёх телефонов (2026-11-21) стояло
+    // «вторичный: Websocket: HTTP error: 500 Internal Server Error» и никто
+    // не мог сказать, что именно сломалось. Теперь причина называется в
+    // ответе и считается в /mqtt/health (`upgrade_failures`, `last_upgrade_error`),
+    // а код остаётся 5xx — телефон по нему понимает «мост болен» и уходит в
+    // длинную паузу, не долбя его каждые 30 секунд.
+    let pair;
+    try {
+      pair = new WebSocketPair();
+    } catch (error) {
+      this.noteUpgradeFailure(error, "WebSocketPair");
+      return json({ error: "websocket upgrade unavailable", detail: short(error) }, 503);
+    }
     const server = pair[1];
-    // НЕ server.accept(): обычный WS закрепляет DO в памяти на все сутки.
-    this.state.acceptWebSocket(server, ["mqtt"]);
+    try {
+      // НЕ server.accept(): обычный WS закрепляет DO в памяти на все сутки.
+      this.state.acceptWebSocket(server, ["mqtt"]);
+    } catch (error) {
+      this.noteUpgradeFailure(error, "acceptWebSocket");
+      try { server.close(1011, "broker unavailable"); } catch (_) {}
+      return json({ error: "broker unavailable", detail: short(error) }, 503);
+    }
     const client = new MqttClient(server);
     this.clients.set(server, client);
-    this.saveClient(client);
+    try {
+      this.saveClient(client);
+    } catch (error) {
+      // Состояние сессии обязательно: без него первый же кадр потеряется
+      // молча. Честнее отказать на рукопожатии, чем принять и замолчать.
+      this.noteUpgradeFailure(error, "saveClient");
+      try { server.close(1011, "broker state unavailable"); } catch (_) {}
+      return json({ error: "broker state unavailable", detail: short(error) }, 503);
+    }
     this.stats.connects += 1;
     // rumqttc требует эхо субпротокола mqtt. Cloudflare отвечает 500, если
     // выставить заголовок, а клиент его не просил.
@@ -1541,6 +1580,11 @@ async function handleUpdateApk() {
 }
 
 // ---- общее ------------------------------------------------------------------
+
+/** Короткая причина для ответа и журнала: без стека и без внутренних путей. */
+function short(error) {
+  return String((error && error.message) || error || "").slice(0, 160);
+}
 
 function json(payload, status = 200) {
   return new Response(JSON.stringify(payload), { status, headers: CORS_HEADERS });

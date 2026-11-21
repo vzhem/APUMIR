@@ -479,7 +479,9 @@ object ProfileMirror {
     private fun applyRemoteVideoMeta(context: Context, incoming: State) {
         val current = VideoAvatarStore.snapshot()
         if (current.path == null) return
-        VideoAvatarStore.set(context, current.path, incoming.vavCaption, incoming.vavCircle)
+        // Ролик тот же — это не смена видео: зеркальная запись не объявляет
+        // его контактам заново (отчёт сервер7: 49 259 лишних объявлений).
+        VideoAvatarStore.setMirrored(context, current.path, incoming.vavCaption, incoming.vavCircle)
     }
 
     /**
@@ -675,7 +677,10 @@ object ProfileMirror {
         if (kind == FIELD_VAV) {
             val remote = partnerState
             com.vladimir.messenger.util.AvatarFiles.pruneVideos(app, keep = target)
-            VideoAvatarStore.set(
+            // Ролик приехал зеркалом со второго устройства: файл ставим, но
+            // контактам его не объявляем — они уже получили объявление от
+            // того устройства, а повтор превращался в шторм служебных кадров.
+            VideoAvatarStore.setMirrored(
                 app,
                 path = target.absolutePath,
                 caption = remote?.vavCaption.orEmpty(),

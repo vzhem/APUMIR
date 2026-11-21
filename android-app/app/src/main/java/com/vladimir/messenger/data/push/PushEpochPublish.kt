@@ -43,6 +43,14 @@ internal object PushEpochPublish {
     /** Уже объявленную эпоху пере-предлагаем в фоне не чаще раза в 6 часов. */
     private const val PASSIVE_REFRESH_INTERVAL_MS = 6 * 60 * 60_000L
 
+    /**
+     * Пауза после НЕУДАЧНОЙ попытки объявить эпоху (нет регистрации, нет
+     * привязки, служба не отвечает). Пять минут — не «навсегда»: как только
+     * регистрация появится, адрес уйдёт в пределах разговора, но поток сигналов
+     * присутствия больше не превращается в поток резолвов.
+     */
+    private const val FAILED_ATTEMPT_BACKOFF_MS = 5 * 60_000L
+
     /** id-подсказка ядру: анонс эпохи — пробуждение и адрес (высший класс). */
     private const val PUSH_WAKE_ID_PREFIX = "push1-"
 
@@ -52,6 +60,19 @@ internal object PushEpochPublish {
 
     /** Process-lifetime throttle per peer; a restart may re-offer once. */
     private val lastOfferAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Когда последний раз ПРОБОВАЛИ объявить эпоху, независимо от исхода.
+     *
+     * Отличие от [lastOfferAtMs] существенное. Прежний ограничитель ставился
+     * только внутри успешного резолва — то есть при «регистрации нет», «привязки
+     * нет», «служба недоступна» ограничителя не было ВООБЩЕ, и каждый сигнал
+     * присутствия снова и снова читал журналы и ходил в резолвер доверия.
+     * Отчёт `сервер1` (2026-11-21): «эпоха_своя: обычным_сообщением=1537» за
+     * 1 ч 27 мин при «эпоха_чужая: повтор=449» — то есть анонс уходил в
+     * холостую сотни раз, пока собеседник отвечал тем же.
+     */
+    private val lastAttemptAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Shared background scope for non-blocking correspondent announcements. */
     private val publishScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -69,6 +90,16 @@ internal object PushEpochPublish {
         val minInterval = if (passive) PASSIVE_REFRESH_INTERVAL_MS else OFFER_INTERVAL_MS
         val previous = lastOfferAtMs[peerId]
         if (previous != null && now >= previous && now - previous < minInterval) return
+        // Неудачная попытка тоже считается: иначе отсутствие регистрации или
+        // привязки снимает ограничитель целиком, и каждый сигнал присутствия
+        // заново читает журналы и резолвер (см. `lastAttemptAtMs`).
+        val attempt = lastAttemptAtMs[peerId]
+        if (attempt != null && now >= attempt && now - attempt < FAILED_ATTEMPT_BACKOFF_MS &&
+            (previous == null || previous < attempt)
+        ) {
+            return
+        }
+        lastAttemptAtMs[peerId] = now
         try {
             val shared = PushServiceLocator.shared(app)
             shared.resolver.resolveForRegistration(peerId)?.use { pass ->
@@ -332,6 +363,7 @@ internal object PushEpochPublish {
     suspend fun requestEpoch(context: Context, peerId: String) {
         if (peerId.isBlank()) return
         lastOfferAtMs.remove(peerId)
+        lastAttemptAtMs.remove(peerId)
         noteCorrespondent(context, peerId)
     }
 

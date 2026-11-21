@@ -7,43 +7,102 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** Tests the same coordinator used by the Android wake-lock wrapper, without Android. */
+/**
+ * Tests the same coordinator used by the Android wake-lock wrapper, without Android.
+ *
+ * Замок держится коротким хвостом после последней аренды — поэтому почти каждый
+ * тест заканчивается либо истёкшим окном ([TestClock.advance]), либо вызовом
+ * [WorkWakeLeases.releaseAll]. Проверяется именно это: пачка работы стоит
+ * одного acquire, простой телефон замок отпускает.
+ */
 class WakeLeaseRegistryTest {
+    private class TestClock(start: Long = 0L) {
+        val now = AtomicLong(start)
+        fun advance(ms: Long) = now.addAndGet(ms)
+        fun read(): Long = now.get()
+    }
+
     private class FakeLock {
         val held = AtomicBoolean(false)
         val acquires = AtomicInteger()
         val releases = AtomicInteger()
         val failures = mutableListOf<String>()
-        fun manager() = WorkWakeLeases(
+        fun manager(clock: TestClock = TestClock()) = WorkWakeLeases(
             platformIsHeld = held::get,
             platformAcquire = { held.set(true); acquires.incrementAndGet() },
             platformRelease = { held.set(false); releases.incrementAndGet() },
             recordFailure = { operation, _ -> failures += operation },
+            clock = clock::read,
         )
     }
 
     @Test
-    fun firstAcquireAndLastReleaseAreTheOnlyTransitions() {
+    fun firstAcquireTakesTheLockAndTheTailKeepsItThroughABurst() {
+        val clock = TestClock()
         val lock = FakeLock()
-        val manager = lock.manager()
+        val manager = lock.manager(clock)
         val first = manager.acquire()
         val second = manager.acquire()
         assertTrue(lock.held.get())
+        // Пачка событий: одна платформенная аренда, а не две.
         assertEquals(1, lock.acquires.get())
         first.close()
         first.close() // idempotent
         assertTrue(lock.held.get())
-        assertEquals(0, lock.releases.get())
         second.close()
+        // Хвост удержания: замок ещё наш, следующее событие не взводит платформу.
+        assertTrue(lock.held.get())
+        assertEquals(0, lock.releases.get())
+        manager.acquire().close()
+        assertEquals(1, lock.acquires.get())
+        assertTrue(lock.failures.isEmpty())
+    }
+
+    @Test
+    fun theHeldLockIsReleasedOnceTheTailExpiresAndWorkIsIdle() {
+        val clock = TestClock()
+        val lock = FakeLock()
+        val manager = lock.manager(clock)
+        manager.acquire().close()
+        assertTrue(lock.held.get())
+
+        // Окно ещё живо: таймер ничего не снимает.
+        clock.advance(WorkWakeLeases.DEFAULT_HOLD_TAIL_MS - 1)
+        manager.releaseIfIdleExpired()
+        assertTrue(lock.held.get())
+
+        clock.advance(1)
+        manager.releaseIfIdleExpired()
         assertFalse(lock.held.get())
         assertEquals(1, lock.releases.get())
-        assertTrue(lock.failures.isEmpty())
+
+        // Работа снова: замок берётся заново, потому что платформа его уже сняла.
+        manager.acquire().close()
+        assertEquals(2, lock.acquires.get())
+        assertTrue(lock.held.get())
+    }
+
+    @Test
+    fun acquireLeasesDoNotLetTheTailTimerReleaseTheLock() {
+        val clock = TestClock()
+        val lock = FakeLock()
+        val manager = lock.manager(clock)
+        val lease = manager.acquire()
+        clock.advance(WorkWakeLeases.DEFAULT_HOLD_TAIL_MS * 4)
+        // Аренда жива: таймер обязан молчать, даже если окно «истекло».
+        manager.releaseIfIdleExpired()
+        assertTrue(lock.held.get())
+        assertEquals(1, manager.activeLeases())
+        lease.close()
+        manager.releaseIfIdleExpired()
+        assertFalse(lock.held.get())
     }
 
     @Test
@@ -65,8 +124,9 @@ class WakeLeaseRegistryTest {
 
     @Test
     fun newWorkReacquiresIfTheBoundedSystemLockTimedOut() {
+        val clock = TestClock()
         val lock = FakeLock()
-        val manager = lock.manager()
+        val manager = lock.manager(clock)
         val first = manager.acquire()
         lock.held.set(false) // Android timed out the five-minute lock.
         val second = manager.acquire()
@@ -75,6 +135,10 @@ class WakeLeaseRegistryTest {
         first.close()
         assertTrue(lock.held.get())
         second.close()
+        // Хвост удерживает новый замок; снимает его таймер простоя.
+        assertTrue(lock.held.get())
+        clock.advance(WorkWakeLeases.DEFAULT_HOLD_TAIL_MS)
+        manager.releaseIfIdleExpired()
         assertFalse(lock.held.get())
     }
 
@@ -98,6 +162,7 @@ class WakeLeaseRegistryTest {
         failed.close()
         assertTrue(lock.held.get())
         next.close()
+        manager.releaseAll()
         assertFalse(lock.held.get())
         assertEquals(listOf("acquire"), lock.failures)
     }
@@ -131,6 +196,10 @@ class WakeLeaseRegistryTest {
             firstLease.close()
             assertTrue(lock.held.get())
             secondLease.close()
+            // Пачка из двух аренд — одна платформенная операция.
+            assertTrue(lock.held.get())
+            assertEquals(1, lock.acquires.get())
+            manager.releaseAll()
             assertFalse(lock.held.get())
         } finally {
             proceed.countDown()
@@ -143,6 +212,7 @@ class WakeLeaseRegistryTest {
         val lock = FakeLock()
         val releaseEntered = CountDownLatch(1)
         val releaseAllowed = CountDownLatch(1)
+        val clock = TestClock()
         val manager = WorkWakeLeases(
             platformIsHeld = lock.held::get,
             platformAcquire = { lock.held.set(true); lock.acquires.incrementAndGet() },
@@ -152,11 +222,15 @@ class WakeLeaseRegistryTest {
                 lock.held.set(false)
             },
             recordFailure = { operation, _ -> lock.failures += operation },
+            clock = clock::read,
         )
         val old = manager.acquire()
         val pool = Executors.newFixedThreadPool(2)
         try {
-            val close = pool.submit { old.close() }
+            // Окно удержания истекло — таймер снимет замок (это и есть точка,
+            // где платформа освобождается), а следующая работа его перевзведёт.
+            clock.advance(WorkWakeLeases.DEFAULT_HOLD_TAIL_MS)
+            val close = pool.submit { old.close(); manager.releaseIfIdleExpired() }
             assertTrue(releaseEntered.await(2, TimeUnit.SECONDS))
             val next = pool.submit<AutoCloseable> { manager.acquire() }
             assertStillWaiting(next)
@@ -166,6 +240,7 @@ class WakeLeaseRegistryTest {
             assertTrue(lock.held.get())
             assertEquals(2, lock.acquires.get())
             current.close()
+            manager.releaseAll()
             assertFalse(lock.held.get())
         } finally {
             releaseAllowed.countDown()

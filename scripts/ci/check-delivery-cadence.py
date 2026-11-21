@@ -114,8 +114,14 @@ class DeliveryCadenceContractTest(unittest.TestCase):
         self.assertIn("WorkWakeLeases(", wake)
         self.assertIn("synchronized(monitor)", leases)
         self.assertIn("if (stopped) return@synchronized", leases)
-        self.assertIn("if (holders == 0 || !platformIsHeld()) platformAcquire()", leases)
-        self.assertIn("if (holders == 0) releasePlatform()", leases)
+        # Замок берётся один раз на пачку работы и держится хвостом: иначе
+        # каждое из 25 000 событий за сессию взводило платформу заново
+        # (отчёт сервер7: core_wake_acquisitions=24 646).
+        self.assertIn("if (!platformIsHeld() || holdUntilMs == 0L)", leases)
+        self.assertIn("holdUntilMs = (now + holdTailMs).coerceAtMost(platformDeadlineMs)", leases)
+        self.assertIn("fun releaseIfIdleExpired()", leases)
+        self.assertIn("if (holders == 0 && holdUntilMs == 0L) releasePlatform()", leases)
+        self.assertIn("coreWorkWakeLock.releaseIfIdle()", self.service)
 
     def test_app_reports_foreground_and_background(self):
         self.assertIn("DeliveryCadence.setForeground(true)", self.main)
