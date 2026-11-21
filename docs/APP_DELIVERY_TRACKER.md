@@ -3,7 +3,7 @@
 > Этот файл ведёт ИИ-агент. Владелец проекта в ветках не разбирается и ожидает,
 > что всё сделанное работает в приложении. Обновляй статусы после каждого изменения.
 >
-> **Текущий выпуск:** [v11.74.558](https://github.com/vzhem/APUMIR/releases/tag/v11.74.558) (готовится к публикации из ветки `arena/ada5f1d9-apumir`; предыдущий выпуск — `v11.74.557`, коммит `6c78870`) — устранение накопления служебных очередей пересылки, 60-секундного цикла повторов видеоаватаров и ложной ошибки вторичного MQTT на мобильном интернете. Проверено в CI на `02ea71f`: Build Release APK `44918129545` — success, Unit tests `44918129535` — success (311 классов / 2291 тест), Android storage and navigation tests `44918129560` — success, Remote push prototype tests `44918129541` — success, Firebase preflight `44918129540` — success.
+> **Текущий выпуск:** `v11.74.559` (тег на `main` после слияния PR #147; предыдущий — [v11.74.558](https://github.com/vzhem/APUMIR/releases/tag/v11.74.558)) — разбор отчётов с пяти телефонов: связь, замки бодрствования, объявления видеоаватаров, уплотнение relay-SQLite и честность отчёта. Проверено в CI на ветке `arena/608293cf-apumir` (коммит `8b229de3`): Build Release APK `44950302403` — success, `cargo check + uniffi contract` `44950306781` — success (1076 тестов, полный набор), Unit tests `44950306790` — success, Android storage and navigation tests `44950302396` — success, Android lint `44950306779` — success, Remote push prototype `44950306789` — success, Firebase client-config `44950302448` — success.
 
 ### 2026-11-21 (вечер): разбор пяти отчётов `v11.74.558` — ресурсы телефона и связь
 
