@@ -139,41 +139,61 @@ class FileTransferSender(
         }
     }
 
+    /** Бюджет круга; 0 — без ограничения (тесты проверяют логику, не время). */
+    var pumpBudgetMs: Long = PUMP_TIME_BUDGET_MS
+
+    /** Когда текущий круг обязан закончиться (Long.MAX_VALUE — без предела). */
+    private var pumpDeadlineAt: Long = Long.MAX_VALUE
+
     suspend fun pumpOnce(): PumpSummary = mutex.withLock {
         var pumped = 0
         var packets = 0
         var failures = 0
         val now = nowMs()
-        for (transfer in transferDao.getActiveOutgoing(now)) {
-            if (!shouldPumpNow(transfer.transferId, now)) continue
-            if (lastPumpAt.containsKey(transfer.transferId)) OperationalDiagnostics.tracker.count(OperationalCounter.FILE_RETRY)
-            lastPumpAt[transfer.transferId] = now
-            lastPumpAcked[transfer.transferId] = ackedContiguous[transfer.transferId] ?: 0L
-            val result = runCatching { pumpTransfer(transfer) }
-            result.getOrNull()?.let { pumped++; packets += it }
-            if (result.isFailure) {
-                val error = result.exceptionOrNull()
-                if (error is java.net.SocketTimeoutException || error is java.util.concurrent.TimeoutException) OperationalDiagnostics.tracker.count(OperationalCounter.FILE_TIMEOUT)
-                if (error is ClearedTransferException) {
-                    Log.i(TAG, "Cleared file transfer stopped")
-                } else if (error is RecipientOfflineException) {
-                    OperationalDiagnostics.tracker.count(OperationalCounter.FILE_WAIT_ATTEMPTS)
-                    // Файл уже у хранителя: получатель заберёт у него, а мы
-                    // лишь изредка пробуем напрямую - состояние остаётся
-                    // «у хранителя», а не «ждём получателя».
-                    val waitState = if (transfer.custodianNodeId.isNotBlank()) "CUSTODIED" else "WAITING_RECIPIENT"
-                    advance(transfer, newState = waitState)
-                    Log.i(TAG, "Transfer ${transfer.transferId} waiting for recipient online ($waitState)")
-                } else {
-                    failures++
-                    Log.w(TAG, "File transfer pump failed for ${transfer.transferId}: ${error?.message}")
-                    TransferDiagnostics.count(Counters.FILE_FAILED)
-                    TransferDiagnostics.recordWarning(
-                        "file",
-                        "отправка не удалась: ${error?.message ?: "причина неизвестна"}",
-                    )
+        // Дедлайн круга: один медленный собеседник не должен держать замок
+        // насоса и не давать двигаться остальным передачам. В отчёте `сервер3`
+        // (2026-11-21) `op=file_pump max_ms=190 747` при `in_flight=0` — один
+        // круг шёл больше трёх минут. Остаток подхватит следующий круг:
+        // идентификаторы кадров детерминированы, повтор ничего не дублирует.
+        pumpDeadlineAt = if (pumpBudgetMs > 0) now + pumpBudgetMs else Long.MAX_VALUE
+        try {
+            for (transfer in transferDao.getActiveOutgoing(now)) {
+                if (!shouldPumpNow(transfer.transferId, now)) continue
+                if (nowMs() > pumpDeadlineAt) {
+                    Log.i(TAG, "File pump budget reached; remaining transfers wait for the next cycle")
+                    break
+                }
+                if (lastPumpAt.containsKey(transfer.transferId)) OperationalDiagnostics.tracker.count(OperationalCounter.FILE_RETRY)
+                lastPumpAt[transfer.transferId] = now
+                lastPumpAcked[transfer.transferId] = ackedContiguous[transfer.transferId] ?: 0L
+                val result = runCatching { pumpTransfer(transfer) }
+                result.getOrNull()?.let { pumped++; packets += it }
+                if (result.isFailure) {
+                    val error = result.exceptionOrNull()
+                    if (error is java.net.SocketTimeoutException || error is java.util.concurrent.TimeoutException) OperationalDiagnostics.tracker.count(OperationalCounter.FILE_TIMEOUT)
+                    if (error is ClearedTransferException) {
+                        Log.i(TAG, "Cleared file transfer stopped")
+                    } else if (error is RecipientOfflineException) {
+                        OperationalDiagnostics.tracker.count(OperationalCounter.FILE_WAIT_ATTEMPTS)
+                        // Файл уже у хранителя: получатель заберёт у него, а мы
+                        // лишь изредка пробуем напрямую - состояние остаётся
+                        // «у хранителя», а не «ждём получателя».
+                        val waitState = if (transfer.custodianNodeId.isNotBlank()) "CUSTODIED" else "WAITING_RECIPIENT"
+                        advance(transfer, newState = waitState)
+                        Log.i(TAG, "Transfer ${transfer.transferId} waiting for recipient online ($waitState)")
+                    } else {
+                        failures++
+                        Log.w(TAG, "File transfer pump failed for ${transfer.transferId}: ${error?.message}")
+                        TransferDiagnostics.count(Counters.FILE_FAILED)
+                        TransferDiagnostics.recordWarning(
+                            "file",
+                            "отправка не удалась: ${error?.message ?: "причина неизвестна"}",
+                        )
+                    }
                 }
             }
+        } finally {
+            pumpDeadlineAt = Long.MAX_VALUE
         }
         return PumpSummary(pumped, packets, failures)
     }
@@ -235,6 +255,9 @@ class FileTransferSender(
         val windowEnd = minOf(transfer.chunkCount, acked + windowChunks)
         for (chunkIndex in acked until windowEnd) {
             if (cleared()) throw ClearedTransferException()
+            // Круг насоса ограничен: остаток окна уедет следующим кругом
+            // (состояние останется TRANSFERRING, идентификаторы кусков те же).
+            if (nowMs() > pumpDeadlineAt) break
             val ciphertext = chunkStore.readEncryptedChunk(transferIdHex, chunkIndex)
                 ?: throw IllegalStateException("Chunk $chunkIndex missing for $transferIdHex")
             try {
@@ -468,6 +491,14 @@ class FileTransferSender(
         // 30s: re-pumps are cheap (deterministic IDs, local dedup) and lossy channels open
         // short windows — the 2-minute cadence kept transfers waiting far longer than needed.
         const val REPUMP_INTERVAL_MS = 30_000L
+        /**
+         * Сколько один круг насоса поймает передач по стене времени.
+         *
+         * 20 секунд — это ещё быстрый шаг (`ServiceIdleCadence`), поэтому
+         * следующий круг придёт вовремя, но один медленный собеседник больше
+         * не держит все остальные передачи. Замок насоса отпускается.
+         */
+        const val PUMP_TIME_BUDGET_MS = 20_000L
         // K3: сколько шифртекста (без обёртки кадра) допускается в полёте
         // по бинарному каналу. Жёсткий предел всё равно держит пото-контроль
         // QUIC; это лишь окно нашего насоса, чтобы писать вперёд на разумную

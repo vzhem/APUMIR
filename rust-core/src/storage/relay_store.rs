@@ -239,6 +239,11 @@ const SQL_COUNT_ENC: &str = "SELECT COUNT(*) FROM relay_records_enc";
 /// а смена поколения обслуживания: остановка ядра остаётся быстрой.
 const COMPACTION_BUDGET_SECS: u64 = 120;
 
+/// Сколько переиспользуемых байт делает разовое уплотнение обычного
+/// (`auto_vacuum=0`) файла осмысленным. 8 МиБ — это уже видимая глазу доля
+/// телефона; ждать 64 МиБ значило ждать вечно на базе в 25 МБ.
+const LEGACY_RECLAIM_MIN_BYTES: u64 = 8 * 1024 * 1024;
+
 /// Переместить строку в карантин (в той же транзакции выполняется DELETE из
 /// основной таблицы). `reason` — короткий стабильный код, не пользовательские
 /// данные. `INSERT OR REPLACE`: повторный quarantine того же msg_id просто
@@ -610,7 +615,23 @@ impl RelayStore {
                 // файл только рос (см. `COMPACTION_BUDGET_SECS`).
                 let need = if mode == 2 { 0 } else { live_bytes.saturating_add(64 * 1024 * 1024) };
                 let enough = match available { Some(a) => a > need, None => need == 0 };
-                let worth = reclaimable >= 64 * 1024 * 1024 && free >= pages / 2;
+                // Порог разный у двух режимов. Для обычного файла (`mode != 2`)
+                // разовая перестройка — единственный способ вернуть место, и
+                // требовать под неё 64 МиБ переиспользуемых было ошибкой:
+                // отчёт `сервер3` (2026-11-21) — 25.26 МБ базы, 2088 свободных
+                // страниц (~8 МБ), `auto_vacuum=0`, и уплотнение не наступало
+                // НИКОГДА (порог выше самого файла). Такая база возвращала
+                // место только удалением приложения. Теперь конверсия идёт,
+                // когда свободна хотя бы четверть страниц; занимает она сам
+                // файл, то есть на телефоне это секунды. В incremental-режиме
+                // (mode == 2) порог оставлен высоким: там место возвращается
+                // малыми шагами и на каждом проходе (`incremental_vacuum(256)`),
+                // а большой шаг нужен только когда копится действительно много.
+                let worth = if mode == 2 {
+                    reclaimable >= 64 * 1024 * 1024 && free >= pages / 2
+                } else {
+                    reclaimable >= LEGACY_RECLAIM_MIN_BYTES && free.saturating_mul(4) >= pages
+                };
                 let due = last == 0 || now_ms.saturating_sub(last) >= 24 * 60 * 60 * 1000;
                 if worth && due && enough {
                     if epoch != self.maintenance_epoch() { return Ok((expired, quarantine, tombstones, false)); }

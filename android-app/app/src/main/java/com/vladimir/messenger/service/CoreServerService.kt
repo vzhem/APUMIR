@@ -394,7 +394,7 @@ class CoreServerService : Service() {
                 // A missing local row may exist on the partner; conflicts stay local.
                 runCatching { markMessageDelivered(ackedId, senderId) { mirror?.publishEnvelope(senderId, chatId, messageId, text) } }
                     .onSuccess { changed ->
-                        Log.i(TAG, "📬 direct delivery ACK (relay path): msgId=$ackedId changed=$changed")
+                        if (changed) DeliveryAckLog.noteMatched() else DeliveryAckLog.noteUnmatched(ackedId)
                     }
             } else {
                 Log.w(TAG, "malformed delivery ACK on relay path; dropped")
@@ -2044,11 +2044,13 @@ class CoreServerService : Service() {
             refreshStatus = {
                 runCatching { DeliveryAssurance.markAlive(applicationContext, this@CoreServerService) }
                 updateNotification(notificationText(RustBridge.networkStatus(), RustBridge.connectedPeers()))
+                coreWorkWakeLock.releaseIfIdle()
             },
             recordFailure = { where, error -> Log.e(TAG, "$where failed", error) },
             waitMs = DeliveryCadence::eventWaitMs,
             statusIntervalMs = POLL_INTERVAL_MS,
         ).start(serviceScope)
+
 
         // F3: periodic safety-net pump — resumes PREPARED/TRANSFERRING transfers after restart
         // and keeps multi-day offline retries alive. Live ACKs open the next bounded window
@@ -2217,7 +2219,7 @@ class CoreServerService : Service() {
                         serviceScope.launch {
                             try {
                                 val changed = markMessageDelivered(ackedId, senderId) { mirror?.publishEnvelope(senderId, chatId, messageId, rawText) }
-                                Log.i(TAG, "📬 raw delivery ACK: msgId=$ackedId changed=$changed")
+                                if (changed) DeliveryAckLog.noteMatched() else DeliveryAckLog.noteUnmatched(ackedId)
                             } catch (error: Exception) {
                                 Log.w(TAG, "raw delivery ACK apply failed: ${error.message}")
                             }
@@ -2329,13 +2331,9 @@ class CoreServerService : Service() {
                     return
                 }
 
-                // Подтверждения ходили только через брокера (MQTT): если он недоступен,
-                // сообщение доходило, а вторая галочка не появлялась (жалоба 30.09).
-                // Теперь оно может прийти и напрямую (RustBridge.sendDeliveryAck), здесь его
-                // узнаём и помечаем своё сообщение доставленным. Строка служебная.
-                //
-                // Raw ACKs are handled before the self-node filter above; keep this guard
-                // for legacy sealed ACKs, whose prefix shows only after MessageSealer.open().
+                // Подтверждение доставки прямым каналом (RustBridge.sendDeliveryAck):
+                // узнаём и помечаем своё сообщение доставленным. Строка служебная;
+                // raw ACKs разобраны выше, здесь остаются legacy sealed.
                 if (DeliveryAckWire.isPacket(text)) {
                     val ackedId = DeliveryAckWire.messageId(text)?.takeIf { !sealed || MessageSealer.openedByExpectedSender(rawText, senderId) }
                     if (ackedId != null) {
@@ -2344,7 +2342,7 @@ class CoreServerService : Service() {
                             runCatching {
                                 markMessageDelivered(ackedId, senderId) { mirror?.publishEnvelope(senderId, chatId, messageId, text) }
                             }.onSuccess { changed ->
-                                Log.i(TAG, "📬 direct delivery ACK: msgId=$ackedId changed=$changed")
+                                if (changed) DeliveryAckLog.noteMatched() else DeliveryAckLog.noteUnmatched(ackedId)
                             }
                         }
                     } else {

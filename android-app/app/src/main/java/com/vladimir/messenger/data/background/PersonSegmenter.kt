@@ -18,6 +18,21 @@ import java.util.concurrent.TimeUnit
  */
 object PersonSegmenter {
 
+    /**
+     * Контекст приложения для ручного подъёма ML Kit.
+     *
+     * Задаётся один раз при старте процесса (`MessengerApplication`): у
+     * сегментера нет своего `Context`, а без него [MlKitGate.ready] не может
+     * поднять контекст ML Kit — провайдер из манифеста удалён (см.
+     * data/mlkit/MlKitGate.kt).
+     */
+    @Volatile
+    private var appContext: android.content.Context? = null
+
+    fun attach(context: android.content.Context) {
+        appContext = context.applicationContext
+    }
+
     private val streamSegmenter by lazy {
         Segmentation.getClient(
             SelfieSegmenterOptions.Builder()
@@ -51,9 +66,15 @@ object PersonSegmenter {
      * может ещё скачиваться, и следующий кадр обязан попробовать снова —
      * иначе фон молча не работал бы весь сеанс из-за одной ранней ошибки.
      */
-    fun compositeOrNull(source: Bitmap, background: Bitmap?, singleImage: Boolean = false): Bitmap? {
+    fun compositeOrNull(
+        source: Bitmap,
+        background: Bitmap?,
+        singleImage: Boolean = false,
+        context: android.content.Context? = null,
+    ): Bitmap? {
         // В процессе без экрана ML Kit не поднимаем: причина и цена — в MlKitGate.
-        if (!com.vladimir.messenger.data.mlkit.MlKitGate.mayInitialise()) {
+        // ready() поднимает контекст вручную (провайдер из манифеста удалён).
+        if (!com.vladimir.messenger.data.mlkit.MlKitGate.ready(context ?: appContext)) {
             com.vladimir.messenger.data.mlkit.MlKitGate.refusal("PersonSegmenter", "background cutout")
             lastFailure = "ML Kit не поднимается в процессе без экрана"
             return null

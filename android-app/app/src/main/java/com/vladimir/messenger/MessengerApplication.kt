@@ -92,6 +92,9 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         // Пользовательский IPv6-прокси из раздела «Сеть» — тоже до старта службы.
         com.vladimir.messenger.data.swarm.Ipv6NetworkSettings.applyToCore(this)
         com.vladimir.messenger.data.pairing.DevicePairingController.attach(this)
+        // Сегментер кадра поднимает ML Kit сам (провайдер из манифеста удалён),
+        // поэтому контекст нужен ему до первого кадра звонка или истории.
+        com.vladimir.messenger.data.background.PersonSegmenter.attach(this)
         com.vladimir.messenger.data.story.StoryStore.attach(this)
         // Видеоаватары собеседников: догоняющие просьбы, анонс своего, уборка.
         avatarVideos.start()

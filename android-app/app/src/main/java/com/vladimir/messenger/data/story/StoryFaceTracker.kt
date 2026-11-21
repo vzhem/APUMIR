@@ -153,7 +153,7 @@ internal fun newStoryFaceDetectorOrNull(context: Context): FaceDetector? {
     // провайдер ставится позже, и первая же инициализация отсюда роняет процесс
     // (data/mlkit/MlKitGate.kt). Фоновая выпечка без фильтров лица — меньшая
     // цена, чем потерянный входящий сигнал.
-    if (!com.vladimir.messenger.data.mlkit.MlKitGate.mayInitialise()) {
+    if (!com.vladimir.messenger.data.mlkit.MlKitGate.ready(context)) {
         com.vladimir.messenger.data.mlkit.MlKitGate.refusal("StoryFaceTracker", "face detector")
         return null
     }

@@ -299,6 +299,20 @@
             </intent-filter>
         </receiver>
 
+        <!-- ML Kit поднимает себя провайдером при установке провайдеров
+             процесса. Android ставит провайдер и ПОЗЖЕ запуска, и тогда
+             `MlKitInitProvider` падает на «MlKitContext is already
+             initialized», унося весь процесс (отчёт `сервер1` 2026-11-21:
+             `Unable to get provider ... MlKitInitProvider`, `reason=crash`;
+             вместе с процессом теряется входящий сигнал). По документации
+             Google провайдер здесь удаляется, а контекст поднимает
+             `MlKitGate.ready()` — один раз, под своим замком. -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            android:exported="false"
+            tools:node="remove" />
+
         <!-- FileProvider для установки APK -->
         <provider
             android:name="androidx.core.content.FileProvider"

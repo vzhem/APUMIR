@@ -328,6 +328,33 @@ test("здоровье моста отвечает JSON без WebSocket", async
   assert.equal(body.stats.connacks, 1, "счётчики в health");
 });
 
+test("отказ рукопожатия называет причину и считает себя в health", async () => {
+  // В Node нет WebSocketPair (это API Cloudflare): даём заглушку, как у caches.
+  const previousPair = globalThis.WebSocketPair;
+  globalThis.WebSocketPair = function WebSocketPairStub() {
+    const half = () => ({ readyState: 1, send() {}, close() {}, tag: null });
+    return { 0: half(), 1: half() };
+  };
+  const bridge = new MqttBridge();
+  // acceptWebSocket сломан: телефон должен получить 5xx с причиной, а не
+  // пустой 500 (отчёты четырёх телефонов 2026-11-21: «HTTP error: 500» без
+  // объяснения), и /mqtt/health обязан показать счётчик.
+  bridge.state.acceptWebSocket = () => { throw new Error("durable object saturated"); };
+  const response = await bridge.fetch(new Request("https://relay.example/mqtt", {
+    headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "mqtt" },
+  }));
+  assert.equal(response.status, 503, "телефон видит отказ, а не пустой 500");
+  const body = await response.json();
+  assert.equal(body.error, "broker unavailable");
+  assert.match(body.detail, /saturated/);
+  const health = await (await bridge.fetch(new Request("https://relay.example/mqtt/health"))).json();
+  assert.equal(health.ok, true, "сам мост жив: health по-прежнему отвечает");
+  assert.equal(health.stats.upgrade_failures, 1);
+  assert.match(health.stats.last_upgrade_error, /acceptWebSocket/);
+  if (previousPair === undefined) delete globalThis.WebSocketPair;
+  else globalThis.WebSocketPair = previousPair;
+});
+
 test("закрытый will публикуется последним", () => {
   const bridge = new MqttBridge();
   const receiver = attach(bridge, fakeClient());

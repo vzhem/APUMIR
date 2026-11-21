@@ -9,6 +9,21 @@ use crate::ffi::storage_ffi::StorageManagerFfi;
 use crate::storage::models::MessageStatus;
 
 use super::events::{CoreEvent, EventBus};
+
+/// Сколько входящих сообщений переписки и квитанций уже напечатано.
+///
+/// Строка в logcat на каждый кадр превращала журнал в десятки тысяч записей за
+/// сессию (отчёт `сервер7` 2026-11-21: 91 852 входящих MQTT-кадра за 1 ч 45 мин
+/// при 25 086 событиях ядра на экран). Числа счётчиков диагностики от этого не
+/// меняются — молчит только журнал.
+static MQTT_MSG_IN_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static MQTT_ACK_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static MQTT_PRESENCE_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Отказы relay-очереди «чужие переполнены»: пишем первый и степени двойки.
+static MESH_RELAY_REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Сколько своих кадров уже поставлено в пересылку (см. `MESH origin`).
+static MESH_ORIGIN_QUEUED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 use crate::network::direct_transport::{
     BoundFrameFactory, BoundFrameHandler, BoundFrameResult, DirectTransport, FileSessionHandler,
 };
@@ -3147,6 +3162,11 @@ impl P2PCore {
         const MESH_RELAY_WINDOW_SECS: u64 = 30;
         const MAX_MESH_RELAYS_PER_WINDOW: usize = 32;
         const MAX_MESH_RELAY_BYTES_PER_WINDOW: usize = 512 * 1024;
+        // Как часто живой presence получателя может начинать лестницу повторов
+        // своего заново (см. сброс ниже). Все объявляют себя раз в минуту, а
+        // `p2pm2/#` приносит presence каждого: без этого ограничителя повторы
+        // шли непрерывно и брокер получал тысячи кадров в час на ровном месте.
+        const PRESENCE_REOFFER_MIN_INTERVAL_SECS: u64 = 120;
         let mut mesh_relay_window_started = std::time::Instant::now();
         let mut mesh_relays_sent_in_window: usize = 0;
         let mut mesh_relay_bytes_sent_in_window: usize = 0;
@@ -3163,6 +3183,10 @@ impl P2PCore {
         // after fallback resumes, with per-message backoff inside each MQTT generation.
         let mut published_own_in_generation: HashMap<String, (std::time::Instant, u32)> =
             HashMap::new();
+        // Когда мы последний раз сбрасывали лестницу повторов по живому presence
+        // для этого получателя (см. ниже). Без этого ограничителя каждый чужой
+        // presence начинал повторы заново и брокер получал тысячи кадров в час.
+        let mut last_presence_own_reset: HashMap<String, std::time::Instant> = HashMap::new();
         let mut own_reoffer_cursor = 0usize;
         let mut last_own_reoffer_at = std::time::Instant::now()
             .checked_sub(std::time::Duration::from_secs(60))
@@ -3291,10 +3315,18 @@ impl P2PCore {
                                     message_id.clone(),
                                     (std::time::Instant::now(), next_attempts),
                                 );
-                                tracing::info!(
-                                    "MESH origin: relay publish request queued {} for {}",
-                                    message_id, recipient
-                                );
+                                // Успешная постановка — самый частый случай и не
+                                // сообщает ничего, кроме «канал работает». В отчёте
+                                // `сервер7` (2026-11-21) таких строк были тысячи.
+                                let origin_seen = MESH_ORIGIN_QUEUED
+                                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                                    + 1;
+                                if crate::network::mqtt_overflow::should_log_bounded_counter(origin_seen) {
+                                    tracing::info!(
+                                        "MESH origin: relay publish request queued {} for {} total={}",
+                                        message_id, recipient, origin_seen
+                                    );
+                                }
                             }
                             Err(error) => tracing::warn!(
                                 "MESH origin: relay publish request failed {} for {}: {}; retained locally",
@@ -3418,15 +3450,27 @@ impl P2PCore {
                         }
                         // Не дублируем один и тот же собственный конверт каждые 10 секунд
                         // вхолостую, когда собеседник спит: первый повтор через 30 с, дальше
-                        // ступенями до 5 минут (при его появлении в presence таймер для него
+                        // ступенями до получаса (при его появлении в presence таймер для него
                         // сбрасывается и доставка уходит сразу).
+                        //
+                        // Почему ступени уходят так далеко. Отчёт `сервер7` (2026-11-21):
+                        // `MQTT_пересылка_исх=18 282`, `MQTT_входящие=91 852` и `CPU 135 %`
+                        // за 1 ч 45 мин, при этом своя очередь стояла на 367 записях, которых
+                        // никто не ждал (старейшее-своё 1 ч 45 мин, подтверждено 2). Каждая
+                        // такая запись — это кадр, который уходит в тему `p2pm2/msg/<получатель>`
+                        // и приходит ВСЕМ подписчикам `p2pm2/#`. Пока телефон спит, повтор
+                        // раз в 5 минут бесполезен: получатель либо появится в presence (и
+                        // таймер сбросится), либо не появится вовсе. Полчаса держат живой
+                        // доставку (presence и так будит её сразу), но убирают холостой
+                        // штурм брокера.
                         if let Some((last_sent, attempts)) = published_own_in_generation.get(&message_id) {
                             let min_delay_secs = match *attempts {
                                 0 => 0,
                                 1 => 30,
                                 2 => 60,
                                 3 => 120,
-                                _ => 300,
+                                4 => 300,
+                                _ => 1_800,
                             };
                             if last_sent.elapsed() < std::time::Duration::from_secs(min_delay_secs) {
                                 continue;
@@ -3632,7 +3676,20 @@ impl P2PCore {
                         // trigger delivery, gossip or an online indicator.
                         if outcome != PresenceOutcome::Live { continue; }
                         seen_via_presence.insert(peer_id.to_string());
-                        tracing::info!("MQTT: fresh peer presence: {} ({})", display_name, peer_id);
+                        // Присутствие в маленькой сети переспрашивается постоянно:
+                        // «свежий сосед» на каждый круг — это шум, а не событие.
+                        // Первые [PRESENCE_LOG_FIRST] и дальше степени двойки.
+                        let presence_seen = MQTT_PRESENCE_LOGGED
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                            + 1;
+                        if presence_seen <= 32 || presence_seen.is_power_of_two() {
+                            tracing::info!(
+                                "MQTT: fresh peer presence: {} ({}) total={}",
+                                display_name,
+                                peer_id,
+                                presence_seen
+                            );
+                        }
                         // Узел только что объявился и слушает брокера. В покое не
                         // рассылаем запросы identity на каждый чужой presence:
                         // запрашиваем только в окне исходящей отправки (либо сама
@@ -3681,18 +3738,39 @@ impl P2PCore {
 
                         // Собеседник только что объявился живым в брокере — сбрасываем
                         // паузу пере-предложения наших конвертов для него, чтобы на
-                        // ближайшем цикле он получил их сразу, не дожидаясь 5-минутного шага.
+                        // ближайшем цикле он получил их сразу, не дожидаясь шага лестницы.
+                        //
+                        // Сброс — не чаще [PRESENCE_REOFFER_MIN_INTERVAL_SECS] на
+                        // получателя. Presence приходит на каждое объявление, а объявляют
+                        // все: в отчёте `сервер7` (2026-11-21) сброс срабатывал на каждый
+                        // чужой presence, из-за чего лестница повторов начиналась заново
+                        // по многу раз в минуту и `MQTT_пересылка_исх` дошла до 18 282
+                        // при 0 отправленных человеком сообщениях. Первый сброс после
+                        // тишины по-прежнему мгновенный: живой собеседник получает своё
+                        // сразу, а не через полчаса.
                         if let Some(ref q) = relay_queue {
-                            let peer_own = q.for_recipient(peer_id);
+                            let now_instant = std::time::Instant::now();
+                            let may_reset = last_presence_own_reset
+                                .get(peer_id)
+                                .map(|at| {
+                                    at.elapsed().as_secs()
+                                        >= PRESENCE_REOFFER_MIN_INTERVAL_SECS
+                                })
+                                .unwrap_or(true);
+                            let peer_own = if may_reset { q.for_recipient(peer_id) } else { Vec::new() };
                             if peer_own.iter().any(|m| m.origin_sender == node_id) {
                                 for m in peer_own {
                                     if m.origin_sender == node_id {
                                         published_own_in_generation.remove(&m.msg_id);
                                     }
                                 }
-                                last_own_reoffer_at = std::time::Instant::now()
+                                if last_presence_own_reset.len() >= 512 {
+                                    last_presence_own_reset.clear();
+                                }
+                                last_presence_own_reset.insert(peer_id.to_string(), now_instant);
+                                last_own_reoffer_at = now_instant
                                     .checked_sub(std::time::Duration::from_secs(60))
-                                    .unwrap_or_else(std::time::Instant::now);
+                                    .unwrap_or(now_instant);
                             }
                         }
 
@@ -3896,7 +3974,18 @@ impl P2PCore {
                         if ack_recipient != node_id {
                             tracing::trace!("MQTT: ACK for another node ignored");
                         } else if !mid.is_empty() {
-                            tracing::info!("MQTT: delivery ACK received for {}", mid);
+                            // Квитанций в потоке десятки в секунду: строка на каждую
+                            // стоила больше самого действия (отчёт `сервер7`
+                            // 2026-11-21: 91 852 входящих кадра за 1 ч 45 мин).
+                            // Пишем первую и дальше степени двойки.
+                            let ack_seen = MQTT_ACK_LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                            if crate::network::mqtt_overflow::should_log_bounded_counter(ack_seen) {
+                                tracing::info!(
+                                    "MQTT: delivery ACK received for {} total={}",
+                                    mid,
+                                    ack_seen
+                                );
+                            }
                             events.emit(CoreEvent::MessageDelivered {
                                 message_id: mid.to_string(),
                             });
@@ -4090,11 +4179,24 @@ impl P2PCore {
                                                             msg_id
                                                         ),
                                                         Err(e) => {
-                                                            tracing::warn!(
-                                                                "MESH relay: failed to store {}: {}",
-                                                                msg_id,
-                                                                e
-                                                            );
+                                                            // Переполнение чужой очереди приходит пачкой
+                                                            // (по кадру на запись), а причина у всех
+                                                            // одна. В отчёте `сервер1` (2026-11-21)
+                                                            // таких предупреждений было 6 подряд за
+                                                            // 20 мс — и каждое со строкой на диск.
+                                                            let refused = MESH_RELAY_REFUSED
+                                                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                                                                + 1;
+                                                            if crate::network::mqtt_overflow
+                                                                ::should_log_bounded_counter(refused)
+                                                            {
+                                                                tracing::warn!(
+                                                                    "MESH relay: failed to store {}: {} (всего отказов {})",
+                                                                    msg_id,
+                                                                    e,
+                                                                    refused
+                                                                );
+                                                            }
                                                             // Диск и RAM — одна и та же custody, и
                                                             // раньше они расходились. Копия для
                                                             // чужого получателя писалась на диск
@@ -4517,7 +4619,18 @@ impl P2PCore {
 
                             // Получаем и показываем только адресованные этому телефону сообщения.
                             if recipient_id == node_id {
-                                tracing::info!("MQTT: message from {} to me", sender_id);
+                                let msg_seen = MQTT_MSG_IN_LOGGED
+                                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                                    + 1;
+                                let log_msg =
+                                    crate::network::mqtt_overflow::should_log_bounded_counter(msg_seen);
+                                if log_msg {
+                                    tracing::info!(
+                                        "MQTT: message from {} to me total={}",
+                                        sender_id,
+                                        msg_seen
+                                    );
+                                }
                                 // K4-1: тот, кто нам пишет, - «свой»: дальше
                                 // presence ему уйдёт лично, а не через общий
                                 // топик (в маленькой сети это ничего не меняет).
@@ -4558,7 +4671,9 @@ impl P2PCore {
                                         ),
                                     }
                                 }
-                                tracing::info!("MQTT: MessageReceived EMITTED to EventBus");
+                                if log_msg {
+                                    tracing::info!("MQTT: MessageReceived EMITTED to EventBus");
+                                }
                             }
                         }
                     }
@@ -5691,8 +5806,13 @@ impl P2PCore {
         if !self.state.is_running() {
             return false;
         }
-        self.outgoing_activity
-            .note_user_outgoing(crate::storage::models::now_ms());
+        // Куски файла — это передача, а не отправка человеком сообщения: они
+        // идут и в фоне (раздача APK, само-семя, видеоаватар, кастодия), и
+        // открывать по каждому 15-секундное окно радио (STUN, mDNS, PEX,
+        // прямой пульс) значит держать телефон на связи без единого действия
+        // человека. Отчёт `сервер7` (2026-11-21): 40 окон при 0 сообщениях.
+        // Живой прямой канал сам по себе не нуждается в окне — оно будит
+        // спящие вспомогательные задачи, а не передачу.
         let prefer_authenticated_session =
             ciphertext_chunk_len & FILE_SESSION_V1_PREFERRED_FLAG != 0;
         let ciphertext_chunk_len = ciphertext_chunk_len & !FILE_SESSION_V1_PREFERRED_FLAG;
@@ -5794,12 +5914,18 @@ impl P2PCore {
             &chat_id,
             text.as_bytes(),
         );
-        let is_user_correspondence = refresh_retention
-            || super::outgoing_activity::is_user_correspondence_send(
-                &message_id,
-                &chat_id,
-                text.as_bytes(),
-            );
+        // Владелец 2026-11-21 (отчёт `сервер7` на 558): 40 окон отправки при
+        // НУЛЕ сообщений в чате. Фоновые досылки вызывают `retryMessage` (насос
+        // очереди, удаление, сверка кастодии, служебные кадры), и каждый такой
+        // повтор открывал окно радио на 15 с и держал помощника до 9.5 с. Окно
+        // открывает только та отправка, которая действительно является
+        // перепиской; `refresh_retention` остаётся тем, чем и был, — продлением
+        // абсолютного срока relay-копии.
+        let is_user_correspondence = super::outgoing_activity::is_user_activity_send(
+            &message_id,
+            &chat_id,
+            text.as_bytes(),
+        );
         if is_user_correspondence {
             self.outgoing_activity
                 .note_user_outgoing(crate::storage::models::now_ms());

@@ -95,8 +95,10 @@ object MessageTranslator {
      * Возвращает null, если перевод не нужен, язык не определён или перевод не удался.
      */
     suspend fun translateForeign(text: String, targetCode: String): MessageTranslation? {
-        // ML Kit не поднимаем в процессе без экрана: см. data/mlkit/MlKitGate.kt.
-        if (!com.vladimir.messenger.data.mlkit.MlKitGate.mayInitialise()) {
+        // ML Kit не поднимаем в процессе без экрана; на экране контекст
+        // поднимается здесь вручную, провайдера в манифесте нет.
+        val context0 = appContext
+        if (context0 == null || !com.vladimir.messenger.data.mlkit.MlKitGate.ready(context0)) {
             com.vladimir.messenger.data.mlkit.MlKitGate.refusal("MessageTranslator", "translation")
             return null
         }

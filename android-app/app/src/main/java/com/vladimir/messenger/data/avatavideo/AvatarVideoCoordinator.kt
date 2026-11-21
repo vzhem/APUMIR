@@ -191,7 +191,12 @@ class AvatarVideoCoordinator @Inject constructor(
         }
         val canSeal = MessageSealer.canSeal(context, ownerId)
         if (!canSeal) {
-            prefs.edit().putLong(key, now).apply()
+            // Без ключа просьбу отправить нельзя. Отметку ставим со сдвигом:
+            // иначе следующая проверка (она приходит на каждый внешний
+            // сигнал) снова увидит «прошло больше READY_THROTTLE_MS» и опять
+            // посчитает отложенную просьбу. Отчёт `сервер3`/`сервер7`: в
+            // «просьбах» стояли тысячи «не ушло сразу» без единой отправки.
+            prefs.edit().putLong(key, now + READY_DEAD_KEY_BACKOFF_MS).apply()
             PeerVideoAvatarStore.bump(context, "ready-deferred")
             requestMissingMessageBinding(ownerId)
             return@withLock
@@ -305,7 +310,14 @@ class AvatarVideoCoordinator @Inject constructor(
                 }
             }
             // Ядро приняло конверт (прямая доставка или очередь пересылки) —
-            // следующий анонс через 30 минут; без ключа шифрования — через 15 минут.
+            // следующий анонс через 30 минут; без ключа шифрования — через час.
+            //
+            // Раньше без ключа повтор шёл каждые 15 минут и попадал в
+            // `announce-deferred`. Отчёт `сервер7` (2026-11-21): «не ушло сразу
+            // 49 259» при 5 контактах — это и есть такой повтор, раздутый
+            // не самой отправкой, а частотой. Ключ появляется тогда, когда его
+            // принесёт ремонт привязки (его и просим), а не через 15 минут
+            // молчания; до тех пор объявление просто ждёт.
             val retry = if (accepted) ANNOUNCE_THROTTLE_MS else MISSING_KEY_RETRY_MS
             prefs.edit().putLong(key, now + retry).apply()
             PeerVideoAvatarStore.bump(context, if (accepted) "announce-out" else "announce-deferred")
@@ -422,8 +434,13 @@ class AvatarVideoCoordinator @Inject constructor(
         const val MY_SHA_KEY = "myVideoSha"
         const val MY_SHA_FOR_KEY = "myVideoShaForMtime"
         const val ANNOUNCE_THROTTLE_MS = 30L * 60 * 1000
-        const val MISSING_KEY_RETRY_MS = 15L * 60 * 1000
-        const val READY_THROTTLE_MS = 2L * 60 * 1000
+        const val MISSING_KEY_RETRY_MS = 60L * 60 * 1000
+        const val READY_THROTTLE_MS = 15L * 60 * 1000
+        /**
+         * Повтор невозможной просьбы (нет ключа шифрования) — не чаще раза в
+         * час: ключ принесёт ремонт привязки, а не частота попыток.
+         */
+        const val READY_DEAD_KEY_BACKOFF_MS = 60L * 60 * 1000
         const val RETRY_PUMP_MS = 5L * 60_000L
         /** Срок строки передачи — сутки, как у файла видеоистории. */
         const val TRANSFER_TTL_MS = 24L * 60 * 60 * 1000

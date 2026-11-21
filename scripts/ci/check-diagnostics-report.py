@@ -331,9 +331,11 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertEqual(missing, [], "calls to helpers TransferDiagnostics does not declare")
 
     def test_report_has_every_section_the_owner_reads(self):
+        # Строка сводки «Брокер» переехала в отдельный файл (потолок god-файла),
+        # поэтому контракт заголовков смотрит и на него.
         report = (source(DIAG / "DiagnosticsReport.kt") + source(DIAG / "UpdateDiagnosticsReport.kt")
                   + source(DIAG / "CoreDiagnosticStage.kt") + source(DIAG / "PushDiagnosticsReport.kt")
-                  + source(DIAG / "PresenceReportStrings.kt"))
+                  + source(DIAG / "PresenceReportStrings.kt") + source(DIAG / "BrokerSummaryLine.kt"))
         for section in (
             "[сводка]",
             "[push]",

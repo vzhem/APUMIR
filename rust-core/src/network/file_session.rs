@@ -1029,12 +1029,49 @@ impl FileReceiveSession {
         S: FileControlSigner + ?Sized,
     {
         validate_limits(limits)?;
-        let (mut send, mut recv) = timeout_result(
+        let (send, recv) = timeout_result(
             limits.operation_timeout,
             "accept ordered stream",
             connection.accept_file_session_stream()
         ).await??;
+        Self::accept_streams_with_resolver(
+            connection,
+            send,
+            recv,
+            local_node_id,
+            local_identity,
+            resolver,
+            local_capabilities,
+            now_ms,
+            limits,
+            admission
+        ).await
+    }
 
+    /// Same admission and C1 authentication, but on an ordered stream the caller has already
+    /// accepted. The inbound listener waits for that stream before touching any per-session
+    /// resource: a direct QUIC connection that only carries ordinary frames must not occupy a
+    /// file-session slot or leave a rejection line behind (`сервер3`, 2026-11-21:
+    /// `file session operation timed out: accept ordered stream`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn accept_streams_with_resolver<A, R, S>(
+        connection: &QuicConnection,
+        mut send: SendStream,
+        mut recv: RecvStream,
+        local_node_id: &str,
+        local_identity: &S,
+        resolver: &R,
+        local_capabilities: FileCapabilitiesV1,
+        now_ms: i64,
+        limits: FileSessionLimits,
+        admission: &mut A
+    ) -> Result<Self, FileSessionError>
+    where
+        A: FileSessionAdmission,
+        R: FileSessionPeerResolver + ?Sized,
+        S: FileControlSigner + ?Sized,
+    {
+        validate_limits(limits)?;
         let result = (async {
             let request = read_record_timeout(&mut recv, limits.operation_timeout).await?;
             if request.record_type != SESSION_RECORD_AUTH {
