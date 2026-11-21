@@ -130,6 +130,12 @@ pub fn is_user_correspondence_send(
         // окно радио/STUN/mDNS/PEX — значит держать телефон на связи без
         // единой человеческой отправки. Отчёт `сервер7` (2026-11-21): 40 окон
         // отправки при 0 сообщениях в чате.
+        // Проверяем ОБА поля: id кадра начинается с того же префикса
+        // (`avatar-video-announce:<uuid>`), а `chat_id` здесь — узел собеседника
+        // (`pk_…`). Раньше смотрели только на `chat_id` и фоновое объявление
+        // всё равно открывало окно.
+        || message_id.starts_with("avatar-video-announce:")
+        || message_id.starts_with("avatar-video-ready:")
         || chat_id.starts_with("avatar-video-announce:")
         || chat_id.starts_with("avatar-video-ready:")
     {

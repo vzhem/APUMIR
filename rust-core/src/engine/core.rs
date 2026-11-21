@@ -21,6 +21,9 @@ static MQTT_ACK_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomic
 static MQTT_PRESENCE_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// Отказы relay-очереди «чужие переполнены»: пишем первый и степени двойки.
 static MESH_RELAY_REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Сколько своих кадров уже поставлено в пересылку (см. `MESH origin`).
+static MESH_ORIGIN_QUEUED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 use crate::network::direct_transport::{
     BoundFrameFactory, BoundFrameHandler, BoundFrameResult, DirectTransport, FileSessionHandler,
 };
@@ -3312,10 +3315,18 @@ impl P2PCore {
                                     message_id.clone(),
                                     (std::time::Instant::now(), next_attempts),
                                 );
-                                tracing::info!(
-                                    "MESH origin: relay publish request queued {} for {}",
-                                    message_id, recipient
-                                );
+                                // Успешная постановка — самый частый случай и не
+                                // сообщает ничего, кроме «канал работает». В отчёте
+                                // `сервер7` (2026-11-21) таких строк были тысячи.
+                                let origin_seen = MESH_ORIGIN_QUEUED
+                                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                                    + 1;
+                                if crate::network::mqtt_overflow::should_log_bounded_counter(origin_seen) {
+                                    tracing::info!(
+                                        "MESH origin: relay publish request queued {} for {} total={}",
+                                        message_id, recipient, origin_seen
+                                    );
+                                }
                             }
                             Err(error) => tracing::warn!(
                                 "MESH origin: relay publish request failed {} for {}: {}; retained locally",
