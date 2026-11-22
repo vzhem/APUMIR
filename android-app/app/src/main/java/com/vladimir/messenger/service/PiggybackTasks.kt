@@ -29,18 +29,29 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal class PiggybackTasks(
     private val budgetMs: Long = TASK_BUDGET_MS,
+    /**
+     * Замер шага. По умолчанию — счётчики `RuntimeDiagnostics`, но это удобство
+     * отчёта, а не условие работы: в JVM-тесте их нет вовсе, и тогда шаг должен
+     * исполняться без замера.
+     */
+    private val measure: suspend (suspend () -> Unit) -> Unit = { block ->
+        // В JVM-тесте счётчиков нет вовсе (они поднимают Handler главного
+        // потока), и обращение к ним бросает. Это не повод не выполнять шаг:
+        // сначала проверяем сам счётчик, потом уже замеряем.
+        val counters = runCatching {
+            com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.operations
+        }.getOrNull()
+        if (counters == null) {
+            block()
+        } else {
+            com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.measure(
+                com.vladimir.messenger.data.diagnostics.DiagnosticOperation.PIGGYBACK_TASK,
+            ) { block() }
+        }
+    },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var running: Job? = null
-
-    /** Есть ли в этом процессе счётчики времени (нет в JVM-тестах). */
-    private val timingAvailable: Boolean by lazy {
-        runCatching {
-            // Обращение к объекту выполняет его инициализацию.
-            com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.operations
-            true
-        }.getOrDefault(false)
-    }
 
     /**
      * Запустить набор. Повторный вызов во время работы ничего не делает: окно
@@ -76,25 +87,6 @@ internal class PiggybackTasks(
             // Одна задача не отменяет соседние: падение здесь ничего не решает
             // ни для доставки, ни для остального списка.
             Log.w(TAG, "Piggyback task $name failed: ${error.javaClass.simpleName}")
-        }
-    }
-
-    /**
-     * Выполнить шаг с замером, если счётчики вообще доступны.
-     *
-     * `RuntimeDiagnostics` на телефоне поднимает `Handler` главного потока и
-     * планировщик, а в обычном JVM-тесте его нет вовсе и создание объекта
-     * падает. Замер — удобство отчёта, а не условие работы, поэтому его
-     * отсутствие просто выключает счётчик: шаг всё равно выполняется, и его
-     * бюджет продолжает действовать.
-     */
-    private suspend fun measure(block: suspend () -> Unit) {
-        if (timingAvailable) {
-            com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.measure(
-                com.vladimir.messenger.data.diagnostics.DiagnosticOperation.PIGGYBACK_TASK,
-            ) { block() }
-        } else {
-            block()
         }
     }
 

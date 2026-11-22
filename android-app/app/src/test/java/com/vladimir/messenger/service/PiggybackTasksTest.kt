@@ -43,7 +43,7 @@ class PiggybackTasksTest {
         // поднимает Handler главного потока. В JVM без Android он бросает
         // исключение, и шаг считается упавшим — с бесконечным бюджетом тест
         // «проходил» бы, ничего не проверив.
-        val unit = PiggybackTasks(budgetMs = 5_000)
+        val unit = PiggybackTasks(budgetMs = 5_000, measure = { it() })
         unit.launch(
             listOf(
                 "stickers" to { enter(); delay(600); leave() },
@@ -64,7 +64,7 @@ class PiggybackTasksTest {
     @Test
     fun `a failing task does not cancel its neighbours`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks(budgetMs = 5_000)
+        val unit = PiggybackTasks(budgetMs = 5_000, measure = { it() })
         unit.launch(
             listOf(
                 "stickers" to { started.incrementAndGet(); throw IllegalStateException("boom") },
@@ -78,7 +78,7 @@ class PiggybackTasksTest {
     @Test
     fun `a task over its budget is cut and reported without touching the rest`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks(budgetMs = 100)
+        val unit = PiggybackTasks(budgetMs = 100, measure = { it() })
         unit.launch(
             listOf(
                 "stickers" to { delay(5_000); started.incrementAndGet() },
@@ -93,7 +93,7 @@ class PiggybackTasksTest {
     @Test
     fun `a second launch while running is ignored`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks(budgetMs = 5_000)
+        val unit = PiggybackTasks(budgetMs = 5_000, measure = { it() })
         val plan = listOf<Pair<String, suspend () -> Unit>>("slow" to { started.incrementAndGet(); delay(300) })
         unit.launch(plan)
         unit.launch(plan)
