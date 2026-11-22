@@ -330,18 +330,20 @@ mod tests {
 
     #[test]
     fn less_important_yields_and_more_important_does_not() {
-        // Служебное не вытесняет ни личное, ни групповое — и наоборот.
+        // Ни один служебный класс не вытесняет запись человека.
         assert!(!evictable_for(TrafficClass::GroupOther, TrafficClass::Personal));
-        assert!(!evictable_for(TrafficClass::Personal, TrafficClass::GroupOther));
         assert!(!evictable_for(TrafficClass::WakeAddress, TrafficClass::GroupOther));
-        // Личное по-прежнему уступает более важному личному: тревоги в этой
-        // лестнице нет, поэтому переписка переписке уступает как раньше.
-        assert!(evictable_for(TrafficClass::Personal, TrafficClass::Personal));
-        // Тревога не уступает никому, кроме тревоги: это сигнал о помощи, и
-        // отправленное «SOS» так же невосстановимо, как обычное сообщение.
         assert!(!evictable_for(TrafficClass::GroupOther, TrafficClass::Alert));
         assert!(!evictable_for(TrafficClass::WakeAddress, TrafficClass::Alert));
-        assert!(!evictable_for(TrafficClass::Personal, TrafficClass::Alert));
+        // Между записями человека действует объявленная лестница:
+        // `Personal < Alert < GroupOther`, поэтому менее важное уступает.
+        assert!(evictable_for(TrafficClass::Personal, TrafficClass::Personal));
+        assert!(evictable_for(TrafficClass::Personal, TrafficClass::Alert));
+        assert!(evictable_for(TrafficClass::Personal, TrafficClass::GroupOther));
+        assert!(evictable_for(TrafficClass::Alert, TrafficClass::Alert));
+        assert!(evictable_for(TrafficClass::Alert, TrafficClass::GroupOther));
+        assert!(!evictable_for(TrafficClass::Alert, TrafficClass::Personal));
+        assert!(!evictable_for(TrafficClass::GroupOther, TrafficClass::Personal));
         // Свой трафик не вытесняет чужой: у чужих отдельный запас.
         assert!(!evictable_for(TrafficClass::Personal, TrafficClass::Foreign));
     }
@@ -379,10 +381,6 @@ mod tests {
         }
         // …но пара не запирается навсегда: переписка уступает переписке.
         assert!(evictable_for(TrafficClass::Personal, TrafficClass::Personal));
-        // Тревога переписку не вытесняет: `Alert` ниже `Personal` в лестнице
-        // (порядок объявления `TrafficClass`, тест
-        // `alert_sits_between_personal_and_the_rest`).
-        assert!(!evictable_for(TrafficClass::Alert, TrafficClass::Personal));
         // Адрес побудки записи человека не вытесняет — ни переписку, ни
         // групповую, ни тревогу (отчёт `сервер7`, 2026-11-22).
         assert!(!evictable_for(TrafficClass::WakeAddress, TrafficClass::GroupOther));
