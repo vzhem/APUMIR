@@ -194,6 +194,8 @@ data class DiagnosticsFacts(
     val relayQueueOwnLimit: Long? = null,
     /** Возраст старейшей своей записи, секунды: хвост суток и хвост минут — разные диагнозы. */
     val relayQueueOwnOldestSecs: Long? = null,
+    /** Разбивка своего резерва по важности; разбор — `parseRelayQueueByClass`. */
+    val relayQueueByClass: String? = null,
     val relayQueueOwnEvictions: Long = 0L,
     val relayQueueOwnDrained: Long? = null,
     val relayQueueOwnEvictionsAreCumulative: Boolean = false,
@@ -892,6 +894,7 @@ object DiagnosticsReport {
                 facts.relayQueueOwnOldestSecs?.let {
                     append(" · старейшее-своё ${formatDuration(it * 1000L)}")
                 }
+                append(byClassSummarySuffix(facts.relayQueueByClass))
             }
             if (ownEvictions > 0L) {
                 val evictionsSource = if (facts.relayQueueOwnEvictionsAreCumulative) {
@@ -1133,18 +1136,7 @@ object DiagnosticsReport {
                 "(по журналу процесса; включает и служебные)",
         )
         appendLine("пересылка: отброшено из-за полной очереди=${facts.relayQueueFull} (в ограниченной выборке logcat)")
-        appendLine(
-            "очередь ядра: своё ждёт получателя=" +
-                (facts.relayQueueOwn?.toString() ?: "нет данных") +
-                (facts.relayQueueOwnSignals?.let { " · отдельно сигналов и пакетов=$it" } ?: "") +
-                (facts.relayQueueOwnLimit?.let { " · предел-своих=$it" } ?: "") +
-                // Возраст печатаем как везде в отчёте («1 дн 0 ч»), а не сырыми
-                // секундами: «86400с» владельцу ничего не говорит.
-                (facts.relayQueueOwnOldestSecs?.let {
-                    " · старейшее-своё=${formatDuration(it * 1000L)}"
-                } ?: "") +
-                (if (facts.relayQueueOwn != null) " (последняя сводка logcat)" else ""),
-        )
+        appendOwnQueueWaiting(facts)
         appendOwnQueueDrain(facts)
         appendLine(
             "очередь ядра: чужая пересылка=" +

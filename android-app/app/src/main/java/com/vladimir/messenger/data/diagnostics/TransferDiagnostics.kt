@@ -456,6 +456,7 @@ object TransferDiagnostics {
                 relayQueueRecipients = logcat.queueRecipients,
                 relayQueueOwnLimit = logcat.queueOwnLimit,
                 relayQueueOwnOldestSecs = logcat.queueOwnOldestSecs,
+                relayQueueByClass = logcat.queueByClass,
                 relayQueueOwnEvictions = logcat.queueOwnEvictions,
                 relayQueueOwnDrained = logcat.queueOwnDrained,
                 relayQueueOwnEvictionsAreCumulative = logcat.queueOwnEvictionsAreCumulative,
@@ -680,6 +681,7 @@ object TransferDiagnostics {
             relayQueueOwnSignals = logcat.queueOwnSignals,
             relayQueueOwnLimit = logcat.queueOwnLimit,
             relayQueueOwnOldestSecs = logcat.queueOwnOldestSecs,
+            relayQueueByClass = logcat.queueByClass,
         )
     }
 
@@ -712,6 +714,17 @@ object TransferDiagnostics {
         /** Предел своего резерва и возраст старейшей своей записи из той же строки. */
         val queueOwnLimit: Long?,
         val queueOwnOldestSecs: Long?,
+        /**
+         * Разбивка резерва по важности из той же строки:
+         * `по-важности=[пробуждение 10, личное 323, прочее 54]`.
+         *
+         * Ядро печатает её с 2026-11-17, а отчёт не читал — и в серии
+         * 2026-11-22 (`сервер7`, `своё ждёт получателя=500`) нельзя было
+         * установить, чем занят резерв. Без этой разбивки правку вытеснения
+         * нечем проверить: она видна только как падение доли `пробуждение` и
+         * рост доли `личное` при той же сумме.
+         */
+        val queueByClass: String?,
         val queueOwnEvictions: Long,
         val queueOwnEvictionsAreCumulative: Boolean,
         /** «снято-по-ACK» из той же сводки: очередь не просто стоит. */
@@ -727,6 +740,7 @@ object TransferDiagnostics {
             get() = lines.isEmpty() && coreMessageSignals == 0L && relayQueueFull == 0L &&
                 queueOwn == null && queueForeign == null && queueOwnSignals == null &&
                 queueRecipients == null && queueOwnLimit == null && queueOwnOldestSecs == null &&
+                queueByClass == null &&
                 queueOwnEvictions == 0L && !queueOwnEvictionsAreCumulative &&
                 stunFailedCycles == 0L &&
                 stunSuccessfulBindings == 0L && stunLastAttemptFailed == null &&
@@ -744,6 +758,7 @@ object TransferDiagnostics {
                 queueRecipients = null,
                 queueOwnLimit = null,
                 queueOwnOldestSecs = null,
+                queueByClass = null,
                 queueOwnEvictions = 0L,
                 queueOwnEvictionsAreCumulative = false,
                 queueOwnDrained = null,
@@ -970,6 +985,7 @@ object TransferDiagnostics {
             // отчёте просто нет этих уточнений (никаких выдуманных нулей).
             queueOwnLimit = queueStat(all, "предел-своих="),
             queueOwnOldestSecs = queueStat(all, "старейшее-своё="),
+            queueByClass = parseRelayQueueByClass(all),
             queueOwnEvictions = evictionScan.count,
             queueOwnDrained = relayQueueOwnDrained(all),
             queueOwnEvictionsAreCumulative = evictionScan.cumulative,

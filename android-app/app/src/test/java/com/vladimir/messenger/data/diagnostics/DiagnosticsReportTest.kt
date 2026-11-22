@@ -41,6 +41,7 @@ class DiagnosticsReportTest {
         relayQueueOwnLimit: Long? = null,
         relayQueueOwnDrained: Long? = null,
         relayQueueOwnOldestSecs: Long? = null,
+        relayQueueByClass: String? = null,
         relayQueueOwnEvictions: Long = 0L,
         relayQueueOwnEvictionsAreCumulative: Boolean = false,
         stunFailedCycles: Long = 0L,
@@ -113,6 +114,7 @@ class DiagnosticsReportTest {
         relayQueueOwnLimit = relayQueueOwnLimit,
         relayQueueOwnDrained = relayQueueOwnDrained,
         relayQueueOwnOldestSecs = relayQueueOwnOldestSecs,
+        relayQueueByClass = relayQueueByClass,
         relayQueueOwnEvictions = relayQueueOwnEvictions,
         relayQueueOwnEvictionsAreCumulative = relayQueueOwnEvictionsAreCumulative,
         stunFailedCycles = stunFailedCycles,
@@ -514,6 +516,64 @@ class DiagnosticsReportTest {
         )
         assertFalse(legacy.contains("предел-своих="))
         assertFalse(legacy.contains("старейшее-своё="))
+    }
+
+    /**
+     * Отчёт `сервер7` (2026-11-22): `своё ждёт получателя=500` при
+     * `предел-своих=1000` и 12 получателях. 500 — это сумма по всем, а не
+     * предел одного; ядро печатало разбивку `по-важности=[...]` с 2026-11-17,
+     * но отчёт её не показывал, поэтому по отчёту нельзя было понять, чем
+     * занят резерв. Теперь разбивка рядом с числом, а её отсутствие честно
+     * названо отсутствием, а не нулём.
+     */
+    @Test
+    fun ownQueueShowsWhatTheReserveIsActuallyFilledWith() {
+        val withBreakdown = DiagnosticsReport.render(
+            facts = facts(
+                relayQueueOwn = 500L,
+                relayQueueOwnLimit = 1000L,
+                relayQueueByClass = "пробуждение 12, личное 470, прочее 18",
+            ),
+            journal = emptyList(),
+            logcat = emptyList(),
+        )
+        assertTrue(withBreakdown.contains("по-важности=[пробуждение 12, личное 470, прочее 18]"))
+        assertFalse(withBreakdown.contains("ядро этой сборки не сообщило"))
+
+        // Число без разбивки не объясняет причину — так и написано.
+        val withoutBreakdown = DiagnosticsReport.render(
+            facts = facts(relayQueueOwn = 500L, relayQueueOwnLimit = 1000L),
+            journal = emptyList(),
+            logcat = emptyList(),
+        )
+        assertTrue(withoutBreakdown.contains("сумма своих записей по всем получателям"))
+        assertFalse(withoutBreakdown.contains("по-важности=["))
+    }
+
+    /** Разбор строки ядра: разбивка читается, мусор и старые строки — нет. */
+    @Test
+    fun classBreakdownIsParsedOnlyWhenItIsReallyAClassList() {
+        val coreLine =
+            "Relay-очередь: своих=500 сигналов=126 чужих=4191 всего=4817 получателей=12 " +
+                "снято-по-ACK=551 склеено=0 вытеснено-своих=7 предел-своих=1000 " +
+                "старейшее-своё=72120 по-важности=[пробуждение 12, личное 470, прочее 18]"
+        assertEquals(
+            "пробуждение 12, личное 470, прочее 18",
+            parseRelayQueueByClass(listOf(coreLine)),
+        )
+        // Новая строка заменяет старую — как и все остальные поля сводки.
+        val older =
+            "Relay-очередь: своих=9 сигналов=0 чужих=0 всего=9 получателей=1 " +
+                "по-важности=[пробуждение 9]"
+        assertEquals("пробуждение 9", parseRelayQueueByClass(listOf(older, coreLine)))
+        // Старая сборка ядра разбивку не печатает — отчёт не выдумывает её.
+        assertNull(parseRelayQueueByClass(listOf(coreLine.substringBefore(" по-важности"))))
+        // Не «слово число» — не разбивка.
+        assertNull(
+            parseRelayQueueByClass(
+                listOf("Relay-очередь: своих=1 по-важности=[что-то пошло не так]"),
+            ),
+        )
     }
 
     @Test
@@ -1724,6 +1784,37 @@ class DiagnosticsReportTest {
         assertTrue(report.contains("собеседник не ответил"))
         assertTrue(report.contains("просьб_об_эпохе=2"))
         assertTrue(report.contains("не_ушла_без_чата=4"))
+    }
+
+    @Test fun aHeldEpochRequestIsVisibleNextToTheSentOne() {
+        // Отчёт владельца на v11.74.560: «просьб_об_эпохе=421» при семи
+        // собеседниках, которые эпоху присылали. Одно число не отвечает, работал
+        // ли ограничитель или просьбы просто перестали отправляться: рядом нужно
+        // видеть, сколько попыток он погасил на месте.
+        val snapshot = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 8,
+            phase = PushPhase.REGISTERED,
+            lastRegisterAtMs = 1_699_998_800_000L,
+            signalsReceived = 2,
+            signalsRejected = 0,
+            lastSignalAtMs = 1_699_999_000_000L,
+            wakeAttempts = 2314,
+            lastWake = PushWakeOutcome.NO_PEER_EPOCH,
+            lastWakeAtMs = 1_699_998_900_000L,
+            peerEpochs = 7,
+            epochRequests = 3,
+            epochRequestsThrottled = 41,
+            lastEpochRequestAtMs = 1_699_998_000_000L,
+            inboxPending = "?",
+            lastError = "-",
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
+        assertTrue(report.contains("просьб_об_эпохе=3"))
+        assertTrue(report.contains("придержано ограничителем=41"))
     }
 
     @Test fun aRepeatedEpochIsNotANewExchange() {

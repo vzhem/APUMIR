@@ -22,7 +22,9 @@ class FileExchangePeerStore @Inject constructor(
             PeerPinSerialization.serialized { pinFirstSeenLocked(snapshot, nowMs) }
         } finally { snapshot.fill(0) }
         if (result.newlyPinned) {
-            com.vladimir.messenger.data.push.PushPeerBootstrap.onPeerPinned()
+            // Идентификатор нужен, чтобы снять паузы пробуждения только у ЭТОЙ
+            // пары: закрепление одного участника не делает пригодными остальных.
+            com.vladimir.messenger.data.push.PushPeerBootstrap.onPeerPinned(result.nodeId)
         }
         return result
     }

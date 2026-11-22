@@ -54,6 +54,16 @@ internal object PushEpochPublish {
     /** id-подсказка ядру: анонс эпохи — пробуждение и адрес (высший класс). */
     private const val PUSH_WAKE_ID_PREFIX = "push1-"
 
+    /**
+     * Одна ПРОСЬБА об эпохе на пару за пять минут.
+     *
+     * Окно объявления ([OFFER_INTERVAL_MS]) здесь не годится: просьба нужна
+     * раньше, чем истечёт четверть часа, иначе разговор начнётся с пустого
+     * пробуждения. Но и «снимать ограничитель совсем» нельзя — в отчёте
+     * `v11.74.560` это дало 421 просьбу за час на семь собеседников.
+     */
+    private const val EPOCH_REQUEST_INTERVAL_MS = 5 * 60_000L
+
     /** Bounded per-pass quotas so large channels never flood the durable relay queue. */
     private const val MAX_UNANNOUNCED_OFFERS_PER_PASS = 48
     private const val MAX_REFRESH_OFFERS_PER_PASS = 8
@@ -74,8 +84,30 @@ internal object PushEpochPublish {
      */
     private val lastAttemptAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    /**
+     * Когда последний раз ПРОСИЛИ эпоху у собеседника (см. [requestEpoch]).
+     *
+     * Отдельная карта, а не сброс [lastOfferAtMs]: просьба — это тот же кадр,
+     * но она не должна снимать ограничитель обычных объявлений, иначе ответ на
+     * просьбу снова вызывает просьбу. Снимается только приходом эпохи.
+     */
+    private val lastRequestAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     /** Shared background scope for non-blocking correspondent announcements. */
     private val publishScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Эпоха собеседника пришла: просить больше нечего.
+     *
+     * Снимаем ТОЛЬКО окно просьбы. Окно обычного объявления трогать нельзя:
+     * ответ на чужую эпоху уходит пассивным путём со своим шестичасовым
+     * ограничителем, и снятие здесь дало бы лишний кадр на каждый входящий
+     * повтор — в отчёте `v11.74.560` их было 926.
+     */
+    internal fun notePeerEpochArrived(peerId: String) {
+        if (peerId.isBlank()) return
+        lastRequestAtMs.remove(peerId)
+    }
 
     /**
      * Offers our current registered epoch to [peerId] if, and only if, this peer
@@ -359,9 +391,47 @@ internal object PushEpochPublish {
      * каждые 15 секунд повторялась одна и та же пустая попытка. Вместо этого
      * телефон один раз просит (наша эпоха + новая сборка собеседника отвечает
      * своей), а повторные попытки уходят в редкий фон.
+     *
+     * Просьба — такой же кадр, как обычное объявление, и ограничитель у неё
+     * тот же по смыслу, но со своим окном на пару.
+     *
+     * Отчёт владельца на v11.74.560 (CUBOT KINGKONG 9, 1 ч 16 мин):
+     * `просьб_об_эпохе=421`, `эпоха_чужая: повтор=926`, `эпоха_своя:
+     * обычным_сообщением=1743`, `пробуждения=2314` и последнее —
+     * `no_peer_epoch`. Читается это однозначно: семь собеседников из восьми
+     * эпоху присылали, но каждое исчерпание паузы пробуждения стирало её
+     * (`lastAttemptAtMs.remove`) и просило заново — 421 раз за час. Собеседник
+     * отвечал тем же кадром (повтор), мы отвечали на него своим — и круг
+     * замыкался сам на себя.
+     *
+     * Поэтому окно просьбы отдельное и короткое наружу, но не сбрасываемое:
+     * одна просьба на пару за [EPOCH_REQUEST_INTERVAL_MS]. Эпоха, которая уже
+     * пришла, снимает окно через [PushWakePublish.notePeerEpochLearned], так
+     * что настоящий ответ не ждёт ни минуты.
      */
     suspend fun requestEpoch(context: Context, peerId: String) {
         if (peerId.isBlank()) return
+        val now = System.currentTimeMillis()
+        val previous = lastRequestAtMs[peerId] ?: 0L
+        when (EpochRequestGate.decide(previous, now, EPOCH_REQUEST_INTERVAL_MS)) {
+            EpochRequestGate.Verdict.ALLOW -> Unit
+            EpochRequestGate.Verdict.THROTTLE -> {
+                // Видимая часть ограничителя: снаружи он иначе выглядит просто
+                // как «просьб стало меньше», и проверить его по отчёту нельзя.
+                PushDiagnostics.noteEpochRequestThrottled()
+                return
+            }
+            EpochRequestGate.Verdict.CLOCK_WENT_BACK -> {
+                // Часы ушли назад (смена пояса, первая синхронизация): не просим
+                // и сдвигаем отсчёт, чтобы скачок не открывал окно настежь.
+                lastRequestAtMs[peerId] = now
+                PushDiagnostics.noteEpochRequestThrottled()
+                return
+            }
+        }
+        lastRequestAtMs[peerId] = now
+        // Сбрасываем окно обычного объявления: просьба и есть объявление —
+        // иначе следующий `noteCorrespondent` отправил бы второй кадр сразу же.
         lastOfferAtMs.remove(peerId)
         lastAttemptAtMs.remove(peerId)
         noteCorrespondent(context, peerId)
