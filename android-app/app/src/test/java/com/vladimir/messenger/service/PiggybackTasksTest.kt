@@ -38,7 +38,12 @@ class PiggybackTasksTest {
 
         // «Стикеры» висят 600 мс; остальные задачи обязаны пройти, не дожидаясь
         // их, — именно этого не было при последовательной цепочке.
-        val unit = PiggybackTasks()
+        //
+        // Бюджет 5 с: замер шага идёт через RuntimeDiagnostics, а тот на телефоне
+        // поднимает Handler главного потока. В JVM без Android он бросает
+        // исключение, и шаг считается упавшим — с бесконечным бюджетом тест
+        // «проходил» бы, ничего не проверив.
+        val unit = PiggybackTasks(budgetMs = 5_000)
         unit.launch(
             listOf(
                 "stickers" to { enter(); delay(600); leave() },
@@ -55,7 +60,7 @@ class PiggybackTasksTest {
     @Test
     fun `a failing task does not cancel its neighbours`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks()
+        val unit = PiggybackTasks(budgetMs = 5_000)
         unit.launch(
             listOf(
                 "stickers" to { started.incrementAndGet(); throw IllegalStateException("boom") },
@@ -84,7 +89,7 @@ class PiggybackTasksTest {
     @Test
     fun `a second launch while running is ignored`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks()
+        val unit = PiggybackTasks(budgetMs = 5_000)
         val plan = listOf<Pair<String, suspend () -> Unit>>("slow" to { started.incrementAndGet(); delay(300) })
         unit.launch(plan)
         unit.launch(plan)

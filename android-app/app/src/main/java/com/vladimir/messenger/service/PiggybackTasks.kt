@@ -33,6 +33,15 @@ internal class PiggybackTasks(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var running: Job? = null
 
+    /** Есть ли в этом процессе счётчики времени (нет в JVM-тестах). */
+    private val timingAvailable: Boolean by lazy {
+        runCatching {
+            // Обращение к объекту выполняет его инициализацию.
+            com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.operations
+            true
+        }.getOrDefault(false)
+    }
+
     /**
      * Запустить набор. Повторный вызов во время работы ничего не делает: окно
      * попутной активности 15 секунд, второй набор там всё равно не успеет и
@@ -52,9 +61,7 @@ internal class PiggybackTasks(
     private suspend fun runOne(name: String, block: suspend () -> Unit) {
         try {
             val finished = withTimeoutOrNull(budgetMs) {
-                com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.measure(
-                    com.vladimir.messenger.data.diagnostics.DiagnosticOperation.PIGGYBACK_TASK,
-                ) { block() }
+                measure(block)
                 true
             }
             if (finished == null) {
@@ -69,6 +76,25 @@ internal class PiggybackTasks(
             // Одна задача не отменяет соседние: падение здесь ничего не решает
             // ни для доставки, ни для остального списка.
             Log.w(TAG, "Piggyback task $name failed: ${error.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Выполнить шаг с замером, если счётчики вообще доступны.
+     *
+     * `RuntimeDiagnostics` на телефоне поднимает `Handler` главного потока и
+     * планировщик, а в обычном JVM-тесте его нет вовсе и создание объекта
+     * падает. Замер — удобство отчёта, а не условие работы, поэтому его
+     * отсутствие просто выключает счётчик: шаг всё равно выполняется, и его
+     * бюджет продолжает действовать.
+     */
+    private suspend fun measure(block: suspend () -> Unit) {
+        if (timingAvailable) {
+            com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.measure(
+                com.vladimir.messenger.data.diagnostics.DiagnosticOperation.PIGGYBACK_TASK,
+            ) { block() }
+        } else {
+            block()
         }
     }
 
