@@ -32,13 +32,24 @@ class PiggybackTasksTest {
         val peak = AtomicInteger()
         suspend fun enter() {
             started.incrementAndGet()
-            peak.updateAndGet { maxOf(it, concurrent.incrementAndGet()) }
+            // Не одним updateAndGet: его лямбда может выполниться повторно при
+            // конкуренции, а счётчик внутри неё тогда увеличится дважды.
+            val now = concurrent.incrementAndGet()
+            while (true) {
+                val seen = peak.get()
+                if (now <= seen || peak.compareAndSet(seen, now)) break
+            }
         }
         suspend fun leave() = concurrent.decrementAndGet()
 
         // «Стикеры» висят 600 мс; остальные задачи обязаны пройти, не дожидаясь
         // их, — именно этого не было при последовательной цепочке.
-        val unit = PiggybackTasks()
+        //
+        // Бюджет 5 с: замер шага идёт через RuntimeDiagnostics, а тот на телефоне
+        // поднимает Handler главного потока. В JVM без Android он бросает
+        // исключение, и шаг считается упавшим — с бесконечным бюджетом тест
+        // «проходил» бы, ничего не проверив.
+        val unit = PiggybackTasks(budgetMs = 5_000, measure = { it() })
         unit.launch(
             listOf(
                 "stickers" to { enter(); delay(600); leave() },
@@ -49,13 +60,17 @@ class PiggybackTasksTest {
         awaitFinished(unit)
         assertEquals("every step ran", 3, started.get())
         assertTrue("steps overlapped, peak=${peak.get()}", peak.get() > 1)
+        // «Ещё идёт» — это про сам набор, а счётчик закрытий у дочерних задач
+        // может отстать на один шаг планировщика: ждём его, а не падаем на гонке.
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (concurrent.get() != 0 && System.nanoTime() < deadline) Thread.sleep(10)
         assertEquals("nothing is left running", 0, concurrent.get())
     }
 
     @Test
     fun `a failing task does not cancel its neighbours`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks()
+        val unit = PiggybackTasks(budgetMs = 5_000, measure = { it() })
         unit.launch(
             listOf(
                 "stickers" to { started.incrementAndGet(); throw IllegalStateException("boom") },
@@ -69,7 +84,7 @@ class PiggybackTasksTest {
     @Test
     fun `a task over its budget is cut and reported without touching the rest`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks(budgetMs = 100)
+        val unit = PiggybackTasks(budgetMs = 100, measure = { it() })
         unit.launch(
             listOf(
                 "stickers" to { delay(5_000); started.incrementAndGet() },
@@ -84,7 +99,7 @@ class PiggybackTasksTest {
     @Test
     fun `a second launch while running is ignored`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks()
+        val unit = PiggybackTasks(budgetMs = 5_000, measure = { it() })
         val plan = listOf<Pair<String, suspend () -> Unit>>("slow" to { started.incrementAndGet(); delay(300) })
         unit.launch(plan)
         unit.launch(plan)
