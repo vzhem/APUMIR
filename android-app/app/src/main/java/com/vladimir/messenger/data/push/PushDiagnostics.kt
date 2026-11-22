@@ -162,6 +162,18 @@ object PushDiagnostics {
     )
 
     /**
+     * Просьба об эпохе НЕ ушла: окно на пару ещё не истекло.
+     *
+     * Отдельное число от [noteEpochRequest], потому что это ответ на другой
+     * вопрос. «Просили 421 раз» — это сколько кадров ушло. «Придержали 1800
+     * раз» — сколько пустых попыток ограничитель погасил на месте, то есть
+     * сколько раз телефон чуть снова не начал тот же круг. Без второго числа
+     * ограничитель невозможно проверить по отчёту: снаружи он выглядит просто
+     * как «просьб стало меньше».
+     */
+    fun noteEpochRequestThrottled() = write("epochRequestsThrottled=+1")
+
+    /**
      * Why a wake for this peer could not even be addressed.
      *
      * `not_registered` covered a peer without a pinned key, an unprepared local
@@ -230,6 +242,7 @@ object PushDiagnostics {
             epochImportDuplicate = number("epochImportDuplicate"),
             epochOfferNoChat = number("epochOfferNoChat"),
             epochRequests = number("epochRequests"),
+            epochRequestsThrottled = number("epochRequestsThrottled"),
             lastEpochRequestAtMs = number("epochRequestAt"),
             lastWakeDetail = text("lastWakeDetail") ?: "-",
             groupWakeAttempts = number("groupWakeAttempts"),

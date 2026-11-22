@@ -48,7 +48,7 @@ class InputsTest(unittest.TestCase):
 
     def test_wrong_invocation_debug_or_missing_secrets_fail_closed(self):
         changes = ({"GITHUB_ACTIONS": "false"}, {"GITHUB_REPOSITORY": "attacker/repo"},
-                   {"GITHUB_REF": "refs/heads/main"}, {"GITHUB_SHA": "short"},
+                   {"GITHUB_REF": "refs/heads/feature/not-designated"}, {"GITHUB_SHA": "short"},
                    {"RUNNER_DEBUG": "1"}, {"APU_GITHUB_STEP_DEBUG": "true"},
                    {"APU_GITHUB_RUNNER_DEBUG": "TRUE"}, {"APU_PUSH_CLOUDFLARE_ACCOUNT_ID": "x"},
                    {"APU_PUSH_CLOUDFLARE_DEPLOY_TOKEN": ""})

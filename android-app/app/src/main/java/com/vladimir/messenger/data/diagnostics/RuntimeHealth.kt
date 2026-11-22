@@ -14,6 +14,17 @@ enum class DiagnosticOperation {
      * 2026-11-22). Здесь видно, какая задача сколько заняла.
      */
     PIGGYBACK_TASK,
+    /**
+     * Круг насоса файлов, который ждал своей очереди, а не работал.
+     *
+     * Отчёт `сервер7` (2026-11-22): `файлы` 69 889 411 мс при передачах,
+     * которые на самом деле стояли. Причина арифметики: `[файлы]` — это
+     * `measure { pumpOutgoing() }`, а `pumpOutgoing` берёт общий мьютекс и
+     * ждёт, пока предыдущий круг закончит. Ожидание попадало в то же
+     * измерение, что и работа, поэтому сумма росла от частоты вызовов, а не
+     * от объёма передачи. Теперь ожидание видно отдельной строкой.
+     */
+    FILE_PUMP_WAIT,
 }
 
 enum class DiagnosticOutcome { OK, FAILED, CANCELLED }
@@ -81,14 +92,25 @@ class OperationHealthTracker(
         return ticket
     }
 
-    @Synchronized fun finish(ticket: Ticket?, outcome: DiagnosticOutcome) {
+    /**
+     * @param durationMs известная длительность, когда измеряется не «от начала
+     *        до сейчас», а готовое число (ожидание очереди). `null` — считать
+     *        по часам, как обычно.
+     */
+    @Synchronized fun finish(ticket: Ticket?, outcome: DiagnosticOutcome, durationMs: Long? = null) {
         if (ticket == null) return
         val candidate = active[ticket.id] ?: return
         if (candidate.ticket !== ticket) return
         val running = active.remove(ticket.id) ?: return
         val now = clock()
-        val duration = (now - running.at).coerceAtLeast(0)
-        val (worked, pausedMs) = split(duration, (cpuClock() - running.cpuAt).coerceAtLeast(0))
+        val duration = durationMs?.coerceAtLeast(0) ?: (now - running.at).coerceAtLeast(0)
+        // Готовое число — это уже отделённое ожидание: делить его на «работу и
+        // паузу» нечего, иначе двухминутная очередь выглядела бы как пауза.
+        val (worked, pausedMs) = if (durationMs != null) {
+            duration to 0L
+        } else {
+            split(duration, (cpuClock() - running.cpuAt).coerceAtLeast(0))
+        }
         val total = totals.getOrPut(running.ticket.operation) { Totals() }
         total.completed++
         if (outcome == DiagnosticOutcome.FAILED) total.failed++
@@ -221,6 +243,19 @@ data class RuntimeHealthSnapshot(
         for (op in operations) appendLine("op=${op.operation.name.lowercase()} · completed=${op.completed} · failed=${op.failed} · cancelled=${op.cancelled} · total_ms=${op.totalMs} · last_ms=${op.lastMs} · max_ms=${op.maxMs} · in_flight=${op.inFlight} · oldest_in_flight_ms=${op.oldestInFlightMs ?: -1} · last_finished_ago_ms=${op.lastFinishedAgoMs ?: -1} · paused=${op.paused} · paused_max_ms=${op.pausedMaxMs}")
         appendLine("Время операции включает ожидание IO/очередей; задержка не доказывает причину и не подтверждает доставку.")
         appendLine("paused — измерения, попавшие на заморозку процесса (время шло, CPU нет); в max_ms они не входят, иначе пауза выглядит как зависший обработчик.")
+        appendLine("file_pump_wait — время ОЖИДАНИЯ очереди круга насоса файлов, а не работы; в файлы не входит, чтобы не удваивать сумму.")
+        // Сумма `файлы` включает ожидание мьютекса: её считает обрамляющий
+        // `measure`, а ждал вызов, а не передача. Здесь вычитание, иначе
+        // 69 889 411 мс у `сервер7` (2026-11-22) читались как «19 часов
+        // передачи». Обе величины — из одного снимка, гонки нет.
+        val pump = operations.firstOrNull { it.operation == DiagnosticOperation.FILE_PUMP }
+        val pumpWait = operations.firstOrNull { it.operation == DiagnosticOperation.FILE_PUMP_WAIT }
+        if (pump != null && pumpWait != null && pumpWait.totalMs > 0L) {
+            appendLine(
+                "файлы: сумма=${pump.totalMs}мс · ожидание_очереди=${pumpWait.totalMs}мс · " +
+                    "работа=${(pump.totalMs - pumpWait.totalMs).coerceAtLeast(0L)}мс",
+            )
+        }
         appendLine("[предыдущие завершения]")
         appendLine("os_exit_history=${exitStatus.name.lowercase()}")
         for (exit in exitHistory.take(3)) appendLine("reason=${exit.reason.name.lowercase()} · ago_ms=${exit.agoMs} · importance=${exit.importance}")

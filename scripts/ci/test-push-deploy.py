@@ -68,7 +68,8 @@ def patch(name, value):
 
 
 class DeploymentTests(unittest.TestCase):
-    def run_deploy(self, values=None, fake=None, health_result=(200, {"ok": True})):
+    def run_deploy(self, values=None, fake=None,
+                   health_result=(200, {"ok": True, "version": 2, "buckets": {"registration": 120, "wake": 240}})):
         fake = fake or FakeWrangler()
 
         def fake_run(args, env, stdin_text=None):
@@ -161,6 +162,34 @@ class DeploymentTests(unittest.TestCase):
         code, text, _ = self.run_deploy()
         self.assertIn("not delivery", text.lower())
 
+    def test_a_service_serving_the_old_version_fails_the_deploy(self):
+        """`200` от `/health` ещё не значит «залилось».
+
+        Разбор 2026-11-22: `/health` отвечал одинаково до и после деплоя, и
+        «старый код на сервисе» выглядел как успех. Теперь версия сверяется с
+        той, что уходит в Worker.
+        """
+        code, text, _ = self.run_deploy(
+            health_result=(200, {"ok": True, "version": 1, "buckets": {"registration": 120, "wake": 240}}))
+        self.assertEqual(1, code, text)
+        self.assertIn("VERSION_MISMATCH", text)
+
+    def test_the_separate_rate_buckets_are_checked_after_deploy(self):
+        # Общая корзина на 240 — это старый код: регистрации глушились
+        # пробуждениями (сервер3, 2026-11-22).
+        code, text, _ = self.run_deploy(
+            health_result=(200, {"ok": True, "version": 2, "buckets": {"registration": 240, "wake": 240}}))
+        self.assertEqual(1, code, text)
+        self.assertIn("BUCKETS_MISMATCH", text)
+
+    def test_the_expected_version_is_read_from_the_deployed_module(self):
+        self.assertEqual(2, deploy.expected_version())
+        self.assertEqual((True, "ok"), deploy.verify_version(
+            200, {"ok": True, "version": 2, "buckets": {"registration": 120, "wake": 240}}, 2))
+        self.assertEqual((False, "version_mismatch"), deploy.verify_version(
+            200, {"ok": True, "version": 3, "buckets": {"registration": 120, "wake": 240}}, 2))
+        self.assertEqual((False, "not_enabled"), deploy.verify_version(503, {"ok": False}, 2))
+
     def test_the_health_request_looks_like_the_app_not_like_a_library(self):
         # The bare Python-urllib agent was answered by a Cloudflare edge rule, not
         # by the Worker, which made a successful upload look like a failed one.
@@ -171,13 +200,13 @@ class DeploymentTests(unittest.TestCase):
                 seen["agent"] = request.get_header("User-agent")
                 seen["url"] = request.full_url
                 import io as _io
-                response = _io.BytesIO(b'{"ok": true}')
+                response = _io.BytesIO(b'{"ok": true, "version": 2, "buckets": {"registration": 120, "wake": 240}}')
                 response.status = 200
                 return contextlib.closing(response)
 
         status, body = deploy.health(opener=Opener())
         self.assertEqual(200, status)
-        self.assertEqual({"ok": True}, body)
+        self.assertEqual(2, body["version"])
         self.assertIn("APU-Messenger/", seen["agent"])
         self.assertEqual("https://" + deploy.REVIEWED_HOST + "/health", seen["url"])
 
@@ -248,7 +277,7 @@ class DeploymentTests(unittest.TestCase):
 
         out = io.StringIO()
         saved_run, saved_health = deploy.run_wrangler, deploy.health
-        deploy.run_wrangler, deploy.health = run, lambda: (200, {"ok": True})
+        deploy.run_wrangler, deploy.health = run, lambda: (200, {"ok": True, "version": 2, "buckets": {"registration": 120, "wake": 240}})
         try:
             with contextlib.redirect_stdout(out):
                 code = deploy.main(runtime())
@@ -297,7 +326,7 @@ class DeploymentTests(unittest.TestCase):
 
         out = io.StringIO()
         saved_run, saved_health = deploy.run_wrangler, deploy.health
-        deploy.run_wrangler, deploy.health = run, lambda: (200, {"ok": True})
+        deploy.run_wrangler, deploy.health = run, lambda: (200, {"ok": True, "version": 2, "buckets": {"registration": 120, "wake": 240}})
         try:
             with contextlib.redirect_stdout(out):
                 code = deploy.main(runtime())
@@ -355,8 +384,11 @@ class DeploymentTests(unittest.TestCase):
             "push_preflight", HERE / "push-infra-preflight.py")
         preflight = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(preflight)
+        # `main` is a designated branch now: the reviewed Worker is deployed from
+        # the merged commit. The guard is about OTHER branches.
+        self.assertIn("main", preflight.BRANCHES)
         with self.assertRaises(preflight.PreflightError):
-            preflight.deployment_target(runtime({"GITHUB_REF": "refs/heads/main"}))
+            preflight.deployment_target(runtime({"GITHUB_REF": "refs/heads/feature/not-designated"}))
 
 
 if __name__ == "__main__":

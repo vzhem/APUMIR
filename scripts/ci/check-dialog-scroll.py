@@ -109,6 +109,133 @@ def height_variables(lines: list[str]) -> set[str]:
     return names
 
 
+def blank_non_code(text: str) -> str:
+    """Комментарии и строковые литералы -> пробелы, переводы строк сохранены.
+
+    Скан вложенности идёт по всему файлу, а не по строкам: строковый поиск
+    путается на многострочных шаблонах отчётов и на слове verticalScroll
+    в комментарии (такие ложные срабатывания уже были).
+    """
+    out = list(text)
+    index, size = 0, len(text)
+
+    def wipe(start: int, stop: int) -> None:
+        for cursor in range(max(start, 0), min(stop, size)):
+            if out[cursor] != "\n":
+                out[cursor] = " "
+
+    while index < size:
+        if text.startswith("//", index):
+            end = text.find("\n", index)
+            end = size if end < 0 else end
+            wipe(index, end)
+            index = end
+            continue
+        if text.startswith("/*", index):
+            end = text.find("*/", index + 2)
+            end = size if end < 0 else end + 2
+            wipe(index, end)
+            index = end
+            continue
+        if text[index] == '"':
+            if text[index:index + 3] == '"""':
+                end = text.find('"""', index + 3)
+                end = size if end < 0 else end + 3
+            else:
+                end = index + 1
+                while end < size and text[end] != '"':
+                    end += 2 if text[end] == "\\" else 1
+                end = min(end + 1, size)
+            wipe(index + 1, end - 1)
+            index = end
+            continue
+        index += 1
+    return "".join(out)
+
+
+CALL_START = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*)\s*$")
+# Всё, что даёт прокручиваемому узлу конечную высоту.
+FINITE = re.compile(
+    r"(heightIn\s*\(|\.height\s*\(|fillMaxHeight|wrapContentHeight|weight\s*\()"
+)
+
+
+def nested_scroll_problems(path: Path) -> list[str]:
+    """Прокрутка внутри прокрутки во ВСЁМ файле, а не только в диалоге.
+
+    Сторож выше знает один диалог — тот, где падение уже было. Отчёт
+    владельца 2026-11-22 показывает то же исключение, но место не названо,
+    поэтому правило проверяется для любого вложенного прокручиваемого узла:
+    внешний узел меряет внутренний с бесконечной максимальной высотой, и
+    Compose падает. Спасает только конечная высота (heightIn/height/weight/
+    fillMaxHeight), заданная ВНУТРИ внешнего узла до вложенного вызова.
+    """
+    text = blank_non_code(path.read_text(encoding="utf-8"))
+    stack: list[list] = []
+    # (имя, начало объёма, конец) — только реальные вызовы, не упоминания.
+    calls: list[tuple[str, int, int]] = []
+    index, size = 0, len(text)
+    while index < size:
+        char = text[index]
+        if char == "(":
+            match = CALL_START.search(text[max(0, index - 40):index])
+            stack.append(["(", match.group(1) if match else "?", index, None])
+            index += 1
+            continue
+        # `LazyColumn { … }` — вызов без круглых скобок, только хвостовая лямбда.
+        # Без этой ветки такие узлы невидимы, а их в коде большинство.
+        if char == "{":
+            match = CALL_START.search(text[max(0, index - 60):index])
+            name = match.group(1) if match and match.group(1) not in BLOCK_KEYWORDS else "?"
+            stack.append(["{", name, index, None])
+            index += 1
+            continue
+        if char in ")}":
+            if stack:
+                frame = stack.pop()
+                calls.append((frame[1], frame[2], index))
+            index += 1
+            continue
+        index += 1
+    scrollable = [call for call in calls if call[0].split(".")[-1] in SCROLLABLE_NAMES]
+    problems = []
+    for name, start, end in scrollable:
+        outer = [call for call in scrollable if call[1] < start < call[2]]
+        if not outer:
+            continue
+        inner = max(outer, key=lambda call: call[1])
+        # Путь от внешнего узла к вложенному. Плюс собственные аргументы
+        # внешнего вызова: высоту чаще всего задают там
+        # (`LazyColumn(Modifier.heightIn(max = …)) { … }`), а не в лямбде.
+        region = text[inner[1]:start] + text[inner[1]:inner[2] + 1]
+        if FINITE.search(region):
+            continue
+        line = text.count("\n", 0, start) + 1
+        outer_line = text.count("\n", 0, inner[1]) + 1
+        problems.append(
+            f"{path.relative_to(ROOT)}:{line}: {name.split('.')[-1]} внутри "
+            f"{inner[0].split('.')[-1]} (строка {outer_line}) без конечной высоты — "
+            "вложенная прокрутка измеряется с бесконечной высотой и роняет Compose. "
+            "Задайте heightIn(max = …)/height(…) внутри внешнего узла или уберите прокрутку."
+        )
+    return problems
+
+
+# Слова, за которыми `{` — блок, а не вызов с хвостовой лямбдой.
+BLOCK_KEYWORDS = {
+    "if", "else", "while", "for", "when", "try", "catch", "finally",
+    "fun", "class", "object", "do", "return", "init", "get", "set",
+}
+
+
+SCROLLABLE_NAMES = {
+    "verticalScroll",
+    "LazyColumn",
+    "LazyVerticalGrid",
+    "LazyVerticalStaggeredGrid",
+}
+
+
 def find_violations(path: Path) -> list[str]:
     lines = path.read_text(encoding="utf-8").splitlines()
     heights = height_variables(lines)
@@ -151,12 +278,13 @@ def main(argv: list[str]) -> int:
     problems = []
     for path in kotlin_files():
         problems.extend(find_violations(path))
+        problems.extend(nested_scroll_problems(path))
     if problems:
         print("найдена прокрутка внутри прокручивающегося диалога:")
         for problem in problems:
             print("  -", problem)
         return 1
-    print("в порядке: вложенной прокрутки в ApuSettingsDialog нет")
+    print("в порядке: вложенной прокрутки без конечной высоты нет ни в ApuSettingsDialog, ни в других узлах")
     return 0
 
 

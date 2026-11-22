@@ -6,6 +6,7 @@ import { rateIdentity, routeFor, shardFor, validRegistration, validWake, verifyR
 import { MAX_MAILBOX_BODY_BYTES, mailboxPutId, validMailboxAccess, validMailboxPut, verifyMailboxAccess } from "./mailbox-protocol.mjs";
 import { CiphertextMailbox } from "./mailbox.mjs";
 import { WakeQueue } from "./wake-queue.mjs";
+import { BUILD_VERSION } from "./version.mjs";
 
 const MAX_BODY_BYTES = 8192;
 const MAILBOX_PATHS = ["/v1/mailbox/put", "/v1/mailbox/pull", "/v1/mailbox/ack"];
@@ -88,7 +89,20 @@ export default {
     if (url.protocol !== "https:") return json({ error: "https required" }, 400);
     const path = url.pathname;
     if (path === "/health" && request.method === "GET") {
-      return json({ ok: !!configured(env), service: "apu-push-wake", experimental: true }, configured(env) ? 200 : 503);
+      // Версия в ответе — единственное доказательство, что залит НОВЫЙ код.
+      // Отчёт `апу` 2026-11-22: `/health` отвечал одинаково до и после деплоя,
+      // поэтому раздельные корзины `reg:`/`wake:` нельзя было подтвердить
+      // снаружи. Число ниже поднимается при каждом изменении поведения.
+      return json({
+        ok: !!configured(env),
+        service: "apu-push-wake",
+        experimental: true,
+        version: BUILD_VERSION,
+        // Какие корзины ограничителя включены: по ним видно, старый код на
+        // сервисе или новый, не читая исходников.
+        buckets: { registration: REG_LIMIT_PER_ADDRESS_HOUR, wake: WAKE_LIMIT_PER_ADDRESS_HOUR },
+        mailbox: env.MAILBOX_ENABLED === "true",
+      }, configured(env) ? 200 : 503);
     }
     if (!configured(env)) return json({ error: "push unavailable" }, 503);
     if (request.method !== "POST" || !PATHS.includes(path)) return json({ error: "not found" }, 404);

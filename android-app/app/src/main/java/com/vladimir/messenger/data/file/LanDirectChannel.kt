@@ -53,6 +53,19 @@ class LanDirectChannel internal constructor() {
     /** Recipient node id -> wall time of the last failed establish attempt. */
     private val lastEstablishFailure = ConcurrentHashMap<String, Long>()
 
+    /**
+     * Recipient node id -> wall time of the last subnet scan.
+     *
+     * Зачем ограничитель. Отчёт `сервер7` (2026-11-22) дал `file_route=lan · 738
+     * попыток · 738 failed` и `файлы` 69 889 411 мс суммарно: каждый кусок
+     * каждой передачи заново запускал скан всей /24 (254 подключения по 300 мс
+     * при 24 одновременно). Собеседник при этом был в мобильной сети — LAN не
+     * мог найтись никогда, а скан всё равно шёл на каждый фрагмент. Один скан
+     * на пару раз в [DISCOVERY_RETRY_TTL_MS] отвечает на тот же вопрос, но не
+     * съедает передачу.
+     */
+    private val lastDiscoveryAt = ConcurrentHashMap<String, Long>()
+
     @Volatile private var server: ServerSocket? = null
     @Volatile private var serverPort: Int = 0
 
@@ -257,10 +270,19 @@ class LanDirectChannel internal constructor() {
             diag("lan-discover skipped: server not on fixed port (port=$serverPort)")
             return@withContext false
         }
+
         val self = lanEndpoint()
         val selfHost = self?.hostAddress
         if (selfHost.isNullOrBlank()) {
             diag("lan-discover skipped: no local Wi-Fi endpoint")
+            return@withContext false
+        }
+        // Повторный скан той же пары в пределах TTL не даёт новой информации, а
+        // стоит секунд на каждый кусок файла (см. lastDiscoveryAt). Ограничитель
+        // стоит ЗДЕСЬ, а не в начале: ранние выходы (нет Wi-Fi, чужой порт)
+        // ничего не стоят и не должны блокировать настоящий скан.
+        if (!beginDiscovery(recipientNodeId, System.currentTimeMillis())) {
+            diag("lan-discover skipped for $recipientNodeId: recent scan")
             return@withContext false
         }
         val prefix = selfHost.substringBeforeLast('.')
@@ -315,6 +337,21 @@ class LanDirectChannel internal constructor() {
         val found = hasChannel(recipientNodeId)
         diag("lan-discover result for $recipientNodeId: $found")
         found
+    }
+
+    /**
+     * Разрешить скан подсети для этой пары сейчас: true — можно, false — был
+     * недавно. Вынесено отдельным методом, чтобы ограничитель проверялся
+     * тестом без Wi-Fi и без реального скана 254 адресов.
+     */
+    internal fun beginDiscovery(recipientNodeId: String, nowMs: Long): Boolean {
+        val previous = lastDiscoveryAt[recipientNodeId]
+        // Отметку двигает только НАСТОЯЩИЙ скан. Иначе отказ тоже продлевал бы
+        // паузу, и частые попытки (каждый кусок файла) не дали бы скану
+        // случиться никогда — телефон навсегда остался бы без LAN-поиска.
+        if (previous != null && nowMs - previous < DISCOVERY_RETRY_TTL_MS) return false
+        lastDiscoveryAt[recipientNodeId] = nowMs
+        return true
     }
 
     fun dropChannel(recipientNodeId: String) {
@@ -524,6 +561,14 @@ class LanDirectChannel internal constructor() {
         const val LAN_DISCOVERY_PORT = 42108
         private const val SEEK_ENDPOINT_TIMEOUT_MS = 5_000L
         private const val ESTABLISH_RETRY_TTL_MS = 15_000L
+        /**
+         * Как часто пробовать скан подсети на одну пару.
+         *
+         * Минута — компромисс: за это время собеседник успевает прийти в ту же
+         * Wi-Fi (тогда следующий скан его найдёт), а передача из 738 кусков
+         * делает 738 сканов не «на каждый кусок», а один в минуту.
+         */
+        private const val DISCOVERY_RETRY_TTL_MS = 60_000L
         private const val IDLE_READ_TIMEOUT_MS = 15 * 60 * 1000
 
         fun isLanSignalText(text: String): Boolean = text.startsWith("$SIGNAL_PREFIX|")

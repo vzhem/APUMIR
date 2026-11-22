@@ -133,6 +133,14 @@ data class PushSnapshot(
     val epochOfferNoChat: Long = 0L,
     /** Сколько раз мы просили собеседника прислать его эпоху. */
     val epochRequests: Long = 0L,
+    /**
+     * Сколько просьб погасил ограничитель на пару, не отправив кадр.
+     *
+     * «Просили N» отвечает, сколько ушло. Это число отвечает, сколько раз
+     * телефон чуть не начал тот же круг заново. Одно без другого не проверяет
+     * ограничитель: снаружи он выглядит просто как «просьб стало меньше».
+     */
+    val epochRequestsThrottled: Long = 0L,
     /** Когда просили последний раз; 0 — не просили. */
     val lastEpochRequestAtMs: Long = 0L,
     /** Почему доверие к собеседнику не сложилось в последней попытке побудки. */
@@ -270,9 +278,17 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
     // Просьба об эпохе — отдельный факт: «эпохи нет» и «просили, ответа нет»
     // чинятся по-разному, и второе почти всегда значит старую сборку на том
     // телефоне (владелец 2026-11-18).
-    if (push.epochRequests > 0L) appendLine(
+    if (push.epochRequests > 0L || push.epochRequestsThrottled > 0L) appendLine(
         "просьб_об_эпохе=${push.epochRequests} " +
-            "(последняя ${agoOrNever(facts.createdAtMs, push.lastEpochRequestAtMs)})",
+            "(последняя ${agoOrNever(facts.createdAtMs, push.lastEpochRequestAtMs)})" +
+            if (push.epochRequestsThrottled > 0L) {
+                // Погашенные на месте: сколько раз ограничитель не дал начать
+                // тот же круг заново. Рядом с «просили N» это и есть проверка,
+                // что ограничитель работает, а не что просьбы просто кончились.
+                " · придержано ограничителем=${push.epochRequestsThrottled}"
+            } else {
+                ""
+            },
     )
     appendLine("ящик_пробуждения=${push.inboxPending}")
     appendLine("последняя_ошибка=${push.lastError}")

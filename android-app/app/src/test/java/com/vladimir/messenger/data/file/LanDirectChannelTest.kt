@@ -43,6 +43,23 @@ class LanDirectChannelTest {
     }
 
     @Test
+    fun repeatedSubnetScansForTheSamePeerAreThrottled() {
+        // Отчёт `сервер7` (2026-11-22): `file_route=lan` 738 попыток и 738
+        // отказов, `файлы` 69 889 411 мс суммарно. Собеседник был в мобильной
+        // сети, LAN не мог найтись никогда, а скан всей /24 (254 подключения)
+        // запускался на КАЖДЫЙ кусок файла. Здесь проверяется ограничитель:
+        // второй скан той же пары внутри минуты не начинается.
+        val channel = LanDirectChannel()
+        assertTrue(channel.beginDiscovery("pk_absent_peer", 1_000L))
+        assertFalse(channel.beginDiscovery("pk_absent_peer", 30_000L))
+        assertFalse(channel.beginDiscovery("pk_absent_peer", 60_999L))
+        // Ровно минута — уже можно: собеседник мог прийти в ту же Wi-Fi.
+        assertTrue(channel.beginDiscovery("pk_absent_peer", 61_000L))
+        // Другая пара — свой счёт, чужая попытка её не задерживает.
+        assertTrue(channel.beginDiscovery("pk_other_peer", 61_500L))
+    }
+
+    @Test
     fun switchingTransportFallsBackToMeshWhenLanUnavailable() = runBlocking {
         val meshPayloads = mutableListOf<String>()
         val mesh = PacketTransport { _, _, _, text ->

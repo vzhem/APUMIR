@@ -118,6 +118,7 @@
 |---|---|
 | [`AI_HANDOFF.md`](AI_HANDOFF.md) | Правила владельца, тестовая топология, техническая история |
 | [`AI_COLLABORATION_NOTES.md`](AI_COLLABORATION_NOTES.md) | Уроки прошлых сессий («гэтчи», на которые уже наступали) |
+| [`HANDOFF_2026-11-22_PUSH_AND_FILES.md`](HANDOFF_2026-11-22_PUSH_AND_FILES.md) | **Свежая передача**: push-воркер (деплой, `/health` с версией), файлы (`file_route`, `file_pump_wait`), сторож прокрутки; что проверено и какие вопросы открыты |
 | [`HANDOFF_NEXT_AI.md`](HANDOFF_NEXT_AI.md) | Передача от 2026-10-08 |
 | [`START_HERE.md`](START_HERE.md) | Вход для нового чата, срез 2026-10-08 |
 | [`NEXT_AI_CHAT_BOOTSTRAP.md`](NEXT_AI_CHAT_BOOTSTRAP.md) | Короткая заготовка промпта |

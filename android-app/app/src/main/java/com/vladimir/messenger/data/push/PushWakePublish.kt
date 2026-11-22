@@ -104,30 +104,44 @@ internal object PushWakePublish {
                 Outcome.Skipped -> PushWakeOutcome.SKIPPED
             },
         )
-        if (outcome == Outcome.NoPeerEpoch && attempted.detail == "epoch_missing") {
-            // Нечего будить: адреса нет. Один раз просим эпоху и уходим в редкий
-            // фон — вместо пустого повтора каждые 15 секунд.
-            noEpochUntilMs[peerId] = now + NO_EPOCH_RETRY_MS
-            runCatching { PushEpochPublish.requestEpoch(app, peerId) }
-                .onFailure { diag("Epoch request failed") }
-            PushDiagnostics.noteEpochRequest()
-            // Подпись в отчёте: «просили и не дождались» — это не то же самое,
-            // что «собеседник ещё не писал».
-            PushDiagnostics.noteWakeDetail("epoch_missing_requested")
-        } else if (outcome == Outcome.NotRegistered) {
-            // Ключ/доверие не готовы: повтор через NO_TRUST_RETRY_MS, а не
-            // каждые 15 секунд. Снимается первым же успешным резолвом.
-            trustMissingUntilMs[peerId] = now + NO_TRUST_RETRY_MS
-        } else {
-            noEpochUntilMs.remove(peerId)
-            trustMissingUntilMs.remove(peerId)
-        }
-        if (outcome == Outcome.Accepted) {
-            trustMissingUntilMs.remove(peerId)
-            PushDiagnostics.noteWakeAccepted()
-            // A 202 proves the endpoint answers; the startup /health probe can be
-            // hours old and would otherwise keep reporting an outage.
-            PushDiagnostics.noteEndpoint(true)
+        // Развилка вынесена в `WakePausePolicy`: «снять паузы» имеет право
+        // только ПРИНЯТАЯ заявка. Пока снималось на любом исходе, круг досылки
+        // обнулял десятиминутную паузу «эпохи нет» исходом `WithinBudget`, и
+        // следующий круг снова шёл в резолвер доверия и в просьбу об эпохе
+        // (отчёт `v11.74.560`: `пробуждения=2314`, `просьб_об_эпохе=421`).
+        when (WakePausePolicy.decide(outcome)) {
+            WakePausePolicy.Action.HOLD_NO_EPOCH -> {
+                // Любая причина «адресовать нечем» лечится не частотой: десять
+                // минут паузы. Раньше пауза ставилась только для `epoch_missing`,
+                // а `epoch_unreadable` / `epoch_revoked` / `epoch_malformed`
+                // переспрашивались каждые 15 секунд — и каждая такая попытка
+                // снова читала журналы и резолвер доверия.
+                noEpochUntilMs[peerId] = now + WakePausePolicy.noEpochMs
+                if (WakePausePolicy.shouldRequestEpoch(attempted.detail)) {
+                    // Просить имеет смысл только когда эпохи нет вовсе. Запись,
+                    // которая не сошлась с привязками (`epoch_unreadable`), — наша
+                    // поломка: просьба её не исправит и превращается в круг.
+                    runCatching { PushEpochPublish.requestEpoch(app, peerId) }
+                        .onFailure { diag("Epoch request failed") }
+                    PushDiagnostics.noteEpochRequest()
+                    // Подпись в отчёте: «просили и не дождались» — это не то же
+                    // самое, что «собеседник ещё не писал».
+                    PushDiagnostics.noteWakeDetail("epoch_missing_requested")
+                }
+            }
+            WakePausePolicy.Action.HOLD_NO_TRUST ->
+                // Ключ/доверие не готовы: повтор через час, а не каждые 15
+                // секунд. Снимается первым же принятым пробуждением.
+                trustMissingUntilMs[peerId] = now + WakePausePolicy.noTrustMs
+            WakePausePolicy.Action.CLEAR -> {
+                noEpochUntilMs.remove(peerId)
+                trustMissingUntilMs.remove(peerId)
+                PushDiagnostics.noteWakeAccepted()
+                // A 202 proves the endpoint answers; the startup /health probe can
+                // be hours old and would otherwise keep reporting an outage.
+                PushDiagnostics.noteEndpoint(true)
+            }
+            WakePausePolicy.Action.KEEP -> Unit
         }
         return outcome
     }
@@ -296,6 +310,9 @@ internal object PushWakePublish {
         noEpochUntilMs.remove(peerId)
         trustMissingUntilMs.remove(peerId)
         lastAttemptAtMs.remove(peerId)
+        // Окно просьбы об эпохе живёт в `PushEpochPublish`: пришедшая эпоха —
+        // единственное доказательство, что просить больше не нужно.
+        PushEpochPublish.notePeerEpochArrived(peerId)
     }
 
     /**
@@ -311,11 +328,17 @@ internal object PushWakePublish {
      *
      * Зовётся из `PushPeerBootstrap.onPeerPinned`, то есть ровно в тот момент,
      * когда у пары впервые появляется ключ.
+     *
+     * Только для ЭТОЙ пары. Прежний вариант чистил все три карты целиком, и
+     * закрепление нового участника группы снимало ожидание у всех остальных:
+     * отчёт `v11.74.560` — `пробуждения=2314`, `просьб_об_эпохе=421` при семи
+     * собеседниках, которые эпоху уже присылали.
      */
-    internal fun noteTrustMayHaveChanged() {
-        trustMissingUntilMs.clear()
-        noEpochUntilMs.clear()
-        lastAttemptAtMs.clear()
+    internal fun noteTrustMayHaveChanged(peerId: String) {
+        if (peerId.isBlank()) return
+        trustMissingUntilMs.remove(peerId)
+        noEpochUntilMs.remove(peerId)
+        lastAttemptAtMs.remove(peerId)
     }
 
     /** Classifies [peerId] using local journals only (no network I/O, no counters). */
@@ -369,7 +392,6 @@ internal object PushWakePublish {
     private val noEpochUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** Собеседник без готового доверия: до этого момента пробуждения не повторяем. */
     private val trustMissingUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    private const val NO_EPOCH_RETRY_MS = 10 * 60_000L
     /**
      * Между попытками, когда второй стороны нет в доверии (нет закреплённого
      * ключа или обменного секрета) — час.
@@ -379,7 +401,6 @@ internal object PushWakePublish {
      * Пока привязка не изменится, ответ не изменится, а первое же успешное
      * разрешение доверия снимает ожидание.
      */
-    private const val NO_TRUST_RETRY_MS = 60 * 60_000L
     /**
      * Между попытками — 15 секунд.
      *

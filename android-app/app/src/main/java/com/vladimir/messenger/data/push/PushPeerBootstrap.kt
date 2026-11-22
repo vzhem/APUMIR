@@ -42,14 +42,24 @@ internal object PushPeerBootstrap {
         appContext = context.applicationContext
     }
 
-    /** Call only after the pin transaction has committed and its lock is released. */
-    fun onPeerPinned() {
+    /**
+     * Call only after the pin transaction has committed and its lock is released.
+     *
+     * [peerId] обязателен: пауза после `not_registered` — свойство ОДНОЙ пары,
+     * а не всей таблицы. Пока сброс был общим, каждое новое закрепление (в
+     * группе или канале их бывает десяток за проход) снимало часовые паузы у
+     * всех собеседников сразу: телефон снова шёл в резолвер доверия по каждому
+     * из них, получал тот же `not_registered` и писал новую попытку. В отчёте
+     * `v11.74.560` это видно как `пробуждения=2314` при семи собеседниках,
+     * которые эпоху присылали.
+     */
+    fun onPeerPinned(peerId: String) {
         val app = appContext ?: return
         try {
             // Свежий ключ снимает часовую паузу после `not_registered`: раньше
             // телефон ждал её до следующего запуска процесса (отчёт `сервер7`,
             // 8842 попытки в `not_registered` на v11.74.559).
-            PushWakePublish.noteTrustMayHaveChanged()
+            if (peerId.isNotBlank()) PushWakePublish.noteTrustMayHaveChanged(peerId)
             if (PushServiceLocator.enabled(app)) {
                 PushTokenWorker.enqueueIncremental(app)
             }

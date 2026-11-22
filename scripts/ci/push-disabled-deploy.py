@@ -30,7 +30,11 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "tools/worker/push"
 CONFIG = PROJECT / "wrangler.toml"
-MODULES = ("worker.mjs", "fcm.mjs", "protocol.mjs", "mailbox-protocol.mjs", "mailbox.mjs", "wake-queue.mjs")
+# `version.mjs` — отдельный модуль, потому что точка входа Worker обязана
+# экспортировать только обработчики: `export const` в `worker.mjs` workerd
+# отвергает («Incorrect type for map entry»). `/health` печатает номер версии,
+# и это единственный способ подтвердить деплой снаружи.
+MODULES = ("worker.mjs", "fcm.mjs", "protocol.mjs", "mailbox-protocol.mjs", "mailbox.mjs", "wake-queue.mjs", "version.mjs")
 MAX_MODULE_BYTES = 128 * 1024
 MAX_REQUEST_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 256 * 1024

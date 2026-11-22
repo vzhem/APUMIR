@@ -56,8 +56,17 @@ internal object PushEpochIngress {
             // телефона начинают отвечать друг другу на каждый кадр, и в отчёте
             // 536 это видно как «принято=105» при пяти собеседниках — вместе с
             // очередью из своих кадров, которую никто не подтверждал.
-            if (outcome == PushEpochImport.Outcome.APPLIED) {
+            //
+            // Ждать «эпохи нет» при повторе тоже нельзя: повтор доказывает
+            // ровно то же, что и применение — у собеседника эпоха ЕСТЬ и она
+            // та же. Отчёт `сервер7` (2026-11-22): `эпоха_чужая: повтор=1132`
+            // при `просьб_об_эпохе=65`; паузы снимались только на `APPLIED`,
+            // хотя повтор приходит в каждом круге, — и просьба об эпохе уходила
+            // к собеседнику, который её уже прислал.
+            if (accepted) {
                 PushWakePublish.notePeerEpochLearned(senderId)
+            }
+            if (outcome == PushEpochImport.Outcome.APPLIED) {
                 com.vladimir.messenger.service.announceOwnEpoch(app, senderId)
             }
             accepted

@@ -121,6 +121,18 @@ object RuntimeDiagnostics {
 
     fun memoryTrim(level: Int) { trimCount.incrementAndGet(); trimLevel = level }
 
+    /**
+     * Записать ожидание, которое НЕ было работой (например, очередь к мьютексу
+     * насоса файлов). Отдельная операция в отчёте, а не прибавка к `[файлы]`:
+     * иначе сумма растёт от частоты вызовов, а не от объёма передачи — ровно
+     * так и появились 69 889 411 мс у `сервер7` (2026-11-22).
+     */
+    fun noteWait(operation: DiagnosticOperation, ms: Long) {
+        if (ms <= 0L) return
+        val ticket = operations.begin(operation) ?: return
+        operations.finish(ticket, DiagnosticOutcome.OK, durationMs = ms)
+    }
+
     suspend fun <T> measure(operation: DiagnosticOperation, block: suspend () -> T): T {
         val ticket = operations.begin(operation)
         var outcome = DiagnosticOutcome.OK

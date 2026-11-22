@@ -299,7 +299,11 @@ dependencies {
     kapt(libs.hilt.compiler)
 
     // WorkManager + HiltWorker
-    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    // 2.10.0 падал при старте процесса: `ForceStopRunnable` → `SystemJobScheduler.schedule`
+    // → `RoomDatabase.endTransaction` → «no current transaction» (отчёт `сервер1`,
+    // 2026-11-22 15:23, WM.task-1). Это гонка самой библиотеки, а не наш вызов:
+    // 2.10.1/2.10.2 — исправления линии 2.10, API не меняется.
+    implementation("androidx.work:work-runtime-ktx:2.10.2")
     implementation("androidx.hilt:hilt-work:1.2.0")
     kapt("androidx.hilt:hilt-compiler:1.2.0")
 
@@ -334,7 +338,7 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation("androidx.test:rules:1.6.1")
-    androidTestImplementation("androidx.work:work-testing:2.10.0")
+    androidTestImplementation("androidx.work:work-testing:2.10.2")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
 
