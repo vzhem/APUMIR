@@ -131,7 +131,13 @@ jobs:
           python3 scripts/ci/check-invite-text.py
           # Прокрутка внутри прокручивающегося диалога роняет Compose при
           # открытии окна (падение на «Удалить и модерация…», 2026-11-19).
+          # Тест сторожа рядом: правило уже трижды пропускало дефект, поэтому
+          # проверяется и сам сторож.
           python3 scripts/ci/check-dialog-scroll.py
+          python3 scripts/ci/test-dialog-scroll.py
+          python3 scripts/ci/test-push-infra-preflight.py
+          python3 scripts/ci/test-push-deploy.py
+          python3 scripts/ci/test-push-disabled-deploy.py
 
       # A release built from an explicit tag carries the push test gate. The
       # gate is what makes a shipped build ask Firebase for a token and register

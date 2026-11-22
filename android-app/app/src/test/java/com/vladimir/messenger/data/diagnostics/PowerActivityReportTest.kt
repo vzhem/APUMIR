@@ -75,6 +75,9 @@ class PowerActivityReportTest {
         assertTrue(rendered.contains("QUIC_закрыто_по_простою=2"))
         assertTrue(rendered.contains("события_ядра=210мс"))
         assertTrue(rendered.contains("попутное_окно_15с=95мс"))
+        // Сумма за всё время процесса не должна читаться как одна задержка
+        // (отчёт `сервер7`: «файлы 69 889 411 мс»).
+        assertTrue(rendered.contains("Сумма — не задержка"))
     }
 
     @Test

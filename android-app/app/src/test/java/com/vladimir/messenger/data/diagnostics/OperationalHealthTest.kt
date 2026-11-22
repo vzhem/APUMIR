@@ -43,6 +43,10 @@ class OperationalHealthTest {
         tracker.routeResult("peer", TransferRoute.QUIC, true)
         assertEquals(1L, tracker.snapshot().counters[OperationalCounter.FILE_ROUTE_CHANGES])
         assertEquals(1L to 1L, tracker.snapshot().routeResults[TransferRoute.UDP])
+        // Отказы пути не должны читаться как «столько передач не удалось».
+        val rendered = tracker.snapshot().render()
+        assertTrue(rendered.contains("попытки ПУТИ на каждый кадр, а не число передач"))
+        assertTrue(rendered.contains("всего=4 · отказов=1"))
     }
     @Test fun percentileBucketsAreBoundedAndOpenEndedIsUnknown() {
         val latency = BoundedLatency()

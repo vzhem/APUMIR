@@ -86,6 +86,20 @@ data class OperationalSnapshot(
         appendLine("p50/p95 — верхние границы фиксированных корзин; -1 = нет данных или открытая корзина >1ч.")
         appendLine("core_ready_uptime: от создания службы до отметки запуска ядра; resume_ready_uptime: от появления экрана до отметки запуска или ранее подтверждённого кэша. Сон исключён; восстановление сети и доставка не проверяются.")
         routeResults.forEach { (route, counts) -> appendLine("file_route=${route.name.lowercase()} · attempts=${counts.first} · failed=${counts.second}") }
+        // Отчёт `сервер7` (2026-11-22) дал `file_route=lan/udp/quic/broker ·
+        // attempts=738 · failed=738` и был прочитан как «передача шла 738
+        // раз». Здесь считаются ПОПЫТКИ пути на КАЖДЫЙ кадр: одна передача из
+        // 184 кусков при недоступном собеседнике даёт 4 пути × 184 попытки, и
+        // все они могут быть отказами. Это доказательство недоставки, а не
+        // число передач и не число файлов.
+        if (routeResults.isNotEmpty()) {
+            val attempts = routeResults.values.sumOf { it.first }
+            val failed = routeResults.values.sumOf { it.second }
+            appendLine(
+                "file_route — попытки ПУТИ на каждый кадр, а не число передач: " +
+                    "всего=$attempts · отказов=$failed (отказ пути = кадр не принят этим путём в этой попытке).",
+            )
+        }
         appendLine("message_pending_tracked=$pendingMessages · oldest_pending_uptime_ms=${oldestPendingUptimeMs ?: -1}")
         appendLine("foreground_uptime_ms=$foregroundUptimeMs · background_uptime_ms=$backgroundUptimeMs (сон исключён)")
         appendLine("file_last_confirmed_goodput_in_bps=${lastFileGoodputInBps ?: -1} · out_bps=${lastFileGoodputOutBps ?: -1}")
