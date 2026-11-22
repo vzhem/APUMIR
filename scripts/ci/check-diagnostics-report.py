@@ -928,7 +928,11 @@ class DiagnosticsContractsTest(unittest.TestCase):
         """Жалоба «от него не приходит» должна разбираться по отчёту, а не на слух."""
         # Строка про несовпавший ключ переехала в отдельный файл рядом
         # (правило god-файлов), поэтому контракт смотрит на оба файла.
-        report = source(DIAG / "DiagnosticsReport.kt") + source(DIAG / "KeyMismatchReport.kt")
+        # Строки очереди ядра живут в `OwnQueueExplanation.kt`: `DiagnosticsReport.kt`
+        # упёрся в потолок размера (правило god-файлов), поэтому контракт смотрит
+        # на оба файла — иначе он проверял бы только отсутствие строки.
+        report = (source(DIAG / "DiagnosticsReport.kt") + source(DIAG / "KeyMismatchReport.kt")
+                  + source(DIAG / "OwnQueueExplanation.kt"))
         for marker in (
             "const val MSG_IN = ",
             "const val MSG_OUT = ",
@@ -1503,7 +1507,9 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("e.own && e.kind.is_transient()", stats)
         self.assertIn("own_oldest_age_ms", stats)
 
-        report = source(DIAG / "DiagnosticsReport.kt")
+        # Строка очереди вынесена в `OwnQueueExplanation.kt` (потолок god-файла),
+        # поэтому проверяем оба файла вместе.
+        report = source(DIAG / "DiagnosticsReport.kt") + source(DIAG / "OwnQueueExplanation.kt")
         self.assertNotIn("из них сигналов и пакетов", report)
         self.assertIn("отдельно сигналов и пакетов", report)
         self.assertNotIn('?: "нет (пусто)"', report)
