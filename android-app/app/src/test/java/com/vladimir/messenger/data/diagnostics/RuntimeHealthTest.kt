@@ -6,7 +6,7 @@ import org.junit.Test
 class RuntimeHealthTest {
     @Test fun tracksSuccessFailureCancellationAndInFlightAge() {
         var now = 100L
-        val tracker = OperationHealthTracker { now }
+        val tracker = OperationHealthTracker({ now })
         val ok = tracker.begin(DiagnosticOperation.CORE_EVENTS)
         now = 125
         tracker.finish(ok, DiagnosticOutcome.OK)
@@ -31,8 +31,8 @@ class RuntimeHealthTest {
     }
 
     @Test fun doubleFinishAndForeignTicketsCannotFinishAnotherOperation() {
-        val tracker = OperationHealthTracker { 0L }
-        val other = OperationHealthTracker { 0L }
+        val tracker = OperationHealthTracker({ 0L })
+        val other = OperationHealthTracker({ 0L })
         val own = tracker.begin(DiagnosticOperation.APK_PUMP)
         tracker.finish(other.begin(DiagnosticOperation.APK_PUMP), DiagnosticOutcome.FAILED)
         assertEquals(1, tracker.snapshot().single().inFlight)
@@ -43,7 +43,7 @@ class RuntimeHealthTest {
     }
 
     @Test fun activeTimingsAreBoundedAndRecoveredWhenFinished() {
-        val tracker = OperationHealthTracker { 0L }
+        val tracker = OperationHealthTracker({ 0L })
         val tickets = (1..32).map { tracker.begin(DiagnosticOperation.FILE_PUMP) }
         assertTrue(tickets.all { it != null })
         assertNull(tracker.begin(DiagnosticOperation.FILE_PUMP))
@@ -55,7 +55,7 @@ class RuntimeHealthTest {
 
     @Test fun durationsCannotBecomeNegative() {
         var now = 100L
-        val tracker = OperationHealthTracker { now }
+        val tracker = OperationHealthTracker({ now })
         val ticket = tracker.begin(DiagnosticOperation.FILE_PUMP)
         now = 50
         tracker.finish(ticket, DiagnosticOutcome.OK)
