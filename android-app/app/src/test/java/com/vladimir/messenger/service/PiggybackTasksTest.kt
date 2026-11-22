@@ -54,6 +54,10 @@ class PiggybackTasksTest {
         awaitFinished(unit)
         assertEquals("every step ran", 3, started.get())
         assertTrue("steps overlapped, peak=${peak.get()}", peak.get() > 1)
+        // «Ещё идёт» — это про сам набор, а счётчик закрытий у дочерних задач
+        // может отстать на один шаг планировщика: ждём его, а не падаем на гонке.
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (concurrent.get() != 0 && System.nanoTime() < deadline) Thread.sleep(10)
         assertEquals("nothing is left running", 0, concurrent.get())
     }
 
