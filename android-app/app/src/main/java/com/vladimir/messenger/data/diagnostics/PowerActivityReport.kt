@@ -153,6 +153,7 @@ data class PowerActivitySnapshot(
             DiagnosticOperation.DEFERRED_DELIVERY_PUMP -> "отложенные_письма"
             DiagnosticOperation.PIGGYBACK_FLUSH -> "попутное_окно_15с"
             DiagnosticOperation.PIGGYBACK_TASK -> "попутная_задача"
+            DiagnosticOperation.FILE_PUMP_WAIT -> "ожидание_очереди_файлов"
         }
     }
 }

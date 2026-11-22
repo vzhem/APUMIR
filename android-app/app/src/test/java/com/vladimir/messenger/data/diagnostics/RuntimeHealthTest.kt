@@ -64,6 +64,41 @@ class RuntimeHealthTest {
         assertEquals(0L, tracker.snapshot().single().lastFinishedAgoMs)
     }
 
+    @Test fun aKnownWaitIsRecordedFromItsOwnNumberAndNeverCalledAPause() {
+        // Очередь к мьютексу насоса файлов: 4 минуты ожидания при нулевом CPU.
+        // Это НЕ пауза процесса и НЕ работа — ровно число, которое передали.
+        var now = 1_000L
+        val tracker = OperationHealthTracker({ now }, { 0L })
+        val ticket = tracker.begin(DiagnosticOperation.FILE_PUMP_WAIT)!!
+        now = 241_000L
+        tracker.finish(ticket, DiagnosticOutcome.OK, durationMs = 240_000L)
+        val wait = tracker.snapshot().single()
+        assertEquals(DiagnosticOperation.FILE_PUMP_WAIT, wait.operation)
+        assertEquals(240_000L, wait.totalMs)
+        assertEquals(240_000L, wait.maxMs)
+        assertEquals(0L, wait.paused)
+        assertEquals(0, wait.inFlight)
+    }
+
+    @Test fun theReportSeparatesFileWorkFromWaitingForTheQueue() {
+        // Отчёт `сервер7` (2026-11-22): `файлы` 69 889 411 мс при стоящих
+        // передачах. Число верное, но это сумма вместе с ожиданием очереди —
+        // отчёт обязан назвать работу отдельно.
+        val pump = OperationHealth(
+            operation = DiagnosticOperation.FILE_PUMP, completed = 10, failed = 0, cancelled = 0,
+            lastMs = 1_000, maxMs = 30_000, inFlight = 0, oldestInFlightMs = null,
+            lastFinishedAgoMs = 100, totalMs = 69_889_411,
+        )
+        val waiting = OperationHealth(
+            operation = DiagnosticOperation.FILE_PUMP_WAIT, completed = 10, failed = 0, cancelled = 0,
+            lastMs = 1_000, maxMs = 60_000, inFlight = 0, oldestInFlightMs = null,
+            lastFinishedAgoMs = 100, totalMs = 60_000_000,
+        )
+        val rendered = RuntimeHealthSnapshot(operations = listOf(pump, waiting)).render()
+        assertTrue(rendered, rendered.contains("файлы: сумма=69889411мс · ожидание_очереди=60000000мс · работа=9889411мс"))
+        assertTrue(rendered.contains("file_pump_wait — время ОЖИДАНИЯ"))
+    }
+
     @Test fun frozenProcessIsReportedAsPauseNotAsWork() {
         // Отчёт сервер21 (2026-11-22): op=core_events · max_ms=2819954 — 47 минут
         // «в одном событии». Это была заморозка процесса: время шло, CPU нет.

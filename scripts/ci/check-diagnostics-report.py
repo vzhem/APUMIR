@@ -186,6 +186,27 @@ class DiagnosticsContractsTest(unittest.TestCase):
         # Причина не заменяет фазу: фаза говорит «что вышло», причина — «где встали».
         self.assertIn('appendLine("фаза=${push.phase.name.lowercase()}")', report)
 
+    def test_file_pump_time_names_waiting_separately_from_work(self):
+        """`файлы` 69 889 411 мс — сумма с ожиданием очереди, а не 19 часов передачи.
+
+        Отчёт `сервер7` (2026-11-22). Число честное, но читалось как «одна
+        передача шла 19 часов». Причина: `measure { pumpOutgoing() }` мерил и
+        ожидание общего мьютекса, а вызовов насоса много. Ожидание теперь
+        отдельная операция `FILE_PUMP_WAIT`, и отчёт печатает работу.
+        """
+        health = source(DIAG / "RuntimeHealth.kt")
+        runtime = source(DIAG / "RuntimeDiagnostics.kt")
+        router = source(MAIN / "data/file/FileTransferRouter.kt")
+        wait = source(MAIN / "data/file/FilePumpWait.kt")
+        self.assertIn("FILE_PUMP_WAIT", health)
+        self.assertIn("fun noteWait(operation: DiagnosticOperation, ms: Long)", runtime)
+        self.assertIn("durationMs: Long? = null", health)
+        # Ожидание пишется только когда оно заметно и только из одного места.
+        self.assertIn("FilePumpWait.around { outgoingTransferMutex.lock() }", router)
+        self.assertIn("const val NOTICE_MS = 100L", wait)
+        self.assertIn("файлы: сумма=", health)
+        self.assertIn("ожидание_очереди=", health)
+
     def test_every_presence_constant_the_code_names_is_declared(self):
         """Ссылка на необъявленную константу должна падать здесь, а не на компиляции.
 

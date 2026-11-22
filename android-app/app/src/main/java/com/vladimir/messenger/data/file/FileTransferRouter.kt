@@ -811,7 +811,7 @@ class FileTransferRouter @Inject constructor(
                 if (row.direction == "OUTGOING") releaseOutgoingChunks(row.transferId)
                 else acceptSpecialMedia(row)
             }, requestKey = { requestExchangeBinding(it) }) }.onFailure { Log.w(TAG, "Story video maintenance deferred", it) }
-            outgoingTransferMutex.lock()
+            FilePumpWait.around { outgoingTransferMutex.lock() }
             try {
             if (!RustBridge.isRunning()) {
                 // р231: мы тень, но у нас есть готовый исходящий файл - своей

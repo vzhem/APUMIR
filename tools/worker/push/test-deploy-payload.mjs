@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
+import { BUILD_VERSION } from "./version.mjs";
 
 const script = fileURLToPath(new URL("../../../scripts/ci/push-disabled-deploy.py", import.meta.url));
 const python = `
@@ -33,7 +34,14 @@ async function assertUnavailable(worker) {
   await worker.ready;
   const health = await worker.dispatchFetch("https://apu.test/health");
   assert.equal(health.status, 503);
-  assert.deepEqual(await health.json(), { ok: false, service: "apu-push-wake", experimental: true });
+  {
+    const body = await health.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.service, "apu-push-wake");
+    // Версия обязана быть видна до включения: именно по ней проверяют деплой.
+    assert.equal(body.version, BUILD_VERSION);
+    assert.deepEqual(body.buckets, { registration: 120, wake: 240 });
+  }
   for (const path of ["/v1/registration", "/v1/wake", "/v1/mailbox/put", "/v1/mailbox/pull", "/v1/mailbox/ack"]) {
     const response = await worker.dispatchFetch("https://apu.test" + path, {
       method: "POST", headers: { "content-type": "application/json" }, body: "{}",
@@ -99,7 +107,11 @@ test("missing shard binding still blocks synthetically enabled push", async () =
     await control.ready;
     const health = await control.dispatchFetch("https://apu.test/health");
     assert.equal(health.status, 200);
-    assert.deepEqual(await health.json(), { ok: true, service: "apu-push-wake", experimental: true });
+    {
+    const body = await health.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.version, BUILD_VERSION);
+  }
     assert.equal(outbound, 0);
   } finally { await control.dispose(); }
 });
