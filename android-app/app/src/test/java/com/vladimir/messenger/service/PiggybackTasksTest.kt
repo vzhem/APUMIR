@@ -19,23 +19,6 @@ import org.junit.Test
  */
 class PiggybackTasksTest {
 
-    private fun tasks(
-        slow: suspend () -> Unit,
-        fast: suspend () -> Unit,
-        coreRunning: Boolean = true,
-    ) = PiggybackTasks(
-        registerInDirectoryIfDue = fast,
-        heartGameBroadcast = fast,
-        peerRankBroadcast = fast,
-        publishProfile = fast,
-        gifBootstrap = fast,
-        stickerSync = slow,
-        proxyCycle = fast,
-        addressBookShare = fast,
-        addressBookBackup = fast,
-        coreRunning = { coreRunning },
-    )
-
     private fun awaitFinished(unit: PiggybackTasks) = runBlocking {
         withTimeout(20_000) {
             while (unit.isRunning()) delay(20)
@@ -53,43 +36,59 @@ class PiggybackTasksTest {
         }
         suspend fun leave() = concurrent.decrementAndGet()
 
-        // Стикеры «висят» 600 мс; остальные задачи обязаны пройти, не дожидаясь
-        // его, — именно этого не было при последовательной цепочке.
-        val unit = tasks(
-            slow = { enter(); delay(600); leave() },
-            fast = { enter(); delay(10); leave() },
+        // «Стикеры» висят 600 мс; остальные задачи обязаны пройти, не дожидаясь
+        // их, — именно этого не было при последовательной цепочке.
+        val unit = PiggybackTasks()
+        unit.launch(
+            listOf(
+                "stickers" to { enter(); delay(600); leave() },
+                "registry" to { enter(); delay(10); leave() },
+                "heart" to { enter(); delay(10); leave() },
+            ),
         )
-        unit.launch()
         awaitFinished(unit)
-        assertEquals("all nine steps ran", 9, started.get())
-        assertTrue("steps overlapped, peak=$peak", peak.get() > 1)
+        assertEquals("every step ran", 3, started.get())
+        assertTrue("steps overlapped, peak=${peak.get()}", peak.get() > 1)
         assertEquals("nothing is left running", 0, concurrent.get())
     }
 
     @Test
-    fun `core-only steps are skipped when the engine is down`() {
+    fun `a failing task does not cancel its neighbours`() {
         val started = AtomicInteger()
-        val unit = tasks(
-            slow = { started.incrementAndGet() },
-            fast = { started.incrementAndGet() },
-            coreRunning = false,
+        val unit = PiggybackTasks()
+        unit.launch(
+            listOf(
+                "stickers" to { started.incrementAndGet(); throw IllegalStateException("boom") },
+                "registry" to { started.incrementAndGet(); delay(5) },
+            ),
         )
-        unit.launch()
         awaitFinished(unit)
-        // Три шага без ядра, шесть — с ядром (профиль, gif, стикеры, прокси,
-        // адресная книга ×2).
-        assertEquals(3, started.get())
+        assertEquals(2, started.get())
     }
 
     @Test
-    fun `a failing task is counted as run and does not cancel its neighbours`() {
+    fun `a task over its budget is cut and reported without touching the rest`() {
         val started = AtomicInteger()
-        val unit = tasks(
-            slow = { started.incrementAndGet(); throw IllegalStateException("boom") },
-            fast = { started.incrementAndGet(); delay(5) },
+        val unit = PiggybackTasks(budgetMs = 100)
+        unit.launch(
+            listOf(
+                "stickers" to { delay(5_000); started.incrementAndGet() },
+                "registry" to { started.incrementAndGet() },
+            ),
         )
-        unit.launch()
         awaitFinished(unit)
-        assertEquals(9, started.get())
+        // Зависшая задача обрезана по своему бюджету; соседняя дошла.
+        assertEquals(1, started.get())
+    }
+
+    @Test
+    fun `a second launch while running is ignored`() {
+        val started = AtomicInteger()
+        val unit = PiggybackTasks()
+        val plan = listOf<Pair<String, suspend () -> Unit>>("slow" to { started.incrementAndGet(); delay(300) })
+        unit.launch(plan)
+        unit.launch(plan)
+        awaitFinished(unit)
+        assertEquals("the second window was coalesced", 1, started.get())
     }
 }

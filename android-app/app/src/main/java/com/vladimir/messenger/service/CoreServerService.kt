@@ -115,8 +115,8 @@ class CoreServerService : Service() {
     @Inject lateinit var proxyAutopilot: com.vladimir.messenger.service.ProxyAutopilot
     private var gossipStarted = false
     private var unregisterPiggyback: (() -> Unit)? = null
-    /** Попутные задачи после отправки: свой бюджет у каждой (см. PiggybackTasks). */
-    private lateinit var piggybackTasks: PiggybackTasks
+    /** Попутные задачи после отправки: свой бюджет у каждой (см. [PiggybackTasks]). */
+    private val piggybackTasks = PiggybackTasks()
 
     private val coreWorkWakeLock by lazy { CoreWorkWakeLock(applicationContext) }
     private val callWorkWakeLock by lazy { CallWorkWakeLock(applicationContext) }
@@ -615,26 +615,32 @@ class CoreServerService : Service() {
         
         presence.start(serviceScope)
         unregisterPiggyback?.invoke()
-        piggybackTasks = buildPiggybackTasks(
-            chatRepository = chatRepository,
-            registerInDirectoryIfDue = { registerInDirectoryIfDue() },
-            heartGameNetwork = heartGameNetwork,
-            peerRankBroadcaster = peerRankBroadcaster,
-            groupRepository = groupRepository,
-            gifBootstrap = { gifLibraryBootstrap() },
-            stickerLibrary = stickerLibrary,
-            proxyAutopilot = proxyAutopilot,
-            addressBookBackup = addressBookBackup,
-        )
         unregisterPiggyback = OutgoingPiggybackCoordinator.registerFlushListener {
             flushOutgoingPiggyback()
         }
         networkMonitor = NetworkMonitor(this).also { it.start() }
     }
 
-    /** Попутные задачи после отправки: список и бюджеты — в [PiggybackTasks]. */
-    private fun flushOutgoingPiggyback() {
-        piggybackTasks.launch()
+    /** Попутное окно: параллельно, у каждой задачи свой бюджет ([PiggybackTasks]). */
+    private fun flushOutgoingPiggyback() = piggybackTasks.launch(RustBridge.isRunningCached().let { core ->
+        listOf<Pair<String, suspend () -> Unit>>(
+            "registry" to { registerInDirectoryIfDue() },
+            "heart" to { heartGameNetwork.broadcastIfNeeded() },
+            "rank" to { peerRankBroadcaster.broadcastIfNeeded() },
+            "profile" to { if (core) publishMyProfile() },
+            "gif" to { if (core) gifLibraryBootstrap() },
+            "stickers" to { if (core) stickerLibrary.syncWithSwarm(chatRepository, force = false) },
+            "proxy" to { if (core) proxyAutopilot.cycle() },
+            "address-share" to { if (core) addressBookBackup.swarmHourlyTick() },
+            "address-backup" to { if (core) addressBookBackup.backupIfDue() },
+        )
+    })
+
+    /** Профиль одной задачей: контракт check-birthday.py ждёт вызовы в этом файле. */
+    private suspend fun publishMyProfile() {
+        groupRepository.publishMyNickname(); groupRepository.publishMyDirectory()
+        groupRepository.publishMyAvatar(); groupRepository.publishMyBirthday()
+        groupRepository.publishMyEmojiStatus(); groupRepository.publishMyCapabilities()
     }
 
     private suspend fun registerInDirectoryIfDue() {
