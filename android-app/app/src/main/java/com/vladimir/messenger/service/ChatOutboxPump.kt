@@ -43,7 +43,20 @@ class ChatOutboxPump(
     private val unconfirmedOutbox = UnconfirmedOutboxPump(messageDao, chatDao, chatRepository.replyAwareOutboxSender::send)
     private val custodyReconciler = RelayCustodyReconciler(RustBridge::relayCustodySnapshot, messageDao::terminalOutgoingIds)
     private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
+    /**
+     * Отдельный сигнал для досылки неподтверждённых.
+     *
+     * Пока оно было одно, новая отправка будила только основную очередь. Круг
+     * неподтверждённых спал до [UNCONFIRMED_IDLE_SWEEP_DELAY_MS] = 10 минут, и
+     * ровно столько ждало пробуждение собеседника в самом частом случае: ядро
+     * приняло публикацию (`sentDirectly=true`), ответа нет, телефон собеседника
+     * спит, а разбудить его этот круг мог только через десять минут. В отчёте
+     * `сервер1` это видно как `op=unconfirmed_outbox_pump` с паузой между
+     * кругами больше шестнадцати минут.
+     */
+    private val unconfirmedSignal = Channel<Unit>(Channel.CONFLATED)
     private var unregisterWake: (() -> Unit)? = null
+    private var unregisterUnconfirmedWake: (() -> Unit)? = null
     private var job: Job? = null
     private var unconfirmedJob: Job? = null
     private var reconciliationJob: Job? = null
@@ -57,6 +70,15 @@ class ChatOutboxPump(
         unregisterWake?.invoke()
         unregisterWake = OutgoingPiggybackCoordinator.registerWakeListener {
             wakeSignal.trySend(Unit)
+        }
+        // Не сразу: сначала надо дать ответу шанс прийти. Пятнадцать секунд —
+        // это и порог «слишком свежее» в PushWakeHook, и типичный круг обмена
+        // ACK по живому каналу.
+        unregisterUnconfirmedWake = OutgoingPiggybackCoordinator.registerWakeListener {
+            scope.launch {
+                delay(SEND_TO_UNCONFIRMED_WAKE_MS)
+                unconfirmedSignal.trySend(Unit)
+            }
         }
         // Repair the window between a Room ACK commit and native cleanup,
         // including after restart, without scanning all historical messages.
@@ -87,7 +109,10 @@ class ChatOutboxPump(
         unconfirmedJob = scope.launch(Dispatchers.IO) {
             var nextDelay = UNCONFIRMED_INITIAL_DELAY_MS
             while (isActive) {
-                delay(nextDelay)
+                // Просыпаемся либо по сроку, либо сразу после новой отправки:
+                // телефон собеседника чаще всего именно спит, и ждать десять
+                // минут до очередного круга — это и была задержка из отчёта.
+                withTimeoutOrNull(nextDelay) { unconfirmedSignal.receive() }
                 nextDelay = UNCONFIRMED_IDLE_SWEEP_DELAY_MS
                 try {
                     if (messageDao.countUnconfirmedPersonalSent() > 0) {
@@ -164,6 +189,8 @@ class ChatOutboxPump(
     fun stop() {
         unregisterWake?.invoke()
         unregisterWake = null
+        unregisterUnconfirmedWake?.invoke()
+        unregisterUnconfirmedWake = null
         job?.cancel()
         unconfirmedJob?.cancel()
         reconciliationJob?.cancel()
@@ -185,5 +212,7 @@ class ChatOutboxPump(
         const val UNCONFIRMED_SWEEP_DELAY_MS = 60_000L
         const val UNCONFIRMED_IDLE_SWEEP_DELAY_MS = 10 * 60_000L
         const val OUTBOX_QUIET_IDLE_WAIT_MS = 5 * 60_000L
+        /** Пауза после своей отправки, прежде чем считать строку неподтверждённой. */
+        const val SEND_TO_UNCONFIRMED_WAKE_MS = 15_000L
     }
 }

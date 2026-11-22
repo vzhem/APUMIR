@@ -222,6 +222,8 @@ pub struct EventBus {
     evicted_service: AtomicU64,
     evicted_presence: AtomicU64,
     evicted_retryable: AtomicU64,
+    /// Сколько раз шина упиралась в потолок: ограничивает объём журнала.
+    overflow_reports: AtomicU64,
 }
 
 impl EventBus {
@@ -235,6 +237,7 @@ impl EventBus {
             evicted_service: AtomicU64::new(0),
             evicted_presence: AtomicU64::new(0),
             evicted_retryable: AtomicU64::new(0),
+            overflow_reports: AtomicU64::new(0),
         }
     }
 
@@ -316,17 +319,40 @@ impl EventBus {
                     self.note_eviction(&event);
                     return;
                 }
-                None => {
-                    if queue.len() == self.max_size || queue.len().is_power_of_two() {
-                        tracing::warn!("EventBus overflow: critical backlog len={}", queue.len());
-                    }
-                }
+                // Потолок набран целиком рангом 0: терять нечего, ранг 0 не
+                // вытесняется никогда. Событие принимается, а не пропадает, и
+                // один ограниченный отчёт говорит, как давно и сколького уже
+                // лишились (раньше здесь не было ни числа, ни причины).
+                None => self.note_full_backlog(queue.len()),
             }
         }
         queue.push_back(event);
         // Both lane waiters share this condvar. Waking only one can wake the
         // wrong lane and leave a message sleeping until the timeout.
         self.ready.notify_all();
+    }
+
+    /// Один ограниченный отчёт о переполнении: первое и степени двойки.
+    ///
+    /// Раньше предупреждение писалось на `len == max_size` — то есть на КАЖДОЕ
+    /// событие, пока шина стояла в потолке. В отчётах владельца это выглядело
+    /// как «очередь событий 1000» без единого способа понять, давно ли это,
+    /// сколько уже потеряно и какого рода. Теперь одна строка несёт накопленные
+    /// числа вытеснений по рангам.
+    fn note_full_backlog(&self, len: usize) {
+        let seen = self.overflow_reports.fetch_add(1, Ordering::Relaxed) + 1;
+        if seen == 1 || seen.is_power_of_two() {
+            let (total, service, presence, retryable) = self.eviction_stats();
+            tracing::warn!(
+                "EventBus overflow: critical backlog len={} reports={} evicted={} (service={} presence={} retryable={})",
+                len,
+                seen,
+                total,
+                service,
+                presence,
+                retryable
+            );
+        }
     }
 
     /// Получить одно событие (для polling из Kotlin)
@@ -589,6 +615,64 @@ mod tests {
         // 4-е вытесняет 1-е
         bus.emit(CoreEvent::NetworkStatusChanged { status: "x".into() });
         assert_eq!(bus.len(), 3);
+    }
+
+    /// Отчёты `сервер1` и `сервер21` на v11.74.559 стояли с `очередь событий
+    /// 1000` часами: ранг 0 занимал потолок, вытеснять было нечего, и каждая
+    /// следующая квитанция добавляла ещё одну строку в тот же потолок.
+    /// Повторная квитанция на тот же id — единственное, что можно слить без
+    /// потери: обе делают одно обновление строки.
+    #[test]
+    fn repeated_delivery_ack_does_not_wedge_a_full_bus() {
+        let bus = EventBus::new(2);
+        bus.emit(CoreEvent::MessageDelivered { message_id: "m1".into() });
+        bus.emit(CoreEvent::MessageDelivered { message_id: "m1".into() });
+        assert_eq!(bus.len(), 2);
+        // Потолок набран рангом 0. Третья копия той же квитанции сливается:
+        // очередь не растёт и ничего из уже ждущего не теряет.
+        bus.emit(CoreEvent::MessageDelivered { message_id: "m1".into() });
+        assert_eq!(bus.len(), 2, "a duplicate ACK must not grow a full bus");
+        let (evicted, ..) = bus.eviction_stats();
+        assert_eq!(evicted, 0, "coalescing is not an eviction");
+        // Квитанция на ДРУГОЙ id — другое обновление строки: она принимается и
+        // очередь мягко растёт, как и было задумано для ранга 0.
+        bus.emit(CoreEvent::MessageDelivered { message_id: "m2".into() });
+        assert_eq!(bus.len(), 3);
+        let ids: Vec<String> = std::iter::from_fn(|| bus.poll())
+            .filter_map(|event| match event {
+                CoreEvent::MessageDelivered { message_id } => Some(message_id),
+                _ => None,
+            })
+            .collect();
+        assert!(ids.contains(&"m2".to_string()), "the new ACK must survive: {ids:?}");
+    }
+
+    /// Входящее сообщение не сливается даже при совпадении id: одинаковый id не
+    /// доказывает, что два конверта одинаковы. Это защита переписки, и она
+    /// остаётся в силе после правки квитанций.
+    #[test]
+    fn incoming_messages_are_never_coalesced_at_the_ceiling() {
+        let bus = EventBus::new(1);
+        for (text, timestamp) in [("one", 1i64), ("two", 2i64)] {
+            bus.emit(CoreEvent::MessageReceived {
+                message_id: "m1".into(),
+                chat_id: "c".into(),
+                sender_id: "pk_a".into(),
+                text: text.into(),
+                timestamp,
+            });
+        }
+        // Ранг 0 не вытесняется: шина мягко растёт, и оба конверта доходят.
+        assert_eq!(bus.len(), 2, "an incoming message is never silently dropped");
+        let (evicted, ..) = bus.eviction_stats();
+        assert_eq!(evicted, 0);
+        let texts: Vec<String> = std::iter::from_fn(|| bus.poll())
+            .filter_map(|event| match event {
+                CoreEvent::MessageReceived { text, .. } => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(texts, vec!["one".to_string(), "two".to_string()]);
     }
 
     #[test]

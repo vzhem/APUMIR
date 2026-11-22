@@ -19,6 +19,16 @@ use super::events::{CoreEvent, EventBus};
 static MQTT_MSG_IN_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static MQTT_ACK_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static MQTT_PRESENCE_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Чужие квитанции (`ACK for another node ignored`): пишем первую и степени
+/// двойки, а не каждую.
+///
+/// Почему это не мелочь. В отчётах с пяти телефонов `v11.74.559` (2026-11-22)
+/// в ограниченной выборке logcat из ~250 строк 248 были этой одной строкой, а
+/// всё остальное — таймауты 12 с, STUN, ошибки моста — не попадало в отчёт
+/// вовсе. При подписке на `p2pm2/#` чужие квитанции идут десятками в секунду
+/// (на одном телефоне 7 506 «ACK без локальной строки» за 3 ч 54 мин), то есть
+/// журнал вытеснялся самым бесполезным из всего, что пишется.
+static MQTT_FOREIGN_ACK_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// Отказы relay-очереди «чужие переполнены»: пишем первый и степени двойки.
 static MESH_RELAY_REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -3972,7 +3982,14 @@ impl P2PCore {
                         let ack_recipient = evt.topic.trim_start_matches("p2pm2/msg/");
                         let mid = rest.trim();
                         if ack_recipient != node_id {
-                            tracing::trace!("MQTT: ACK for another node ignored");
+                            let foreign =
+                                MQTT_FOREIGN_ACK_LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                            if crate::network::mqtt_overflow::should_log_bounded_counter(foreign) {
+                                tracing::trace!(
+                                    "MQTT: ACK for another node ignored total={}",
+                                    foreign
+                                );
+                            }
                         } else if !mid.is_empty() {
                             // Квитанций в потоке десятки в секунду: строка на каждую
                             // стоила больше самого действия (отчёт `сервер7`

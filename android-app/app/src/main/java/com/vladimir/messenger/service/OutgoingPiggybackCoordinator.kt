@@ -7,7 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Process-wide singleton coordinator used by repositories and foreground service
@@ -27,13 +26,20 @@ object OutgoingPiggybackCoordinator {
                 val snapshot = flushListeners.toList()
                 for (listener in snapshot) {
                     if (!isWindowActive()) break
+                    // Своего таймера здесь больше нет: бюджет у каждой задачи
+                    // свой, внутри [com.vladimir.messenger.service.PiggybackTasks].
+                    //
+                    // Общий `withTimeoutOrNull(12 000)` на весь список был
+                    // главной причиной отчётов `v11.74.559` (2026-11-22):
+                    // `piggyback_flush` ровно 12 026 мс, а следующая строка —
+                    // `sticker catalog bootstrap failed: Timed out waiting for
+                    // 12000 ms`. Хвост списка обрезался молча и выглядел как
+                    // поломка каждой из задач по отдельности.
                     try {
-                        withTimeoutOrNull(OutgoingPiggybackPolicy.FLUSH_BUDGET_MS) {
-                            com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.measure(
-                                com.vladimir.messenger.data.diagnostics.DiagnosticOperation.PIGGYBACK_FLUSH,
-                            ) {
-                                listener()
-                            }
+                        com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.measure(
+                            com.vladimir.messenger.data.diagnostics.DiagnosticOperation.PIGGYBACK_FLUSH,
+                        ) {
+                            listener()
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled

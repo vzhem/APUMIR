@@ -160,6 +160,27 @@ test("signed monotonic registration, revoke and tombstone reject replay", async 
   assert.equal(fcmCallsFor([first.token, second.token]).length, 0);
 });
 
+test("a busy address cannot silence registrations with its wake traffic", async () => {
+  // Report `сервер3` on v11.74.559 (2026-11-22) sat in
+  // `фаза=failed причина=server_throttled` for eleven and a half hours: one
+  // source address (a mobile carrier NAT) spent a single shared 240/hour budget
+  // on wakes, and the signed registration of a device behind the same address
+  // was answered 429. A stranger's traffic therefore stopped a phone from being
+  // reachable at all. Wakes and registrations now have separate budgets.
+  const shared = { "cf-connecting-ip": "198.51.100.77" };
+  const owner = identity();
+  const capability = randomHex(32);
+  for (let i = 0; i < 240; i++) {
+    const response = await post("/v1/wake", { owner: owner.owner, capability }, shared);
+    assert.equal(response.status, 202, "wake " + i);
+  }
+  const flood = await post("/v1/wake", { owner: owner.owner, capability }, shared);
+  assert.equal(flood.status, 429, "the wake budget itself still holds");
+  const registration = await operation(owner, { capability });
+  assert.equal((await post("/v1/registration", registration, shared)).status, 204,
+    "registration must not be throttled by wake traffic from the same address");
+});
+
 test("fanout is capped at four installations, and provider acceptance remains only a signal", async () => {
   const owner = identity();
   const capability = randomHex(32);

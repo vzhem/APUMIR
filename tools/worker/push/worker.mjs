@@ -17,6 +17,11 @@ const MAX_DEVICES_PER_ROUTE = 4;
 const MAX_ROWS_PER_OWNER = 2048;
 const MAX_ROWS_PER_SHARD = 25_000;
 const MAX_RATE_ROWS = 20_000;
+// Separate hourly budgets per source address, per operation kind. Wakes and
+// registrations used to share one bucket of 240, so a busy NAT could silence a
+// device's registration for the rest of the hour (report `сервер3`, 2026-11-22).
+const WAKE_LIMIT_PER_ADDRESS_HOUR = 240;
+const REG_LIMIT_PER_ADDRESS_HOUR = 120;
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
@@ -199,10 +204,27 @@ export class PushShard {
     if (!validRequest(path, body, now)) return json({ error: "bad request" }, 400);
     const rateId = request.headers.get("x-apu-rate-id") || "";
     if (!/^[0-9a-f]{64}$/.test(rateId)) return json({ error: "bad request" }, 400);
+    // Регистрация и пробуждения НЕ делят один лимит на адрес.
+    //
+    // Отчёт `сервер3` на v11.74.559 (2026-11-22) держал `фаза=failed
+    // причина=server_throttled` больше одиннадцати часов. Это не квота
+    // устройств и не всплеск попыток: один и тот же адрес (мобильный оператор
+    // даёт его тысячам абонентов за одним NAT) выбирал общий часовой лимит
+    // 240 пробуждениями, и подписанная регистрация получала 429 до конца
+    // часа. Регистрация после этого не обновлялась сутками, и разбудить это
+    // устройство становилось нечем — то есть чужой поток пробуждений гасил
+    // доставку.
+    //
+    // Регистрация идемпотентна, подписана ключом устройства и уже ограничена
+    // отдельными квотами (4096 на владельца, MAX_DEVICES_PER_ROUTE,
+    // MAX_ROWS_PER_SHARD). Ей нужен свой лимит и он не должен зависеть от
+    // того, сколько писем отправили соседи по адресу.
+    const perAddress = path === "/v1/registration" ? REG_LIMIT_PER_ADDRESS_HOUR : WAKE_LIMIT_PER_ADDRESS_HOUR;
+    const kind = path === "/v1/registration" ? "reg" : "wake";
     const allowed = this.state.storage.transactionSync(() => {
       this.cleanup(now);
       return this.consume("global", 1200, 60_000, now) &&
-        this.consume("ip:" + rateId, 240, 60 * 60_000, now);
+        this.consume(kind + ":ip:" + rateId, perAddress, 60 * 60_000, now);
     });
     // Only accepted traffic may schedule work. A rejected request is exactly what
     // an abusive client produces, and it must not be able to make the shard wake

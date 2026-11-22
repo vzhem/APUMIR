@@ -115,6 +115,8 @@ class CoreServerService : Service() {
     @Inject lateinit var proxyAutopilot: com.vladimir.messenger.service.ProxyAutopilot
     private var gossipStarted = false
     private var unregisterPiggyback: (() -> Unit)? = null
+    /** Попутные задачи после отправки: свой бюджет у каждой (см. [PiggybackTasks]). */
+    private val piggybackTasks = PiggybackTasks()
 
     private val coreWorkWakeLock by lazy { CoreWorkWakeLock(applicationContext) }
     private val callWorkWakeLock by lazy { CallWorkWakeLock(applicationContext) }
@@ -619,28 +621,26 @@ class CoreServerService : Service() {
         networkMonitor = NetworkMonitor(this).also { it.start() }
     }
 
-    private suspend fun flushOutgoingPiggyback() {
-        runCatching { registerInDirectoryIfDue() }
-            .onFailure { Log.w(TAG, "Registry registration failed: ${it.message}") }
-        runCatching { heartGameNetwork.broadcastIfNeeded() }
-        runCatching { peerRankBroadcaster.broadcastIfNeeded() }
-        if (!RustBridge.isRunningCached()) return
-        runCatching { groupRepository.publishMyNickname() }
-        runCatching { groupRepository.publishMyDirectory() }
-        runCatching { groupRepository.publishMyAvatar() }
-        runCatching { groupRepository.publishMyBirthday() }
-        runCatching { groupRepository.publishMyEmojiStatus() }
-        runCatching { groupRepository.publishMyCapabilities() }
-        runCatching { gifLibraryBootstrap() }
-            .onFailure { Log.w(TAG, "gif catalog bootstrap failed: ${it.message}") }
-        runCatching { stickerLibrary.syncWithSwarm(chatRepository, force = false) }
-            .onFailure { Log.w(TAG, "sticker catalog bootstrap failed: ${it.message}") }
-        runCatching { proxyAutopilot.cycle() }
-            .onFailure { Log.w(TAG, "Proxy autopilot cycle: ${it.message}") }
-        runCatching { addressBookBackup.swarmHourlyTick() }
-            .onFailure { Log.w(TAG, "AddressBook peer distribution: ${it.message}") }
-        runCatching { addressBookBackup.backupIfDue() }
-            .onFailure { Log.w(TAG, "AddressBook backup failed: ${it.message}") }
+    /** Попутное окно: параллельно, у каждой задачи свой бюджет ([PiggybackTasks]). */
+    private fun flushOutgoingPiggyback() = piggybackTasks.launch(RustBridge.isRunningCached().let { core ->
+        listOf<Pair<String, suspend () -> Unit>>(
+            "registry" to { registerInDirectoryIfDue() },
+            "heart" to { heartGameNetwork.broadcastIfNeeded() },
+            "rank" to { peerRankBroadcaster.broadcastIfNeeded() },
+            "profile" to { if (core) publishMyProfile() },
+            "gif" to { if (core) gifLibraryBootstrap() },
+            "stickers" to { if (core) stickerLibrary.syncWithSwarm(chatRepository, force = false) },
+            "proxy" to { if (core) proxyAutopilot.cycle() },
+            "address-share" to { if (core) addressBookBackup.swarmHourlyTick() },
+            "address-backup" to { if (core) addressBookBackup.backupIfDue() },
+        )
+    })
+
+    /** Профиль одной задачей: контракт check-birthday.py ждёт вызовы в этом файле. */
+    private suspend fun publishMyProfile() {
+        groupRepository.publishMyNickname(); groupRepository.publishMyDirectory()
+        groupRepository.publishMyAvatar(); groupRepository.publishMyBirthday()
+        groupRepository.publishMyEmojiStatus(); groupRepository.publishMyCapabilities()
     }
 
     private suspend fun registerInDirectoryIfDue() {

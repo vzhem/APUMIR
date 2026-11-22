@@ -46,6 +46,10 @@ internal object PushPeerBootstrap {
     fun onPeerPinned() {
         val app = appContext ?: return
         try {
+            // Свежий ключ снимает часовую паузу после `not_registered`: раньше
+            // телефон ждал её до следующего запуска процесса (отчёт `сервер7`,
+            // 8842 попытки в `not_registered` на v11.74.559).
+            PushWakePublish.noteTrustMayHaveChanged()
             if (PushServiceLocator.enabled(app)) {
                 PushTokenWorker.enqueueIncremental(app)
             }
