@@ -223,6 +223,38 @@ def health(host=REVIEWED_HOST, opener=urllib.request.urlopen):
         raise DeployError("health") from None
 
 
+# Версия, которую обязан назвать `/health` ПОСЛЕ деплоя. Читается из того же
+# модуля, который уходит в Worker, поэтому «залил» и «проверил» не могут
+# разойтись. Раньше `/health` не называл версию, и по нему нельзя было отличить
+# старый код от нового — ровно на это указал разбор 2026-11-22.
+VERSION_FILE = PROJECT / "version.mjs"
+
+
+def expected_version(path=VERSION_FILE):
+    """Номер версии из `version.mjs`: там объявлено `BUILD_VERSION = N`."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        raise DeployError("version") from None
+    match = re.search(r"BUILD_VERSION\s*=\s*(\d+)", text)
+    if not match:
+        raise DeployError("version")
+    return int(match.group(1))
+
+
+def verify_version(status, body, expected):
+    """Запрос /health подтверждает деплой только если названа нужная версия."""
+    if status != 200 or not isinstance(body, dict) or body.get("ok") is not True:
+        return False, "not_enabled"
+    version = body.get("version")
+    if not isinstance(version, int) or version != expected:
+        return False, "version_mismatch"
+    buckets = body.get("buckets")
+    if not isinstance(buckets, dict) or buckets.get("wake") != 240 or buckets.get("registration") != 120:
+        return False, "buckets_mismatch"
+    return True, "ok"
+
+
 def rate_key(values):
     """Use the stored key if there is one; otherwise generate exactly one.
 
@@ -259,6 +291,7 @@ MESSAGES = {
     "secret": "A Worker secret was refused. The service exists with both switches off; inspect before retrying.",
     "upload": "Wrangler refused the deploy. The service may still be on its previous version.",
     "health": "The deployed service did not answer a health request.",
+    "version": "The Worker version file is missing or does not declare BUILD_VERSION.",
 }
 
 
@@ -312,7 +345,21 @@ def main(values, environ=None):
         if generated:
             print("Generated a random PUSH_RATE_KEY for this deployment (not stored by this program).")
         status, body = health()
-        healthy = status == 200 and isinstance(body, dict) and body.get("ok") is True
+        expected = expected_version()
+        healthy, reason = verify_version(status, body, expected)
+        if not healthy and reason == "version_mismatch":
+            # Именно этот случай раньше был невидим: служба отвечает 200, значит
+            # «залилось», а на деле работает предыдущая версия.
+            print("HEALTH=VERSION_MISMATCH expected=" + str(expected) + " actual=" + str(body.get("version") if isinstance(body, dict) else None))
+            print("::error title=Push deployment::The service answered, but not with the deployed version. "
+                  "The previous version is still serving.")
+            trace("Health check: the service named a different version.")
+            return 1
+        if not healthy and reason == "buckets_mismatch":
+            print("HEALTH=BUCKETS_MISMATCH")
+            print("::error title=Push deployment::Rate buckets are not the separate registration/wake ones.")
+            trace("Health check: rate buckets differ from the deployed code.")
+            return 1
         if not healthy:
             print("HEALTH=UNEXPECTED status=" + str(status))
             if status == 503:
@@ -326,7 +373,7 @@ def main(values, environ=None):
                 print("The health request was answered before the Worker did; the upload is not in question.")
                 trace("Health check: answered with status " + str(status) + " before reaching the Worker.")
             return 1
-        print("HEALTH=OK")
+        print("HEALTH=OK version=" + str(expected))
         print("This is not delivery: no device registered and no provider message was sent.")
         return 0
     except DeployError as error:
