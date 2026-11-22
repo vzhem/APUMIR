@@ -32,7 +32,13 @@ class PiggybackTasksTest {
         val peak = AtomicInteger()
         suspend fun enter() {
             started.incrementAndGet()
-            peak.updateAndGet { maxOf(it, concurrent.incrementAndGet()) }
+            // Не одним updateAndGet: его лямбда может выполниться повторно при
+            // конкуренции, а счётчик внутри неё тогда увеличится дважды.
+            val now = concurrent.incrementAndGet()
+            while (true) {
+                val seen = peak.get()
+                if (now <= seen || peak.compareAndSet(seen, now)) break
+            }
         }
         suspend fun leave() = concurrent.decrementAndGet()
 
