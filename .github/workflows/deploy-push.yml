@@ -11,7 +11,10 @@ name: Deploy the push service
 on:
   push:
     branches:
-      - 'arena/2d5de8a6-apumir'
+      # Деплой идёт из `main`: проверенный код воркера живёт там, а не в
+      # рабочей ветке. Ручной запуск по-прежнему разрешён с любой ветки, но
+      # preflight принимает только названные ниже.
+      - 'main'
   workflow_dispatch:
 
 permissions:
@@ -27,7 +30,7 @@ jobs:
   offline-tests:
     if: >-
       github.repository == 'vzhem/APUMIR' &&
-      github.ref == 'refs/heads/arena/2d5de8a6-apumir' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/arena/2d5de8a6-apumir') &&
       (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-push]'))
     runs-on: ubuntu-latest
     timeout-minutes: 15

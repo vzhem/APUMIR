@@ -312,12 +312,17 @@ class CloudflareTests(unittest.TestCase):
 
 class RedactionAndTransportTests(unittest.TestCase):
     def test_invocation_only_in_designated_actions_ref(self):
-        # The current work line may use the same protected environment; an
-        # unrelated branch still may not.
-        self.assertEqual(["arena/1266946d-apumir", "arena/2d5de8a6-apumir"], list(preflight.BRANCHES))
+        # The current work line and `main` (where the reviewed Worker now lives)
+        # may use the protected environment; an unrelated branch still may not.
+        self.assertEqual(["arena/1266946d-apumir", "arena/2d5de8a6-apumir", "main"],
+                         list(preflight.BRANCHES))
         values = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": preflight.REPO,
                   "GITHUB_REF": "refs/heads/arena/2d5de8a6-apumir"}
         preflight.invocation(values)
+        # The deployment branch itself: without this the workflow could only be
+        # run from a stale work line, which is how the Worker fell behind.
+        for branch in preflight.BRANCHES:
+            preflight.invocation({**values, "GITHUB_REF": "refs/heads/" + branch})
         values["GITHUB_REF"] = "refs/heads/arena/unknown-apumir"
         with self.assertRaises(preflight.PreflightError):
             preflight.invocation(values)

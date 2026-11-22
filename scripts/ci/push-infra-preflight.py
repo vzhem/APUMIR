@@ -19,10 +19,15 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "vzhem/APUMIR"
-# The protected environment may be restricted to one branch. Both the branch
-# that created the disabled prototype and the current line are accepted, so the
-# check does not need to be weakened when the work continues elsewhere.
-BRANCHES = ("arena/1266946d-apumir", "arena/2d5de8a6-apumir")
+# The protected environment may be restricted to one branch. The branch that
+# created the disabled prototype and the current line are accepted, and `main`
+# is accepted because the reviewed code now lives there: the push Worker is
+# deployed from a merged commit, not from a work branch (owner decision
+# 2026-11-22: separate `reg:`/`wake:` buckets must reach the real service).
+#
+# Accepting `main` does not weaken the guard: the run still needs the owner's
+# review of the protected environment and its own protection check, below.
+BRANCHES = ("arena/1266946d-apumir", "arena/2d5de8a6-apumir", "main")
 ENVIRONMENT = "apu-push-staging"
 OWNER_ID = 314380434
 MAX_BODY = 128 * 1024

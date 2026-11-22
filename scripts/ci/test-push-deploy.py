@@ -355,8 +355,11 @@ class DeploymentTests(unittest.TestCase):
             "push_preflight", HERE / "push-infra-preflight.py")
         preflight = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(preflight)
+        # `main` is a designated branch now: the reviewed Worker is deployed from
+        # the merged commit. The guard is about OTHER branches.
+        self.assertIn("main", preflight.BRANCHES)
         with self.assertRaises(preflight.PreflightError):
-            preflight.deployment_target(runtime({"GITHUB_REF": "refs/heads/main"}))
+            preflight.deployment_target(runtime({"GITHUB_REF": "refs/heads/feature/not-designated"}))
 
 
 if __name__ == "__main__":
