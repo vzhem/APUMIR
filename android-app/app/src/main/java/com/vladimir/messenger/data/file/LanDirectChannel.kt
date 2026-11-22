@@ -345,8 +345,13 @@ class LanDirectChannel internal constructor() {
      * тестом без Wi-Fi и без реального скана 254 адресов.
      */
     internal fun beginDiscovery(recipientNodeId: String, nowMs: Long): Boolean {
-        val previous = lastDiscoveryAt.put(recipientNodeId, nowMs)
-        return previous == null || nowMs - previous >= DISCOVERY_RETRY_TTL_MS
+        val previous = lastDiscoveryAt[recipientNodeId]
+        // Отметку двигает только НАСТОЯЩИЙ скан. Иначе отказ тоже продлевал бы
+        // паузу, и частые попытки (каждый кусок файла) не дали бы скану
+        // случиться никогда — телефон навсегда остался бы без LAN-поиска.
+        if (previous != null && nowMs - previous < DISCOVERY_RETRY_TTL_MS) return false
+        lastDiscoveryAt[recipientNodeId] = nowMs
+        return true
     }
 
     fun dropChannel(recipientNodeId: String) {
