@@ -561,11 +561,16 @@ class DiagnosticsReportTest {
             "пробуждение 12, личное 470, прочее 18",
             parseRelayQueueByClass(listOf(coreLine)),
         )
-        // Новая строка заменяет старую — как и все остальные поля сводки.
+        // Свежая строка (последняя в журнале) заменяет старую — как и все
+        // остальные поля сводки.
         val older =
             "Relay-очередь: своих=9 сигналов=0 чужих=0 всего=9 получателей=1 " +
                 "по-важности=[пробуждение 9]"
-        assertEquals("пробуждение 9", parseRelayQueueByClass(listOf(older, coreLine)))
+        assertEquals(
+            "пробуждение 12, личное 470, прочее 18",
+            parseRelayQueueByClass(listOf(older, coreLine)),
+        )
+        assertEquals("пробуждение 9", parseRelayQueueByClass(listOf(coreLine, older)))
         // Старая сборка ядра разбивку не печатает — отчёт не выдумывает её.
         assertNull(parseRelayQueueByClass(listOf(coreLine.substringBefore(" по-важности"))))
         // Не «слово число» — не разбивка.
