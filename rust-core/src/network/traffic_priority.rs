@@ -22,12 +22,14 @@
 //!    может вытеснить или задержать свой — ни личный, ни групповой.
 //! 2. **Важное не вытесняется менее важным.** Групповой поток не может
 //!    вытеснить личное сообщение, а служебный сигнал — ни личное, ни тревогу.
-//!    Служебное (адрес побудки, групповой поток, файлы) не вытесняет записи
+//!    Служебное (адрес побудки, файлы, «печатает…») не вытесняет записи
 //!    человека никогда: адрес можно повторить, отправленное сообщение — нет.
 //!    Пока это правило действовало наоборот, резерв собеседника заполнялся
 //!    адресами и пробуждениями (`сервер7`, 2026-11-22: `своё ждёт
 //!    получателя=500` при `предел-своих=1000`, `старейшее-своё=20 ч 02 мин`).
-//!    Внутри человеческого лестница прежняя: тревога ниже личной переписки.
+//!    Записями человека считаются личная переписка, тревога и групповая
+//!    переписка: по запечатанному телу групповое сообщение от служебного не
+//!    отличить, а ошибка в эту сторону стоит одной служебной записи.
 //! 3. **Пробуждение не вытесняется ничем, кроме другого пробуждения.** Анонс
 //!    эпохи — это адрес: без него собеседника нельзя разбудить вообще.
 //! 4. **У каждого класса свой запас**, поэтому один поток не может занять всю
@@ -232,13 +234,19 @@ pub fn evictable_for(incoming: TrafficClass, candidate: TrafficClass) -> bool {
     candidate.rank() >= incoming.rank()
 }
 
-/// Классы человеческого сообщения: личная переписка и тревога.
+/// Классы человеческого сообщения: личная переписка, тревога и групповая
+/// переписка с каналами.
 ///
-/// Всё остальное — адрес побудки, групповой/канальный поток, файлы,
-/// «печатает…» — своих записей человека не вытесняет: адрес повторяется, а
-/// отправленное человеком сообщение нет.
+/// Всё остальное — адрес побудки, файлы, «печатает…» — записи человека не
+/// вытесняет: адрес повторяется, а отправленное сообщение нет. Групповой класс
+/// считается человеческим сознательно: отличить групповое сообщение от
+/// служебного по запечатанному телу нельзя, и ошибка в эту сторону стоит одной
+/// служебной записи, а в обратную — сообщения в группе.
 fn is_human(class: TrafficClass) -> bool {
-    matches!(class, TrafficClass::Personal | TrafficClass::Alert)
+    matches!(
+        class,
+        TrafficClass::Personal | TrafficClass::Alert | TrafficClass::GroupOther
+    )
 }
 
 #[cfg(test)]
@@ -322,19 +330,18 @@ mod tests {
 
     #[test]
     fn less_important_yields_and_more_important_does_not() {
-        // Групповой поток уступает личному — но не наоборот.
-        assert!(evictable_for(TrafficClass::Personal, TrafficClass::GroupOther));
+        // Служебное не вытесняет ни личное, ни групповое — и наоборот.
         assert!(!evictable_for(TrafficClass::GroupOther, TrafficClass::Personal));
-        // Тревога не уступает СЛУЖЕБНОМУ: отправленное «SOS» так же
-        // невосстановимо, как обычное сообщение.
+        assert!(!evictable_for(TrafficClass::Personal, TrafficClass::GroupOther));
+        assert!(!evictable_for(TrafficClass::WakeAddress, TrafficClass::GroupOther));
+        // Личное по-прежнему уступает более важному личному: тревоги в этой
+        // лестнице нет, поэтому переписка переписке уступает как раньше.
+        assert!(evictable_for(TrafficClass::Personal, TrafficClass::Personal));
+        // Тревога не уступает никому, кроме тревоги: это сигнал о помощи, и
+        // отправленное «SOS» так же невосстановимо, как обычное сообщение.
         assert!(!evictable_for(TrafficClass::GroupOther, TrafficClass::Alert));
         assert!(!evictable_for(TrafficClass::WakeAddress, TrafficClass::Alert));
-        // Внутри человеческого лестница прежняя, и она объявлена порядком
-        // объявления: `Personal` важнее `Alert` (`Personal < Alert`). Поэтому
-        // переписка тревогу вытеснять вправе — это действующее правило, и его
-        // проверяют `personal_never_yields_to_a_newer_alert` и
-        // `alert_flood_never_evicts_personal_correspondence`.
-        assert!(evictable_for(TrafficClass::Personal, TrafficClass::Alert));
+        assert!(!evictable_for(TrafficClass::Personal, TrafficClass::Alert));
         // Свой трафик не вытесняет чужой: у чужих отдельный запас.
         assert!(!evictable_for(TrafficClass::Personal, TrafficClass::Foreign));
     }
@@ -370,13 +377,16 @@ mod tests {
                 incoming.as_str()
             );
         }
-        // …но переписка по-прежнему уступает переписке и тревоге: правило
-        // «служебное не ест человеческое» не должно запереть пару навсегда.
+        // …но пара не запирается навсегда: переписка уступает переписке.
         assert!(evictable_for(TrafficClass::Personal, TrafficClass::Personal));
-        assert!(evictable_for(TrafficClass::Alert, TrafficClass::Personal));
-        // Служебное между собой уступает как раньше: прочее не защищает
-        // пробуждение, пробуждение вытесняет прочее.
-        assert!(evictable_for(TrafficClass::WakeAddress, TrafficClass::GroupOther));
-        assert!(!evictable_for(TrafficClass::GroupOther, TrafficClass::WakeAddress));
+        // Тревога переписку не вытесняет: `Alert` ниже `Personal` в лестнице
+        // (порядок объявления `TrafficClass`, тест
+        // `alert_sits_between_personal_and_the_rest`).
+        assert!(!evictable_for(TrafficClass::Alert, TrafficClass::Personal));
+        // Адрес побудки записи человека не вытесняет — ни переписку, ни
+        // групповую, ни тревогу (отчёт `сервер7`, 2026-11-22).
+        assert!(!evictable_for(TrafficClass::WakeAddress, TrafficClass::GroupOther));
+        // Служебное между собой уступает как раньше.
+        assert!(evictable_for(TrafficClass::WakeAddress, TrafficClass::WakeAddress));
     }
 }
