@@ -319,11 +319,13 @@ mod tests {
         // Групповой поток уступает личному — но не наоборот.
         assert!(evictable_for(TrafficClass::Personal, TrafficClass::GroupOther));
         assert!(!evictable_for(TrafficClass::GroupOther, TrafficClass::Personal));
-        // Тревога не уступает никому, кроме пробуждения: это сигнал о помощи,
-        // и отправленное «SOS» так же невосстановимо, как обычное сообщение.
+        // Тревога не уступает служебному: отправленное «SOS» так же
+        // невосстановимо, как обычное сообщение. Внутри человеческого прежние
+        // ранги в силе: переписка уступает тревоге.
         assert!(!evictable_for(TrafficClass::Personal, TrafficClass::Alert));
         assert!(!evictable_for(TrafficClass::GroupOther, TrafficClass::Alert));
-        assert!(evictable_for(TrafficClass::WakeAddress, TrafficClass::Alert));
+        assert!(!evictable_for(TrafficClass::WakeAddress, TrafficClass::Alert));
+        assert!(evictable_for(TrafficClass::Alert, TrafficClass::Personal));
         // Свой трафик не вытесняет чужой: у чужих отдельный запас.
         assert!(!evictable_for(TrafficClass::Personal, TrafficClass::Foreign));
     }
