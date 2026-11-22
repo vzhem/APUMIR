@@ -6,6 +6,14 @@ enum class DiagnosticOperation {
     CHAT_RETRY_PUMP, STORY_PUMP, REPORT_FACTS, LOGCAT_READ, STORAGE_AUDIT, KEY_MODE_PROBE,
     FEATURE_PACK_PUMP, OUTBOX_PUMP, UNCONFIRMED_OUTBOX_PUMP, CUSTODY_RECONCILE,
     DEFERRED_DELIVERY_PUMP, PIGGYBACK_FLUSH,
+    /**
+     * Одна попутная задача (стикеры, адресная книга, профиль) в своём бюджете.
+     *
+     * Отдельно от [PIGGYBACK_FLUSH]: то измерение — весь список разом, и
+     * именно его общий таймер 12 с и обрезал (отчёты `v11.74.559`,
+     * 2026-11-22). Здесь видно, какая задача сколько заняла.
+     */
+    PIGGYBACK_TASK,
 }
 
 enum class DiagnosticOutcome { OK, FAILED, CANCELLED }
@@ -21,13 +29,45 @@ data class OperationHealth(
     val oldestInFlightMs: Long?,
     val lastFinishedAgoMs: Long?,
     val totalMs: Long = 0,
+    /**
+     * Сколько завершений попало на паузу процесса (заморозка фонового
+     * приложения системой), а не на работу обработчика.
+     *
+     * Без этого поля отчёт `сервер21` (2026-11-22) показывал
+     * `op=core_events · max_ms=2819954` — 47 минут «в одном событии», из-за
+     * чего искали зависший обработчик. Обработчик не висел: процесс заморозили,
+     * монотонные часы продолжали идти, и разница легла в max_ms.
+     */
+    val paused: Long = 0,
+    /** Наибольшая пауза, попавшая в это измерение; в [maxMs] не входит. */
+    val pausedMaxMs: Long = 0,
 )
 
-class OperationHealthTracker(private val clock: () -> Long) {
+/**
+ * Тайминги операций по монотонным часам, с отделением паузы процесса от работы.
+ *
+ * [cpuClock] — время CPU процесса в миллисекундах (на телефоне
+ * `Process.getElapsedCpuTime()`). Монотонные часы не останавливаются, когда
+ * система замораживает фоновое приложение (cgroup freezer, Doze, AppFreezer),
+ * поэтому одно «событие» ровно после пробуждения выглядит как 47 минут работы.
+ * Признак паузы проверяемый: прошло много времени, а CPU почти не потрачен.
+ *
+ * Правило намеренно узкое. Порог [PAUSE_MIN_MS] — две минуты: один обработчик
+ * события в этом приложении не работает так долго (у него есть свои таймауты),
+ * поэтому всё, что дольше, — либо пауза, либо настоящий дефект. Дефект
+ * остаётся в [OperationHealth.maxMs], если CPU действительно горел: тогда
+ * соотношение CPU/время велико и это видно. Пауза уходит в
+ * [OperationHealth.paused] и не выдаёт себя за работу.
+ */
+class OperationHealthTracker(
+    private val clock: () -> Long,
+    private val cpuClock: () -> Long = { 0L },
+) {
     data class Ticket internal constructor(internal val id: Long, internal val operation: DiagnosticOperation)
-    private data class Running(val ticket: Ticket, val at: Long)
+    private data class Running(val ticket: Ticket, val at: Long, val cpuAt: Long)
     private data class Totals(var completed: Long = 0, var failed: Long = 0, var cancelled: Long = 0,
-        var last: Long = 0, var max: Long = 0, var total: Long = 0, var finished: Long? = null)
+        var last: Long = 0, var max: Long = 0, var total: Long = 0, var finished: Long? = null,
+        var paused: Long = 0, var pausedMax: Long = 0)
     private val active = LinkedHashMap<Long, Running>()
     private val totals = LinkedHashMap<DiagnosticOperation, Totals>()
     private var sequence = 0L
@@ -37,7 +77,7 @@ class OperationHealthTracker(private val clock: () -> Long) {
     @Synchronized fun begin(operation: DiagnosticOperation): Ticket? {
         if (active.size >= 32) { dropped++; return null }
         val ticket = Ticket(++sequence, operation)
-        active[ticket.id] = Running(ticket, clock())
+        active[ticket.id] = Running(ticket, clock(), cpuClock())
         return ticket
     }
 
@@ -48,14 +88,38 @@ class OperationHealthTracker(private val clock: () -> Long) {
         val running = active.remove(ticket.id) ?: return
         val now = clock()
         val duration = (now - running.at).coerceAtLeast(0)
+        val pausedMs = pausedSpan(duration, (cpuClock() - running.cpuAt).coerceAtLeast(0))
+        val worked = duration - pausedMs
         val total = totals.getOrPut(running.ticket.operation) { Totals() }
         total.completed++
         if (outcome == DiagnosticOutcome.FAILED) total.failed++
         if (outcome == DiagnosticOutcome.CANCELLED) total.cancelled++
-        total.last = duration
-        total.max = maxOf(total.max, duration)
-        total.total = (total.total + duration).coerceAtLeast(total.total)
+        total.last = worked
+        total.max = maxOf(total.max, worked)
+        total.total = (total.total + worked).coerceAtLeast(total.total)
+        if (pausedMs > 0) {
+            total.paused++
+            total.pausedMax = maxOf(total.pausedMax, pausedMs)
+        }
         total.finished = now
+    }
+
+    /**
+     * Сколько из [wallMs] процесс был заморожен, а не работал.
+     *
+     * Признак: измерение дольше [PAUSE_MIN_MS], а CPU за это время почти не
+     * тратился — меньше [PAUSE_CPU_RATIO] от прошедшего. Так выглядит именно
+     * заморозка: таймер идёт, поток стоит. Горячий цикл того же размера даст
+     * высокое CPU и останется в [OperationHealth.maxMs] как настоящая проблема.
+     *
+     * Неизвестное CPU (0 в начале процесса или счётчик недоступен) не считается
+     * доказательством паузы: длинное измерение тогда честно остаётся в max_ms.
+     */
+    private fun pausedSpan(wallMs: Long, cpuMs: Long): Long {
+        if (wallMs < PAUSE_MIN_MS) return 0
+        if (cpuMs <= 0) return 0
+        if (cpuMs * 100 > wallMs * PAUSE_CPU_RATIO_PERCENT) return 0
+        return wallMs
     }
 
     @Synchronized fun snapshot(): List<OperationHealth> {
@@ -67,8 +131,17 @@ class OperationHealthTracker(private val clock: () -> Long) {
             OperationHealth(operation, total?.completed ?: 0, total?.failed ?: 0, total?.cancelled ?: 0,
                 total?.last ?: 0, total?.max ?: 0, running.size,
                 running.minOfOrNull { it.at }?.let { (now - it).coerceAtLeast(0) },
-                total?.finished?.let { (now - it).coerceAtLeast(0) }, total?.total ?: 0)
+                total?.finished?.let { (now - it).coerceAtLeast(0) }, total?.total ?: 0,
+                total?.paused ?: 0, total?.pausedMax ?: 0)
         }
+    }
+
+    private companion object {
+        /** Короче двух минут обработчик одного события в этом приложении не живёт. */
+        const val PAUSE_MIN_MS = 120_000L
+
+        /** Меньше 5% CPU от прошедшего времени — процесс стоял, а не работал. */
+        const val PAUSE_CPU_RATIO_PERCENT = 5L
     }
 }
 
@@ -142,8 +215,9 @@ data class RuntimeHealthSnapshot(
         appendLine("native_heap_bytes=${nativeHeapBytes ?: -1} · process_pss_kib=${pssKiB ?: -1}")
         appendLine("memory_trim_callbacks=$trimCallbacks · last_trim_level=${lastTrimLevel ?: -1} (включает уход UI в фон, не только нехватку памяти)")
         appendLine("operation_timing_dropped=$droppedTimings")
-        for (op in operations) appendLine("op=${op.operation.name.lowercase()} · completed=${op.completed} · failed=${op.failed} · cancelled=${op.cancelled} · total_ms=${op.totalMs} · last_ms=${op.lastMs} · max_ms=${op.maxMs} · in_flight=${op.inFlight} · oldest_in_flight_ms=${op.oldestInFlightMs ?: -1} · last_finished_ago_ms=${op.lastFinishedAgoMs ?: -1}")
+        for (op in operations) appendLine("op=${op.operation.name.lowercase()} · completed=${op.completed} · failed=${op.failed} · cancelled=${op.cancelled} · total_ms=${op.totalMs} · last_ms=${op.lastMs} · max_ms=${op.maxMs} · in_flight=${op.inFlight} · oldest_in_flight_ms=${op.oldestInFlightMs ?: -1} · last_finished_ago_ms=${op.lastFinishedAgoMs ?: -1} · paused=${op.paused} · paused_max_ms=${op.pausedMaxMs}")
         appendLine("Время операции включает ожидание IO/очередей; задержка не доказывает причину и не подтверждает доставку.")
+        appendLine("paused — измерения, попавшие на заморозку процесса (время шло, CPU нет); в max_ms они не входят, иначе пауза выглядит как зависший обработчик.")
         appendLine("[предыдущие завершения]")
         appendLine("os_exit_history=${exitStatus.name.lowercase()}")
         for (exit in exitHistory.take(3)) appendLine("reason=${exit.reason.name.lowercase()} · ago_ms=${exit.agoMs} · importance=${exit.importance}")

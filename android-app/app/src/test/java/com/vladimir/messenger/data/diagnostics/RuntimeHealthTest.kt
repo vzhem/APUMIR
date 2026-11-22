@@ -64,6 +64,45 @@ class RuntimeHealthTest {
         assertEquals(0L, tracker.snapshot().single().lastFinishedAgoMs)
     }
 
+    @Test fun frozenProcessIsReportedAsPauseNotAsWork() {
+        // Отчёт сервер21 (2026-11-22): op=core_events · max_ms=2819954 — 47 минут
+        // «в одном событии». Это была заморозка процесса: время шло, CPU нет.
+        var wall = 1_000L
+        var cpu = 500L
+        val tracker = OperationHealthTracker({ wall }, { cpu })
+        val ticket = tracker.begin(DiagnosticOperation.CORE_EVENTS)
+        wall += 2_819_954L
+        cpu += 40L
+        tracker.finish(ticket, DiagnosticOutcome.OK)
+        val state = tracker.snapshot().single()
+        assertEquals(1L, state.paused)
+        assertEquals(2_819_954L, state.pausedMaxMs)
+        assertEquals(40L, state.maxMs)
+        assertEquals(40L, state.lastMs)
+    }
+
+    @Test fun aLongHandlerThatBurnedCpuStaysVisibleAsItsOwnMax() {
+        // Горячий цикл того же размера — настоящий дефект, и спрятать его нельзя.
+        var wall = 1_000L
+        var cpu = 500L
+        val tracker = OperationHealthTracker({ wall }, { cpu })
+        val ticket = tracker.begin(DiagnosticOperation.CORE_EVENTS)
+        wall += 200_000L
+        cpu += 190_000L
+        tracker.finish(ticket, DiagnosticOutcome.OK)
+        val state = tracker.snapshot().single()
+        assertEquals(0L, state.paused)
+        assertEquals(200_000L, state.maxMs)
+    }
+
+    @Test fun unknownCpuCounterNeverInventsAPause() {
+        val tracker = OperationHealthTracker({ 0L }, { 0L })
+        val ticket = tracker.begin(DiagnosticOperation.CORE_EVENTS)
+        assertEquals(0L, tracker.snapshot().single().paused)
+        tracker.finish(ticket, DiagnosticOutcome.OK)
+        assertEquals(0L, tracker.snapshot().single().paused)
+    }
+
     @Test fun backgroundCreatesNoProbeAndOnlyOneCanBeOutstanding() {
         val tracker = UiResponsivenessTracker()
         assertNull(tracker.begin(0))

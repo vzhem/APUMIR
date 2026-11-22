@@ -89,6 +89,17 @@ class OutgoingPiggybackPolicy(
     companion object {
         const val WINDOW_MS: Long = 15_000L
         const val MIN_FLUSH_SPACING_MS: Long = 10_000L
+        /**
+         * Оставлено для совместимости тестов; самим координатором больше не
+         * используется.
+         *
+         * Раньше это был общий таймер на весь список попутных задач, и он
+         * выбирался целиком каждый раз (`piggyback_flush` 12 026/12 665/
+         * 13 026 мс в отчётах `v11.74.559`, 2026-11-22), а хвост списка падал
+         * с чужим текстом «Timed out waiting for 12000 ms». Бюджет теперь свой
+         * у каждой задачи — см. `PiggybackTasks.TASK_BUDGET_MS`.
+         */
+        @Deprecated("Бюджет задаётся в PiggybackTasks.TASK_BUDGET_MS")
         const val FLUSH_BUDGET_MS: Long = 12_000L
     }
 }

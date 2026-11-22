@@ -23,7 +23,19 @@ import java.util.concurrent.atomic.AtomicLong
 object RuntimeDiagnostics {
     /** Проба главного потока в простое: раз в 5 с, а не каждую секунду. */
     private const val UI_PROBE_INTERVAL_MS = 5_000L
-    val operations = OperationHealthTracker { SystemClock.uptimeMillis() }
+    /**
+     * Часы для таймингов: монотонное время и время CPU процесса.
+     *
+     * Второе нужно, чтобы отличить работу от заморозки: у замороженного
+     * приложения время идёт, а CPU нет, и без этого `core_events max_ms`
+     * показывал 47 минут «в одном событии» (отчёт `сервер21`, 2026-11-22).
+     * Недоступный счётчик CPU возвращает 0 — тогда пауза не вычитается и
+     * длинное измерение честно остаётся в max_ms.
+     */
+    val operations = OperationHealthTracker(
+        clock = { SystemClock.uptimeMillis() },
+        cpuClock = { runCatching { android.os.Process.getElapsedCpuTime() }.getOrDefault(0L) },
+    )
     private val ui = UiResponsivenessTracker()
     private val main = Handler(Looper.getMainLooper())
     private val probeToken = Any()

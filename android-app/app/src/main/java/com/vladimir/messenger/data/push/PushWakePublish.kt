@@ -298,6 +298,26 @@ internal object PushWakePublish {
         lastAttemptAtMs.remove(peerId)
     }
 
+    /**
+     * Новое закрепление (или новая собственная привязка) сделало пару пригодной.
+     *
+     * Отчёт `сервер7` на v11.74.559 (2026-11-22): 8842 попытки с последней
+     * `not_registered` — «у собеседника нет закреплённого ключа». Пауза после
+     * такого ответа — час, и это правильно для попыток: пока привязка не
+     * изменилась, ответ не изменится. Но часы ждали привязку, а не наоборот:
+     * закрепление появлялось только при следующем запуске процесса. Сброс
+     * здесь бесплатен — следующий вызов [wake] всё равно проверит доверие и
+     * дороже одного чтения журналов не станет.
+     *
+     * Зовётся из `PushPeerBootstrap.onPeerPinned`, то есть ровно в тот момент,
+     * когда у пары впервые появляется ключ.
+     */
+    internal fun noteTrustMayHaveChanged() {
+        trustMissingUntilMs.clear()
+        noEpochUntilMs.clear()
+        lastAttemptAtMs.clear()
+    }
+
     /** Classifies [peerId] using local journals only (no network I/O, no counters). */
     internal suspend fun peerReadiness(context: Context, peerId: String): PeerReadiness {
         if (peerId.isBlank()) return PeerReadiness.UNPINNED_OR_NOT_READY

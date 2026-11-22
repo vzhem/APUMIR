@@ -115,6 +115,8 @@ class CoreServerService : Service() {
     @Inject lateinit var proxyAutopilot: com.vladimir.messenger.service.ProxyAutopilot
     private var gossipStarted = false
     private var unregisterPiggyback: (() -> Unit)? = null
+    /** Попутные задачи после отправки: свой бюджет у каждой (см. PiggybackTasks). */
+    private lateinit var piggybackTasks: PiggybackTasks
 
     private val coreWorkWakeLock by lazy { CoreWorkWakeLock(applicationContext) }
     private val callWorkWakeLock by lazy { CallWorkWakeLock(applicationContext) }
@@ -613,34 +615,26 @@ class CoreServerService : Service() {
         
         presence.start(serviceScope)
         unregisterPiggyback?.invoke()
+        piggybackTasks = buildPiggybackTasks(
+            chatRepository = chatRepository,
+            registerInDirectoryIfDue = { registerInDirectoryIfDue() },
+            heartGameNetwork = heartGameNetwork,
+            peerRankBroadcaster = peerRankBroadcaster,
+            groupRepository = groupRepository,
+            gifBootstrap = { gifLibraryBootstrap() },
+            stickerLibrary = stickerLibrary,
+            proxyAutopilot = proxyAutopilot,
+            addressBookBackup = addressBookBackup,
+        )
         unregisterPiggyback = OutgoingPiggybackCoordinator.registerFlushListener {
             flushOutgoingPiggyback()
         }
         networkMonitor = NetworkMonitor(this).also { it.start() }
     }
 
-    private suspend fun flushOutgoingPiggyback() {
-        runCatching { registerInDirectoryIfDue() }
-            .onFailure { Log.w(TAG, "Registry registration failed: ${it.message}") }
-        runCatching { heartGameNetwork.broadcastIfNeeded() }
-        runCatching { peerRankBroadcaster.broadcastIfNeeded() }
-        if (!RustBridge.isRunningCached()) return
-        runCatching { groupRepository.publishMyNickname() }
-        runCatching { groupRepository.publishMyDirectory() }
-        runCatching { groupRepository.publishMyAvatar() }
-        runCatching { groupRepository.publishMyBirthday() }
-        runCatching { groupRepository.publishMyEmojiStatus() }
-        runCatching { groupRepository.publishMyCapabilities() }
-        runCatching { gifLibraryBootstrap() }
-            .onFailure { Log.w(TAG, "gif catalog bootstrap failed: ${it.message}") }
-        runCatching { stickerLibrary.syncWithSwarm(chatRepository, force = false) }
-            .onFailure { Log.w(TAG, "sticker catalog bootstrap failed: ${it.message}") }
-        runCatching { proxyAutopilot.cycle() }
-            .onFailure { Log.w(TAG, "Proxy autopilot cycle: ${it.message}") }
-        runCatching { addressBookBackup.swarmHourlyTick() }
-            .onFailure { Log.w(TAG, "AddressBook peer distribution: ${it.message}") }
-        runCatching { addressBookBackup.backupIfDue() }
-            .onFailure { Log.w(TAG, "AddressBook backup failed: ${it.message}") }
+    /** Попутные задачи после отправки: список и бюджеты — в [PiggybackTasks]. */
+    private fun flushOutgoingPiggyback() {
+        piggybackTasks.launch()
     }
 
     private suspend fun registerInDirectoryIfDue() {
