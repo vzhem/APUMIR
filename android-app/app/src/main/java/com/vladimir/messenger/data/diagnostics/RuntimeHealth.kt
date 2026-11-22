@@ -88,8 +88,7 @@ class OperationHealthTracker(
         val running = active.remove(ticket.id) ?: return
         val now = clock()
         val duration = (now - running.at).coerceAtLeast(0)
-        val pausedMs = pausedSpan(duration, (cpuClock() - running.cpuAt).coerceAtLeast(0))
-        val worked = duration - pausedMs
+        val (worked, pausedMs) = split(duration, (cpuClock() - running.cpuAt).coerceAtLeast(0))
         val total = totals.getOrPut(running.ticket.operation) { Totals() }
         total.completed++
         if (outcome == DiagnosticOutcome.FAILED) total.failed++
@@ -105,21 +104,25 @@ class OperationHealthTracker(
     }
 
     /**
-     * Сколько из [wallMs] процесс был заморожен, а не работал.
+     * Разделить измерение на работу и паузу.
      *
-     * Признак: измерение дольше [PAUSE_MIN_MS], а CPU за это время почти не
-     * тратился — меньше [PAUSE_CPU_RATIO] от прошедшего. Так выглядит именно
-     * заморозка: таймер идёт, поток стоит. Горячий цикл того же размера даст
-     * высокое CPU и останется в [OperationHealth.maxMs] как настоящая проблема.
+     * Признак заморозки: измерение дольше [PAUSE_MIN_MS], а CPU за это время
+     * почти не тратился — меньше [PAUSE_CPU_RATIO_PERCENT] от прошедшего. Так
+     * выглядит именно заморозка: таймер идёт, поток стоит. Горячий цикл того же
+     * размера даст высокое CPU и останется в `max_ms` как настоящая проблема.
      *
      * Неизвестное CPU (0 в начале процесса или счётчик недоступен) не считается
      * доказательством паузы: длинное измерение тогда честно остаётся в max_ms.
+     *
+     * @return (сколько работали, сколько стояли)
      */
-    private fun pausedSpan(wallMs: Long, cpuMs: Long): Long {
-        if (wallMs < PAUSE_MIN_MS) return 0
-        if (cpuMs <= 0) return 0
-        if (cpuMs * 100 > wallMs * PAUSE_CPU_RATIO_PERCENT) return 0
-        return wallMs
+    private fun split(durationMs: Long, cpuMs: Long): Pair<Long, Long> {
+        if (durationMs < PAUSE_MIN_MS || cpuMs <= 0) return durationMs to 0L
+        if (cpuMs * 100 > durationMs * PAUSE_CPU_RATIO_PERCENT) return durationMs to 0L
+        // В паузе работа — это потраченный CPU, а не ноль: обработчик
+        // действительно работал эти миллисекунды, и ноль сделал бы max_ms
+        // бесполезным для каждого измерения, попавшего на заморозку.
+        return cpuMs.coerceAtMost(durationMs) to durationMs
     }
 
     @Synchronized fun snapshot(): List<OperationHealth> {

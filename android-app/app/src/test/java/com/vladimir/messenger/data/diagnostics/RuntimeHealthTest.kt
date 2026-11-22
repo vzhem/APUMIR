@@ -77,8 +77,11 @@ class RuntimeHealthTest {
         val state = tracker.snapshot().single()
         assertEquals(1L, state.paused)
         assertEquals(2_819_954L, state.pausedMaxMs)
+        // Работа — это потраченный CPU, а не ноль: обработчик работал 40 мс,
+        // и max_ms обязан остаться полезным для этого измерения.
         assertEquals(40L, state.maxMs)
         assertEquals(40L, state.lastMs)
+        assertEquals(40L, state.totalMs)
     }
 
     @Test fun aLongHandlerThatBurnedCpuStaysVisibleAsItsOwnMax() {
