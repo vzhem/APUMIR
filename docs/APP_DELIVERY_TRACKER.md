@@ -3,7 +3,7 @@
 > Этот файл ведёт ИИ-агент. Владелец проекта в ветках не разбирается и ожидает,
 > что всё сделанное работает в приложении. Обновляй статусы после каждого изменения.
 >
-> **Текущий выпуск:** `v11.74.559` (тег на `main` после слияния PR #147; предыдущий — [v11.74.558](https://github.com/vzhem/APUMIR/releases/tag/v11.74.558)) — разбор отчётов с пяти телефонов: связь, замки бодрствования, объявления видеоаватаров, уплотнение relay-SQLite и честность отчёта. Проверено в CI на ветке `arena/608293cf-apumir` (коммит `8b229de3`): Build Release APK `44950302403` — success, `cargo check + uniffi contract` `44950306781` — success (1076 тестов, полный набор), Unit tests `44950306790` — success, Android storage and navigation tests `44950302396` — success, Android lint `44950306779` — success, Remote push prototype `44950306789` — success, Firebase client-config `44950302448` — success.
+> **Текущий выпуск:** [v11.74.560](https://github.com/vzhem/APUMIR/releases/tag/v11.74.560) (Latest, тег на `main` после PR #148 и #149; предыдущий — [v11.74.559](https://github.com/vzhem/APUMIR/releases/tag/v11.74.559)) — push: пробуждение за секунды вместо минут. Сборка `45019196603` — success, Unit tests (JVM) `45018517662` — success (312 классов, 2300 тестов), Core compile check `45018517600`-линии — success, Android storage and navigation — success, Android lint — success, Remote push prototype — success, Firebase client-config — success.
 
 ### 2026-11-22 (день): почему телефон не будился часами — пять причин и правки
 
