@@ -18,8 +18,13 @@ import com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics
  * вовсе, чтобы отчёт не зашумился строкой на каждый вызов.
  */
 internal object FilePumpWait {
-    /** Выполнить блокирующую операцию и записать время ожидания. Не бросает. */
-    fun around(block: () -> Unit) {
+    /**
+     * Дождаться [block] (это `Mutex.lock()`, а он suspend) и записать время
+     * ожидания. Именно suspend-параметр, а не inline-лямбда: так вызывающий
+     * ждёт здесь же, порядок блокировок не меняется, и компилятор не ругается
+     * на suspend-вызов внутри лямбды.
+     */
+    suspend fun around(block: suspend () -> Unit) {
         val startedAt = System.currentTimeMillis()
         block()
         record(System.currentTimeMillis() - startedAt)
