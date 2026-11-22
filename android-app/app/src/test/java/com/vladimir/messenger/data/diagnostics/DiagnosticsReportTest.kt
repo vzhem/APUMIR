@@ -1810,6 +1810,7 @@ class DiagnosticsReportTest {
             epochRequestsThrottled = 41,
             lastEpochRequestAtMs = 1_699_998_000_000L,
             inboxPending = "?",
+            endpointReachable = true,
             lastError = "-",
         )
         val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
