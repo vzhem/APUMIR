@@ -61,6 +61,7 @@
 | [`MIRROR_SYNC.md`](MIRROR_SYNC.md) | Живое зеркало устройств одной личности |
 | [`MQTT_HIBERNATION.md`](MQTT_HIBERNATION.md) | Гибернация MQTT-моста |
 | [`MQTT_MULTI_BROKER_DESIGN.md`](MQTT_MULTI_BROKER_DESIGN.md) | Multi-broker MQTT overlay |
+| [`SCALING_SHARDS_PLAN.md`](SCALING_SHARDS_PLAN.md) | Когда и как шардировать MQTT-мост: пороги, порядок, чего не делать |
 | [`MULTI_DEVICE_IDENTITY.md`](MULTI_DEVICE_IDENTITY.md) | Один аккаунт на нескольких устройствах |
 | [`OFFLINE_DELIVERY.md`](OFFLINE_DELIVERY.md) | Офлайн-доставка сообщений и файлов |
 | [`REMOTE_PUSH_DESIGN.md`](REMOTE_PUSH_DESIGN.md) | Не подключённый прототип удалённых push-сигналов и ограничения |
