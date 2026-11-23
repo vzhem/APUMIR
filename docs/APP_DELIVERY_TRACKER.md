@@ -35,6 +35,15 @@
   `st_no_updates`.
 - `SettingsViewModel` вырос на 17 строк (1020 → 1037, порог 1200 не задет),
   логика вынесена из него; JVM-тест `UpdateCheckMessageTest` (4 случая).
+- Ветка `arena/1d0e816f-apumir`, коммит `f3fba9d`. CI на push зелёный:
+  [Unit tests (JVM)](https://github.com/vzhem/APUMIR/actions/runs/45232594920) — success,
+  [Android storage and navigation](https://github.com/vzhem/APUMIR/actions/runs/45232594895) — success,
+  [Build Release APK](https://github.com/vzhem/APUMIR/actions/runs/45232594645) — success,
+  [Remote push prototype](https://github.com/vzhem/APUMIR/actions/runs/45232594905) — success,
+  [Firebase preflight](https://github.com/vzhem/APUMIR/actions/runs/45232594652) — success.
+  Локально зелёные: god-files, hardcoded-strings, silent-catch, diagnostics-report (39),
+  official-update-button (3), docs-index. `workflow_dispatch` из песочницы — HTTP 403
+  (нет прав на dispatch), прогон запущен push-событием: запуск сборки не публикует релиз.
 
 **Что осталось непроверенным:** почему у ЧАСТИ телефонов обновление не
 появляется — по этому отчёту не видно, он с телефона, который обновился. Нужен
