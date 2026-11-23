@@ -1003,6 +1003,9 @@
     <string name="fwd_pick_post">Choose a post</string>
     <string name="fwd_pick_topic">Choose a topic</string>
     <string name="fwd_sent">✓ Sent</string>
+    <string name="fwd_search_hint">Search by name or nickname</string>
+    <string name="fwd_search_empty">Nothing found</string>
+    <string name="fwd_send_count">Send (%1$d)</string>
     <!-- Отправка ссылки-приглашения в группу/канал внутри APU -->
     <string name="invite_no_groups">Nowhere to send: you are not a member of any group or channel.</string>
     <string name="invite_to_channel_text">Invitation to the channel “%1$s”:\n%2$s</string>

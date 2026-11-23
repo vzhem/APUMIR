@@ -12,12 +12,14 @@ import com.vladimir.messenger.ui.components.ForwardPayload
 import com.vladimir.messenger.ui.components.ForwardTarget
 import com.vladimir.messenger.ui.components.ForwardTopic
 import com.vladimir.messenger.ui.components.ForwardTopicPickerDialog
+import com.vladimir.messenger.ui.components.sendForwardToMany
 
 /**
- * Пересылка сообщения группы внутрь APU: выбор цели (друг или группа/канал
- * с темой) и отправка. Вынесено из GroupChatScreen без смены поведения:
- * файл упёрся в потолок размера, а правило репозитория — новый код рядом
- * отдельным файлом.
+ * Пересылка сообщения группы внутрь APU: друзья — флажками сразу
+ * нескольким, группы/каналы — по одному с выбором темы вторым шагом.
+ * Вынесено из GroupChatScreen без смены одиночного поведения: файл упёрся
+ * в потолок размера, а правило репозитория — новый код рядом отдельным
+ * файлом.
  */
 @Composable
 fun GroupForwardFlow(
@@ -44,23 +46,27 @@ fun GroupForwardFlow(
         fTopics = loadTopics(picked.id)
         fTopicsLoading = false
     }
+    fun failed() {
+        android.widget.Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), android.widget.Toast.LENGTH_SHORT).show()
+    }
     ForwardChooserDialog(
         targets = fTargets,
         loading = fLoading,
         onDismiss = onDismiss,
         onPick = { target ->
             if (target.kind == ForwardKind.FRIEND) {
+                // Запасной одиночный путь: в мульти-режиме тап по другу
+                // только переключает флажок, отправка — через onPickMany.
                 onDismiss()
-                onSend(target) { ok ->
-                    if (ok) {
-                        onSent()
-                    } else {
-                        android.widget.Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
+                onSend(target) { ok -> if (ok) onSent() else failed() }
             } else {
                 fPicked = target
             }
+        },
+        multiFriends = true,
+        onPickMany = { picked ->
+            onDismiss()
+            sendForwardToMany(picked, onSend) { ok -> if (ok) onSent() else failed() }
         },
     )
     fPicked?.let { target ->
@@ -74,11 +80,7 @@ fun GroupForwardFlow(
                 fPicked = null
                 onDismiss()
                 onSend(target.copy(topicId = topic.id, topicTitle = topic.name)) { ok ->
-                    if (ok) {
-                        onSent()
-                    } else {
-                        android.widget.Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), android.widget.Toast.LENGTH_SHORT).show()
-                    }
+                    if (ok) onSent() else failed()
                 }
             },
         )

@@ -12,12 +12,13 @@ import com.vladimir.messenger.ui.components.ForwardKind
 import com.vladimir.messenger.ui.components.ForwardTarget
 import com.vladimir.messenger.ui.components.ForwardTopic
 import com.vladimir.messenger.ui.components.ForwardTopicPickerDialog
+import com.vladimir.messenger.ui.components.sendForwardToMany
 
 /**
- * Пересылка поста канала внутрь APU: выбор цели (друг или группа/канал
- * с темой/постом) и отправка. Вынесено из ChannelScreen без смены поведения:
- * файл упёрся в потолок размера, а правило репозитория — новый код рядом
- * отдельным файлом.
+ * Пересылка поста канала внутрь APU: друзья — флажками сразу нескольким,
+ * группы/каналы — по одному с выбором темы/поста вторым шагом. Вынесено
+ * из ChannelScreen без смены одиночного поведения: файл упёрся в потолок
+ * размера, а правило репозитория — новый код рядом отдельным файлом.
  */
 @Composable
 fun ChannelForwardFlow(
@@ -47,23 +48,27 @@ fun ChannelForwardFlow(
     }
     // sourceLabel едет дальше в onSend вызывающей стороны: шапка-источник
     // «Переслано из» строится там же, где раньше.
+    fun failed() {
+        Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), Toast.LENGTH_SHORT).show()
+    }
     ForwardChooserDialog(
         targets = fTargets,
         loading = fLoading,
         onDismiss = onDismiss,
         onPick = { target ->
             if (target.kind == ForwardKind.FRIEND) {
+                // Запасной одиночный путь: в мульти-режиме тап по другу
+                // только переключает флажок, отправка — через onPickMany.
                 onDismiss()
-                onSend(target) { ok ->
-                    if (ok) {
-                        onSent()
-                    } else {
-                        Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), Toast.LENGTH_SHORT).show()
-                    }
-                }
+                onSend(target) { ok -> if (ok) onSent() else failed() }
             } else {
                 fPicked = target
             }
+        },
+        multiFriends = true,
+        onPickMany = { picked ->
+            onDismiss()
+            sendForwardToMany(picked, onSend) { ok -> if (ok) onSent() else failed() }
         },
     )
     fPicked?.let { target ->
@@ -77,11 +82,7 @@ fun ChannelForwardFlow(
                 fPicked = null
                 onDismiss()
                 onSend(target.copy(topicId = topic.id, topicTitle = topic.name)) { ok ->
-                    if (ok) {
-                        onSent()
-                    } else {
-                        Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), Toast.LENGTH_SHORT).show()
-                    }
+                    if (ok) onSent() else failed()
                 }
             },
         )

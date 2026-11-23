@@ -40,7 +40,7 @@ class ChatRepository @Inject constructor(
     private val groupDao: GroupDao,
     private val storyVideos: com.vladimir.messenger.data.story.StoryVideoDelivery,
     private val referralAttribution: com.vladimir.messenger.data.referral.ReferralAttributionSender,
-    private val contactDao: com.vladimir.messenger.data.local.dao.ContactDao,
+    internal val contactDao: com.vladimir.messenger.data.local.dao.ContactDao,
     private val database: com.vladimir.messenger.data.local.AppDatabase,
 ) {
     private val incomingMessageStore = IncomingMessageStore(database) { com.vladimir.messenger.worker.IncomingNotificationRecoveryWorker.enqueue(context) }

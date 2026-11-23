@@ -1097,6 +1097,9 @@
     <string name="fwd_pick_post">Выберите пост</string>
     <string name="fwd_pick_topic">Выберите тему</string>
     <string name="fwd_sent">✓ Отправлено</string>
+    <string name="fwd_search_hint">Поиск по имени или нику</string>
+    <string name="fwd_search_empty">Ничего не найдено</string>
+    <string name="fwd_send_count">Отправить (%1$d)</string>
     <!-- Отправка ссылки-приглашения в группу/канал внутри APU -->
     <string name="invite_no_groups">Некуда отправить: вы не состоите ни в одной группе или канале.</string>
     <string name="invite_to_channel_text">Приглашение в канал «%1$s»:\n%2$s</string>
