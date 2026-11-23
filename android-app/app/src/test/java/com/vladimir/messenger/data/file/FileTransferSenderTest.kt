@@ -154,6 +154,71 @@ class FileTransferSenderTest {
     }
 
     @Test
+    fun aSlowRecipientCannotHoldThePumpPastItsBudgetMidTransfer() = runTest {
+        // Отчёт `сервер7`: `файлы` 69 889 411 мс против 738 отказов. Круг
+        // насоса успевал проверить бюджет до куска, но не ВНУТРИ него, поэтому
+        // один медленный собеседник держал замок насоса минутами.
+        dao.insertNewTransfer(entity(chunkCount = 40, chunkSize = 1024, totalBytes = 40 * 1024))
+        stage(chunkCount = 40, chunkSize = 1024, lastChunkBytes = 1024)
+        var budgetMs = 0L // выставим после первого кадра
+        var sent = 0
+        val sender = FileTransferSender(
+            transferDao = dao,
+            chunkStore = chunkStore,
+            transport = PacketTransport { _, _, _, _ ->
+                sent++
+                // Каждый кадр «стоит» 3 секунды стены.
+                now += 3_000L
+                if (sent == 3) budgetMs = 5_000L
+                true
+            },
+            ownBindingProvider = { binding.copyOf() },
+            nowMs = { now },
+        )
+        // 5 секунд при кадре в 3 секунды — меньше двух кадров.
+        sender.pumpBudgetMs = 5_000L
+
+        val summary = sender.pumpOnce()
+
+        // Круг честно остановился на бюджете, а не дослал все 40 кусков.
+        assertTrue("остановился раньше конца файла, отправлено=$sent", sent < 40)
+        // И это НЕ отказ: состояние остаётся рабочим, передача не объявлена
+        // «ждём получателя».
+        assertEquals(0, summary.failures)
+        val state = dao.getTransfer(transferIdHex)!!.state
+        assertTrue("состояние не должно уходить в ожидание получателя: $state", state != "WAITING_RECIPIENT")
+        // И «всё отдано транспорту» тоже неправда: остаток окна не ушёл.
+        assertEquals("TRANSFERRING", state)
+    }
+
+    @Test
+    fun aPumpThatRanOutOfBudgetIsNotReportedAsAnOfflineRecipient() = runTest {
+        // «Не доставлено» на просроченном бюджете ничего не говорит о
+        // собеседнике: иначе передача замирала бы в CUSTODIED/WAITING_RECIPIENT.
+        dao.insertNewTransfer(entity(chunkCount = 5, chunkSize = 1024, totalBytes = 5 * 1024))
+        stage(chunkCount = 5, chunkSize = 1024, lastChunkBytes = 1024)
+        var calls = 0
+        val sender = FileTransferSender(
+            transferDao = dao,
+            chunkStore = chunkStore,
+            transport = PacketTransport { _, _, _, _ ->
+                calls++
+                now += 4_000L
+                false // канал отказал, но бюджет уже просрочен
+            },
+            ownBindingProvider = { binding.copyOf() },
+            nowMs = { now },
+        )
+        sender.pumpBudgetMs = 3_000L
+
+        val summary = sender.pumpOnce()
+
+        assertEquals(1, calls)
+        assertEquals(0, summary.failures)
+        assertEquals("PREPARED", dao.getTransfer(transferIdHex)!!.state)
+    }
+
+    @Test
     fun firstPumpSendsOfferAndAllWindowChunksThenSent() = runTest {
         dao.insertNewTransfer(entity(chunkCount = 3, chunkSize = 1024, totalBytes = 2500))
         stage(chunkCount = 3, chunkSize = 1024, lastChunkBytes = 452)

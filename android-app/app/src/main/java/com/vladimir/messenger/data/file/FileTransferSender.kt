@@ -51,6 +51,12 @@ class FileTransferSender(
 ) {
     /** Ни прямой канал, ни брокер не приняли кадр — передача ждёт следующего цикла. */
     class RecipientOfflineException(val transferId: String) : Exception("Recipient offline")
+
+    /**
+     * Круг кончился раньше, чем передача. Не отказ и не «получателя нет»:
+     * состояние не меняется, остаток окна уедет следующим кругом.
+     */
+    class PumpBudgetExhausted : Exception("Pump budget exhausted")
     private class ClearedTransferException : Exception("Transfer cleared")
 
     data class PumpSummary(
@@ -145,6 +151,21 @@ class FileTransferSender(
     /** Когда текущий круг обязан закончиться (Long.MAX_VALUE — без предела). */
     private var pumpDeadlineAt: Long = Long.MAX_VALUE
 
+    /**
+     * Круг упёрся в бюджет, а не закончился сам.
+     *
+     * Нужен, чтобы [RecipientOfflineException] не выдавал обрыв бюджета за
+     * «получателя нет в сети»: иначе передача уходила бы в
+     * `WAITING_RECIPIENT`/`CUSTODIED` и мирно ждала получателя, хотя файл
+     * просто не успели дослать за 20 секунд.
+     *
+     * Проверка дедлайна раньше стояла ТОЛЬКО до куска. Один кадр (до 4 КиБ
+     * текстом, до 256 КиБ бинарно) мог ждать отправителя сколько угодно: в
+     * отчётах `сервер7` это 69 889 411 мс в `файлы` против 738 отказов — круг
+     * держал замок насоса минутами.
+     */
+    private var pumpBudgetExpired: Boolean = false
+
     suspend fun pumpOnce(): PumpSummary = mutex.withLock {
         var pumped = 0
         var packets = 0
@@ -156,11 +177,15 @@ class FileTransferSender(
         // круг шёл больше трёх минут. Остаток подхватит следующий круг:
         // идентификаторы кадров детерминированы, повтор ничего не дублирует.
         pumpDeadlineAt = if (pumpBudgetMs > 0) now + pumpBudgetMs else Long.MAX_VALUE
+        pumpBudgetExpired = false
         try {
             for (transfer in transferDao.getActiveOutgoing(now)) {
                 if (!shouldPumpNow(transfer.transferId, now)) continue
-                if (nowMs() > pumpDeadlineAt) {
-                    Log.i(TAG, "File pump budget reached; remaining transfers wait for the next cycle")
+                if (pumpBudgetExpired || nowMs() > pumpDeadlineAt) {
+                    if (!pumpBudgetExpired) {
+                        Log.i(TAG, "File pump budget reached; remaining transfers wait for the next cycle")
+                    }
+                    pumpBudgetExpired = true
                     break
                 }
                 if (lastPumpAt.containsKey(transfer.transferId)) OperationalDiagnostics.tracker.count(OperationalCounter.FILE_RETRY)
@@ -173,6 +198,9 @@ class FileTransferSender(
                     if (error is java.net.SocketTimeoutException || error is java.util.concurrent.TimeoutException) OperationalDiagnostics.tracker.count(OperationalCounter.FILE_TIMEOUT)
                     if (error is ClearedTransferException) {
                         Log.i(TAG, "Cleared file transfer stopped")
+                    } else if (error is PumpBudgetExhausted) {
+                        // Не отказ: передача продолжится следующим кругом.
+                        Log.i(TAG, "File pump budget reached mid-transfer; the rest goes in the next cycle")
                     } else if (error is RecipientOfflineException) {
                         OperationalDiagnostics.tracker.count(OperationalCounter.FILE_WAIT_ATTEMPTS)
                         // Файл уже у хранителя: получатель заберёт у него, а мы
@@ -194,6 +222,7 @@ class FileTransferSender(
             }
         } finally {
             pumpDeadlineAt = Long.MAX_VALUE
+            pumpBudgetExpired = false
         }
         return PumpSummary(pumped, packets, failures)
     }
@@ -257,7 +286,10 @@ class FileTransferSender(
             if (cleared()) throw ClearedTransferException()
             // Круг насоса ограничен: остаток окна уедет следующим кругом
             // (состояние останется TRANSFERRING, идентификаторы кусков те же).
-            if (nowMs() > pumpDeadlineAt) break
+            if (nowMs() > pumpDeadlineAt) {
+                pumpBudgetExpired = true
+                break
+            }
             val ciphertext = chunkStore.readEncryptedChunk(transferIdHex, chunkIndex)
                 ?: throw IllegalStateException("Chunk $chunkIndex missing for $transferIdHex")
             try {
@@ -299,7 +331,11 @@ class FileTransferSender(
         }
 
         if (cleared()) throw ClearedTransferException()
-        val targetState = if (windowEnd >= transfer.chunkCount) "SENT" else "TRANSFERRING"
+        // «SENT» = все кадры хотя бы раз отданы транспорту. Если круг кончился
+        // на бюджете, это неправда: остаток окна ещё не уходил, и передача
+        // должна остаться TRANSFERRING (раньше она объявлялась SENT, хотя
+        // уехал один кусок из сорока).
+        val targetState = if (!pumpBudgetExpired && windowEnd >= transfer.chunkCount) "SENT" else "TRANSFERRING"
         if (transfer.state != targetState || targetState == "TRANSFERRING") {
             advance(transfer, newState = targetState, errorCode = transfer.errorCode)
         }
@@ -319,6 +355,13 @@ class FileTransferSender(
         val fragments = FileTransferPacketCodec.fragment(type, transferId, itemIndex, payload)
         for ((fragmentIndex, encodedFragment) in fragments.withIndex()) {
             if (cleared()) throw ClearedTransferException()
+            if (nowMs() > pumpDeadlineAt) {
+                // Бюджет круга кончился ВНУТРИ передачи. Это не «получателя нет
+                // в сети»: пакеты уже уходят, остаток окна уедет следующим
+                // кругом (идентификаторы те же, повтор идемпотентен).
+                pumpBudgetExpired = true
+                throw PumpBudgetExhausted()
+            }
             val text = FileTransferWire.encodeEncodedPacket(encodedFragment)
             // Сначала прямой путь (LAN/UDP/QUIC). Если его нет — durable
             // брокер: иначе при пропавшем «в сети» фото остаётся на 3/6,
@@ -345,6 +388,12 @@ class FileTransferSender(
                     text,
                 )
                 if (!delivered) {
+                    // Бюджет ловим первым: если круг уже просрочен, «не
+                    // доставлено» ничего не говорит о собеседнике.
+                    if (nowMs() > pumpDeadlineAt) {
+                        pumpBudgetExpired = true
+                        throw PumpBudgetExhausted()
+                    }
                     Log.i(TAG, "Recipient not reachable — pausing transfer")
                     throw RecipientOfflineException(transfer.transferId)
                 }
@@ -391,6 +440,10 @@ class FileTransferSender(
             var offset = 0
             while (offset < ciphertext.size) {
                 if (cleared()) throw ClearedTransferException()
+                if (nowMs() > pumpDeadlineAt) {
+                    pumpBudgetExpired = true
+                    throw PumpBudgetExhausted()
+                }
                 val end = minOf(ciphertext.size, offset + maxRange)
                 val range = ciphertext.copyOfRange(offset, end)
                 val delivered = runCatching {
@@ -431,6 +484,10 @@ class FileTransferSender(
                     }
                 }
                 if (!delivered) {
+                    if (nowMs() > pumpDeadlineAt) {
+                        pumpBudgetExpired = true
+                        throw PumpBudgetExhausted()
+                    }
                     Log.i(TAG, "Recipient not directly reachable (binary) — pausing transfer")
                     throw RecipientOfflineException(transferIdHex)
                 }
