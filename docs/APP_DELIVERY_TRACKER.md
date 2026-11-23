@@ -3,7 +3,9 @@
 > Этот файл ведёт ИИ-агент. Владелец проекта в ветках не разбирается и ожидает,
 > что всё сделанное работает в приложении. Обновляй статусы после каждого изменения.
 >
-> **Текущий выпуск:** [v11.74.560](https://github.com/vzhem/APUMIR/releases/tag/v11.74.560) (Latest, тег на `main` после PR #148 и #149; предыдущий — [v11.74.559](https://github.com/vzhem/APUMIR/releases/tag/v11.74.559)) — push: пробуждение за секунды вместо минут. Сборка `45019196603` — success, Unit tests (JVM) `45018517662` — success (312 классов, 2300 тестов), Core compile check `45018517600`-линии — success, Android storage and navigation — success, Android lint — success, Remote push prototype — success, Firebase client-config — success.
+> **Текущий выпуск:** [v11.74.561](https://github.com/vzhem/APUMIR/releases/tag/v11.74.561) (Latest, тег на `main` = `562c73c`; предыдущий — [v11.74.560](https://github.com/vzhem/APUMIR/releases/tag/v11.74.560)) — файлы: медленный собеседник не держит остальные передачи. Сборка `45095744419` — success, APK 79 116 325 Б (`app-release.apk`), `app-full.apk` 235 429 063 Б, ABI в APK: arm64-v8a / armeabi-v7a / x86_64 (композиция из аннотации: 30.7 МБ нативных библиотек), JVM 314 классов / 2319 тестов / 0 падений / 0 пропусков, публикация сайта — success.
+>
+> **Предыдущий выпуск:** [v11.74.560](https://github.com/vzhem/APUMIR/releases/tag/v11.74.560) (Latest, тег на `main` после PR #148 и #149; предыдущий — [v11.74.559](https://github.com/vzhem/APUMIR/releases/tag/v11.74.559)) — push: пробуждение за секунды вместо минут. Сборка `45019196603` — success, Unit tests (JVM) `45018517662` — success (312 классов, 2300 тестов), Core compile check `45018517600`-линии — success, Android storage and navigation — success, Android lint — success, Remote push prototype — success, Firebase client-config — success.
 
 ### 2026-11-22 (глубокий вечер): дедлайн внутри одного кадра — и выпуск v11.74.561
 
