@@ -1,6 +1,9 @@
 package com.vladimir.messenger.ui.screens.groups
 
 import com.vladimir.messenger.R
+import com.vladimir.messenger.ui.components.ForwardKind
+import com.vladimir.messenger.ui.components.ForwardTarget
+import com.vladimir.messenger.data.repository.forwardFriendUsernames
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -32,7 +35,7 @@ import javax.inject.Inject
 @HiltViewModel
 class GroupChatViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    private val groupRepository: GroupRepository,
+    internal val groupRepository: GroupRepository,
     private val savedItems: com.vladimir.messenger.data.repository.SavedItemsRepository,
     private val reactionRepository: com.vladimir.messenger.data.reaction.ReactionRepository,
     private val repostRepository: com.vladimir.messenger.data.repost.RepostRepository,
@@ -1880,12 +1883,9 @@ class GroupChatViewModel @Inject constructor(
 
     // Раунд 203: «Поделиться в APU» - друзья, группы+темы, каналы+посты.
     suspend fun forwardTargets(): List<com.vladimir.messenger.ui.components.ForwardTarget> {
+        val nicks = chatRepository.forwardFriendUsernames()
         val friends = chatRepository.forwardFriends().map {
-            com.vladimir.messenger.ui.components.ForwardTarget(
-                com.vladimir.messenger.ui.components.ForwardKind.FRIEND,
-                it.id,
-                it.contactName,
-            )
+            ForwardTarget(ForwardKind.FRIEND, it.id, it.contactName, subtitle = nicks[it.contactId].orEmpty())
         }
         val groups = groupRepository.forwardGroups().map {
             com.vladimir.messenger.ui.components.ForwardTarget(

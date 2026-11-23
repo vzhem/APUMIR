@@ -1,6 +1,9 @@
 package com.vladimir.messenger.ui.screens.channels
 
 import com.vladimir.messenger.R
+import com.vladimir.messenger.ui.components.ForwardKind
+import com.vladimir.messenger.ui.components.ForwardTarget
+import com.vladimir.messenger.data.repository.forwardFriendUsernames
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -696,12 +699,9 @@ class ChannelViewModel @Inject constructor(
 
     /** Цели пересылки: друзья и сообщества (тот же список, что в личных чатах). */
     suspend fun forwardTargets(): List<com.vladimir.messenger.ui.components.ForwardTarget> {
+        val nicks = chatRepository.forwardFriendUsernames()
         val friends = chatRepository.forwardFriends().map {
-            com.vladimir.messenger.ui.components.ForwardTarget(
-                com.vladimir.messenger.ui.components.ForwardKind.FRIEND,
-                it.id,
-                it.contactName,
-            )
+            ForwardTarget(ForwardKind.FRIEND, it.id, it.contactName, subtitle = nicks[it.contactId].orEmpty())
         }
         val groups = groupRepository.forwardGroups().map {
             com.vladimir.messenger.ui.components.ForwardTarget(
@@ -726,6 +726,22 @@ class ChannelViewModel @Inject constructor(
      */
     suspend fun inviteQrLink(): String? =
         runCatching { groupRepository.inviteQrLink(channelId) }.getOrNull()
+
+    /**
+     * Пункт меню «Поделиться в APU»: текст с приглашением («Приглашение
+     * в канал …» + ссылка) собирает экран из строк ресурсов, сюда приходит
+     * готовая строка — VM шлёт её обычным сообщением в выбранную цель.
+     */
+    fun sendInviteTextToGroup(
+        text: String,
+        target: com.vladimir.messenger.ui.components.ForwardTarget,
+        onResult: (Boolean) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = groupRepository.sendMessage(target.id, target.topicId ?: "", text)
+            onResult(res.isSuccess)
+        }
+    }
 
     /**
      * Раунд 212 (владелец: в меню канала не хватает «Поделиться в APU»):

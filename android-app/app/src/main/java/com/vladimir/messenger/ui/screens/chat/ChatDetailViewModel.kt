@@ -1,6 +1,9 @@
 package com.vladimir.messenger.ui.screens.chat
 
 import com.vladimir.messenger.R
+import com.vladimir.messenger.ui.components.ForwardKind
+import com.vladimir.messenger.ui.components.ForwardTarget
+import com.vladimir.messenger.data.repository.forwardFriendUsernames
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -73,6 +76,7 @@ class ChatDetailViewModel @Inject constructor(
 
     /** р235: собеседник личного чата - ему уходит «печатает…». */
     @Volatile private var peerId: String = ""
+    @Volatile private var peerName: String = ""
     private val rankPeerId = MutableStateFlow("")
 
     /** р235: когда последний раз отправляли «печатает» (не чаще раза в 2.5 с). */
@@ -370,7 +374,7 @@ class ChatDetailViewModel @Inject constructor(
                         contactDao.getContactById(chat.contactId)?.username.orEmpty()
                     }.getOrDefault("")
                     // р235: адрес собеседника нужен для «печатает…».
-                    if (chat.contactId.isNotBlank()) { peerId = chat.contactId; rankPeerId.value = chat.contactId }
+                    if (chat.contactId.isNotBlank()) { peerId = chat.contactId; peerName = chat.contactName; rankPeerId.value = chat.contactId }
                     // р241/р243: свой ли это узел, решает загрузка переписки:
                     // она сравнивает адрес собеседника со «своим» адресом из
                     // уже полученных сообщений (recipientId). Ядро здесь не
@@ -702,8 +706,7 @@ class ChatDetailViewModel @Inject constructor(
         _uiState.update { it.copy(replyTo = null) }
     }
 
-    private fun contactNameForReply(message: Message): String =
-        if (message.senderId == peerId) appContext.getString(R.string.vm_chat_peer) else message.senderId.takeLast(6)
+    private fun contactNameForReply(message: Message): String = if (message.senderId == peerId) peerName.ifBlank { appContext.getString(R.string.vm_chat_peer) } else message.senderId.takeLast(6)
 
     fun onInputTextChanged(text: String) {
         _uiState.update { it.copy(inputText = text) }
@@ -1630,12 +1633,9 @@ class ChatDetailViewModel @Inject constructor(
 
     // Раунд 203: «Поделиться в APU» - друзья, группы+темы, каналы+посты.
     suspend fun forwardTargets(): List<com.vladimir.messenger.ui.components.ForwardTarget> {
+        val nicks = chatRepository.forwardFriendUsernames()
         val friends = chatRepository.forwardFriends().map {
-            com.vladimir.messenger.ui.components.ForwardTarget(
-                com.vladimir.messenger.ui.components.ForwardKind.FRIEND,
-                it.id,
-                it.contactName,
-            )
+            ForwardTarget(ForwardKind.FRIEND, it.id, it.contactName, subtitle = nicks[it.contactId].orEmpty())
         }
         val groups = groupRepository.forwardGroups().map {
             com.vladimir.messenger.ui.components.ForwardTarget(

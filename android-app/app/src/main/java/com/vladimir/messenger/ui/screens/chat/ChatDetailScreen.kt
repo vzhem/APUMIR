@@ -1059,71 +1059,18 @@ fun ChatDetailScreen(
     // Раунд 203: «Поделиться в APU» - выбрать друга, группу+тему или
     // канал+пост; над пересылаемым текстом пишется ссылка на источник.
     forwardMessage?.let { original ->
-        val fCtx = androidx.compose.ui.platform.LocalContext.current
-        var fLoading by remember { mutableStateOf(true) }
-        var fTargets by remember {
-            mutableStateOf<List<com.vladimir.messenger.ui.components.ForwardTarget>>(emptyList())
-        }
-        var fPicked by remember { mutableStateOf<com.vladimir.messenger.ui.components.ForwardTarget?>(null) }
-        var fTopics by remember {
-            mutableStateOf<List<com.vladimir.messenger.ui.components.ForwardTopic>>(emptyList())
-        }
-        var fTopicsLoading by remember { mutableStateOf(false) }
-        androidx.compose.runtime.LaunchedEffect(original.id) {
-            fTargets = viewModel.forwardTargets()
-            fLoading = false
-        }
-        androidx.compose.runtime.LaunchedEffect(fPicked?.id) {
-            val picked = fPicked ?: return@LaunchedEffect
-            fTopicsLoading = true
-            fTopics = viewModel.forwardTopics(picked.id)
-            fTopicsLoading = false
-        }
         val sourceLabel = contactName.ifBlank { stringResource(R.string.fwd_default_chat) }
-        com.vladimir.messenger.ui.components.ForwardChooserDialog(
-            targets = fTargets,
-            loading = fLoading,
-            onDismiss = { forwardMessage = null },
-            onPick = { target ->
-                if (target.kind == com.vladimir.messenger.ui.components.ForwardKind.FRIEND) {
-                    forwardMessage = null
-                    viewModel.forwardMessage(original.content, sourceLabel, target, sourceMessageId = original.id) { ok ->
-                        if (ok) {
-                            fwdSent = true
-                        } else {
-                            Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                } else {
-                    fPicked = target
-                }
+        ChatForwardFlow(
+            message = original,
+            sourceLabel = sourceLabel,
+            loadTargets = { viewModel.forwardTargets() },
+            loadTopics = { viewModel.forwardTopics(it) },
+            onSend = { target, cb ->
+                viewModel.forwardMessage(original.content, sourceLabel, target, sourceMessageId = original.id, onResult = cb)
             },
+            onSent = { fwdSent = true },
+            onDismiss = { forwardMessage = null },
         )
-        fPicked?.let { target ->
-            com.vladimir.messenger.ui.components.ForwardTopicPickerDialog(
-                targetTitle = target.title,
-                isChannel = target.isChannel,
-                topics = fTopics,
-                loading = fTopicsLoading,
-                onDismiss = { fPicked = null },
-                onPick = { topic ->
-                    fPicked = null
-                    forwardMessage = null
-                    viewModel.forwardMessage(
-                        original.content,
-                        sourceLabel,
-                        target.copy(topicId = topic.id, topicTitle = topic.name),
-                        sourceMessageId = original.id,
-                    ) { ok ->
-                        if (ok) {
-                            fwdSent = true
-                        } else {
-                            Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
-            )
-        }
     }
 
     // Редактирование своего сообщения: поле с текущим текстом, «Сохранить»

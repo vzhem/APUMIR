@@ -246,6 +246,19 @@ fun GroupChatScreen(
             qrLoading = false
         }
     }
+    // Пункт меню «Поделиться в APU»: ссылка грузится при открытии, без неё —
+    // тост «у группы ещё нет бессрочной ссылки» вместо выбора цели.
+    var sendInviteInApu by remember { mutableStateOf(false) }
+    var inviteLinkForShare by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(sendInviteInApu) {
+        if (sendInviteInApu) {
+            inviteLinkForShare = viewModel.inviteQrLink()
+            if (inviteLinkForShare == null) {
+                android.widget.Toast.makeText(context, context.getString(R.string.gqr_group_no_link), android.widget.Toast.LENGTH_LONG).show()
+                sendInviteInApu = false
+            }
+        }
+    }
     // Файл к сообщению (рой, этап 9): системный выбор → хэш и копия →
     // визитка в тексте; сам файл участники просят у автора и друг у друга.
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -519,70 +532,16 @@ fun GroupChatScreen(
         com.vladimir.messenger.ui.components.ForwardSentOverlay(visible = true, onTimeout = { fwdSent = false })
     }
     forwardPayload?.let { payload ->
-        val fCtx = androidx.compose.ui.platform.LocalContext.current
-        var fLoading by remember { mutableStateOf(true) }
-        var fTargets by remember {
-            mutableStateOf<List<com.vladimir.messenger.ui.components.ForwardTarget>>(emptyList())
-        }
-        var fPicked by remember { mutableStateOf<com.vladimir.messenger.ui.components.ForwardTarget?>(null) }
-        var fTopics by remember {
-            mutableStateOf<List<com.vladimir.messenger.ui.components.ForwardTopic>>(emptyList())
-        }
-        var fTopicsLoading by remember { mutableStateOf(false) }
-        androidx.compose.runtime.LaunchedEffect(payload) {
-            fTargets = viewModel.forwardTargets()
-            fLoading = false
-        }
-        androidx.compose.runtime.LaunchedEffect(fPicked?.id) {
-            val picked = fPicked ?: return@LaunchedEffect
-            fTopicsLoading = true
-            fTopics = viewModel.forwardTopics(picked.id)
-            fTopicsLoading = false
-        }
-        com.vladimir.messenger.ui.components.ForwardChooserDialog(
-            targets = fTargets,
-            loading = fLoading,
-            onDismiss = { forwardPayload = null },
-            onPick = { target ->
-                if (target.kind == com.vladimir.messenger.ui.components.ForwardKind.FRIEND) {
-                    forwardPayload = null
-                    viewModel.forwardMessage(payload.text, payload.label, target, sourceMessageId = payload.messageId) { ok ->
-                        if (ok) {
-                            fwdSent = true
-                        } else {
-                            android.widget.Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                } else {
-                    fPicked = target
-                }
+        GroupForwardFlow(
+            payload = payload,
+            loadTargets = { viewModel.forwardTargets() },
+            loadTopics = { viewModel.forwardTopics(it) },
+            onSend = { target, cb ->
+                viewModel.forwardMessage(payload.text, payload.label, target, sourceMessageId = payload.messageId, onResult = cb)
             },
+            onSent = { fwdSent = true },
+            onDismiss = { forwardPayload = null },
         )
-        fPicked?.let { target ->
-            com.vladimir.messenger.ui.components.ForwardTopicPickerDialog(
-                targetTitle = target.title,
-                isChannel = target.isChannel,
-                topics = fTopics,
-                loading = fTopicsLoading,
-                onDismiss = { fPicked = null },
-                onPick = { topic ->
-                    fPicked = null
-                    forwardPayload = null
-                    viewModel.forwardMessage(
-                        payload.text,
-                        payload.label,
-                        target.copy(topicId = topic.id, topicTitle = topic.name),
-                        sourceMessageId = payload.messageId,
-                    ) { ok ->
-                        if (ok) {
-                            fwdSent = true
-                        } else {
-                            android.widget.Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
-            )
-        }
     }
 
     if (showGifCatalog) {
@@ -891,6 +850,12 @@ fun GroupChatScreen(
                                     icon = Icons.Filled.QrCode2,
                                     enabled = uiState.group != null,
                                     onClick = { showQrInvite = true },
+                                ),
+                                ApuAction(
+                                    title = stringResource(R.string.chat_share_in_apu),
+                                    icon = Icons.Filled.Send,
+                                    enabled = uiState.group != null,
+                                    onClick = { sendInviteInApu = true },
                                 ),
                             ),
                         )
@@ -1829,6 +1794,37 @@ fun GroupChatScreen(
             loading = qrLoading,
             onDismiss = { showQrInvite = false },
         )
+    }
+    // «Поделиться в APU»: ссылка уже загружена (без неё меню показало тост
+    // и не открыло выбор цели); личные чаты скрыты — там свои карточки
+    // приглашений.
+    if (sendInviteInApu) {
+        val inviteLink = inviteLinkForShare
+        if (inviteLink != null) {
+            com.vladimir.messenger.ui.components.ShareTextInApuDialog(
+                includeFriends = false,
+                loadTargets = { viewModel.forwardTargets() },
+                loadTopics = { viewModel.forwardTopics(it) },
+                onDismiss = {
+                    sendInviteInApu = false
+                    inviteLinkForShare = null
+                },
+                onSend = { target ->
+                    sendInviteInApu = false
+                    inviteLinkForShare = null
+                    val title = uiState.group?.title?.takeIf { it.isNotBlank() }
+                        ?: context.getString(R.string.group_default_title)
+                    val text = context.getString(R.string.invite_to_group_text, title, inviteLink)
+                    viewModel.sendInviteTextToGroup(text, target) { ok ->
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(if (ok) R.string.cvm_invite_sent else R.string.toast_forward_failed),
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+            )
+        }
     }
 
     inviteApuGroup?.let { group ->

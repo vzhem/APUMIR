@@ -190,7 +190,20 @@ fun ChannelScreen(
             qrLoading = false
         }
     }
+    // Пункт меню «Поделиться в APU»: ссылка грузится при открытии, без неё —
+    // тост «у канала ещё нет бессрочной ссылки» вместо выбора цели.
+    var sendInviteInApu by remember { mutableStateOf(false) }
+    var inviteLinkForShare by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(sendInviteInApu) {
+        if (sendInviteInApu) {
+            inviteLinkForShare = viewModel.inviteQrLink()
+            if (inviteLinkForShare == null) {
+                Toast.makeText(context, context.getString(R.string.gqr_channel_no_link), Toast.LENGTH_LONG).show()
+                sendInviteInApu = false
+            }
+        }
+    }
     val textColorRevision by TextColorSettingsStore.revision.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { TextColorSettingsStore.initialize(context) }
     // Файл поста (рой, этап 10): «Сохранить в папку» открывает системное окно.
@@ -303,6 +316,9 @@ fun ChannelScreen(
                                 ),
                                 ApuAction(stringResource(R.string.channel_invite_qr), Icons.Filled.QrCode2) {
                                     showQrInvite = true
+                                },
+                                ApuAction(stringResource(R.string.chat_share_in_apu), Icons.Filled.Send) {
+                                    sendInviteInApu = true
                                 },
                             ),
                         )
@@ -806,75 +822,52 @@ fun ChannelScreen(
             onDismiss = { showQrInvite = false },
         )
     }
+    // «Поделиться в APU»: ссылка уже загружена (без неё меню показало тост
+    // и не открыло выбор цели); личные чаты скрыты — там свои карточки
+    // приглашений.
+    if (sendInviteInApu) {
+        val inviteLink = inviteLinkForShare
+        if (inviteLink != null) {
+            com.vladimir.messenger.ui.components.ShareTextInApuDialog(
+                includeFriends = false,
+                loadTargets = { viewModel.forwardTargets() },
+                loadTopics = { viewModel.forwardTopics(it) },
+                onDismiss = {
+                    sendInviteInApu = false
+                    inviteLinkForShare = null
+                },
+                onSend = { target ->
+                    sendInviteInApu = false
+                    inviteLinkForShare = null
+                    val title = uiState.channel?.title?.takeIf { it.isNotBlank() }
+                        ?: context.getString(R.string.fwd_default_channel)
+                    val text = context.getString(R.string.invite_to_channel_text, title, inviteLink)
+                    viewModel.sendInviteTextToGroup(text, target) { ok ->
+                        Toast.makeText(
+                            context,
+                            context.getString(if (ok) R.string.cvm_invite_sent else R.string.toast_forward_failed),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+            )
+        }
+    }
 
     // Раунд 212: пересылка поста внутрь APU - тот же выбор цели, что в
     // личных чатах (друг или группа/канал с темой). Текст уходит с
     // шапкой-источником «↩ Переслано из «канал»».
     forwardPost?.let { post ->
-        val fCtx = androidx.compose.ui.platform.LocalContext.current
-        var fLoading by remember { mutableStateOf(true) }
-        var fTargets by remember {
-            mutableStateOf<List<com.vladimir.messenger.ui.components.ForwardTarget>>(emptyList())
-        }
-        var fPicked by remember { mutableStateOf<com.vladimir.messenger.ui.components.ForwardTarget?>(null) }
-        var fTopics by remember {
-            mutableStateOf<List<com.vladimir.messenger.ui.components.ForwardTopic>>(emptyList())
-        }
-        var fTopicsLoading by remember { mutableStateOf(false) }
-        androidx.compose.runtime.LaunchedEffect(post.messageId) {
-            fTargets = viewModel.forwardTargets()
-            fLoading = false
-        }
-        androidx.compose.runtime.LaunchedEffect(fPicked?.id) {
-            val picked = fPicked ?: return@LaunchedEffect
-            fTopicsLoading = true
-            fTopics = viewModel.forwardTopics(picked.id)
-            fTopicsLoading = false
-        }
         val sourceLabel = uiState.channel?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.fwd_default_channel)
-        com.vladimir.messenger.ui.components.ForwardChooserDialog(
-            targets = fTargets,
-            loading = fLoading,
+        ChannelForwardFlow(
+            post = post,
+            sourceLabel = sourceLabel,
+            loadTargets = { viewModel.forwardTargets() },
+            loadTopics = { viewModel.forwardTopics(it) },
+            onSend = { target, cb -> viewModel.forwardPost(post, sourceLabel, target, cb) },
+            onSent = { fwdSent = true },
             onDismiss = { forwardPost = null },
-            onPick = { target ->
-                if (target.kind == com.vladimir.messenger.ui.components.ForwardKind.FRIEND) {
-                    forwardPost = null
-                    viewModel.forwardPost(post, sourceLabel, target) { ok ->
-                        if (ok) {
-                            fwdSent = true
-                        } else {
-                            Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                } else {
-                    fPicked = target
-                }
-            },
         )
-        fPicked?.let { target ->
-            com.vladimir.messenger.ui.components.ForwardTopicPickerDialog(
-                targetTitle = target.title,
-                isChannel = target.isChannel,
-                topics = fTopics,
-                loading = fTopicsLoading,
-                onDismiss = { fPicked = null },
-                onPick = { topic ->
-                    fPicked = null
-                    forwardPost = null
-                    viewModel.forwardPost(
-                        post,
-                        sourceLabel,
-                        target.copy(topicId = topic.id, topicTitle = topic.name),
-                    ) { ok ->
-                        if (ok) {
-                            fwdSent = true
-                        } else {
-                            Toast.makeText(fCtx, fCtx.getString(R.string.toast_forward_failed), Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
-            )
-        }
     }
     if (showNotificationMuteDialog) {
         NotificationMuteDialog(
