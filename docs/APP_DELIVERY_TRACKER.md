@@ -3,9 +3,25 @@
 > Этот файл ведёт ИИ-агент. Владелец проекта в ветках не разбирается и ожидает,
 > что всё сделанное работает в приложении. Обновляй статусы после каждого изменения.
 >
-> **Текущий выпуск:** [v11.74.561](https://github.com/vzhem/APUMIR/releases/tag/v11.74.561) (Latest, тег на `main` = `562c73c`; предыдущий — [v11.74.560](https://github.com/vzhem/APUMIR/releases/tag/v11.74.560)) — файлы: медленный собеседник не держит остальные передачи. Сборка `45095744419` — success, APK 79 116 325 Б (`app-release.apk`), `app-full.apk` 235 429 063 Б, ABI в APK: arm64-v8a / armeabi-v7a / x86_64 (композиция из аннотации: 30.7 МБ нативных библиотек), JVM 314 классов / 2319 тестов / 0 падений / 0 пропусков, публикация сайта — success.
+> **Текущий выпуск:** [v11.74.562](https://github.com/vzhem/APUMIR/releases/tag/v11.74.562) (Latest, тег на `main` = `a54edff`; предыдущий — [v11.74.561](https://github.com/vzhem/APUMIR/releases/tag/v11.74.561)) — связь: запасной путь не задерживает отправку; диагностика зависаний точнее. Сборка `45134528956` — success, APK 79 050 789 Б (`app-release.apk`), `app-full.apk` 235 363 527 Б, 13 файлов (2 APK + 9 паков + json + суммы), публикация сайта — success.
 >
-> **Предыдущий выпуск:** [v11.74.560](https://github.com/vzhem/APUMIR/releases/tag/v11.74.560) (Latest, тег на `main` после PR #148 и #149; предыдущий — [v11.74.559](https://github.com/vzhem/APUMIR/releases/tag/v11.74.559)) — push: пробуждение за секунды вместо минут. Сборка `45019196603` — success, Unit tests (JVM) `45018517662` — success (312 классов, 2300 тестов), Core compile check `45018517600`-линии — success, Android storage and navigation — success, Android lint — success, Remote push prototype — success, Firebase client-config — success.
+> **Предыдущий выпуск:** [v11.74.561](https://github.com/vzhem/APUMIR/releases/tag/v11.74.561) (тег на `main` = `562c73c`; предыдущий — [v11.74.560](https://github.com/vzhem/APUMIR/releases/tag/v11.74.560)) — файлы: медленный собеседник не держит остальные передачи. Сборка `45095744419` — success, APK 79 116 325 Б, JVM 314 классов / 2319 тестов / 0 падений / 0 пропусков, публикация сайта — success.
+
+### 2026-11-23 (день): выпуск v11.74.562 — сторож затыков + secondary без stall (Latest, сайт обновлён)
+
+PR #154 слит в `main` (merge `a54edff`), тег `v11.74.562`, сборка
+`45134528956` — success: релиз опубликован как Latest, 13 файлов (2 APK + 9
+паков + json + SHA256SUMS), заливка на сайт — success. Состав: сторож
+зависших операций с типом и стеком + неблокирующий secondary (try_publish:
+полный канал сбрасывает дубликат мгновенно вместо 5-секундного ожидания).
+По пути PR вскрыл два красных места в `Core compile check`: латентный с #153
+пробел в списке файлов харнесса (OwnQueueExplanation.kt) и отсутствие нового
+StuckOperationWatch.kt в том же списке — оба закрыты, заодно сторож стал
+чистым Kotlin (без android.util.Log) с честным узким catch SecurityException.
+Что смотреть на тестовых телефонах после обновления: `SECONDARY LAGGING`
+вместо `SECONDARY REQUEST TIMEOUT`, время бодрствования ядра и фон CPU,
+нагрев; развилка типа клина и HTTP 500 моста по-прежнему ждут данных от
+владельца (строки `SECONDARY` из «Логов», `/mqtt/health`, ошибки воркера).
 
 ### 2026-11-23 (день): второй отчёт v561 (KINGKONG X, 09:48, сессия 4ч20м) — primary моргнул, правки 561 держатся
 
