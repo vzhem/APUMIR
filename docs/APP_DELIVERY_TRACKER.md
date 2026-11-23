@@ -55,7 +55,14 @@ push-воркера (деплой за владельцем); краш прок�
 в `data/diagnostics/StuckOperationWatch.kt`, `CoreServerService.kt` правлен
 строго in-place (2978 строк, потолок цел). JVM-тест `StuckOperationWatchTest`
 (12 случаев). Локально зелёные: god-files, silent-catch, hardcoded-strings,
-diagnostics-report (39/39).
+diagnostics-report (39/39). Ветка `arena/af681a9a-apumir`, коммит `f1d78cc`:
+`Build Release APK` `45111959253` — success, `Unit tests (JVM)` `45111959223` —
+success (315 классов / 2331 тест / 0 падений / 0 пропусков — было 314/2319,
+плюс новый класс), `Android storage and navigation` — success, `Firebase
+preflight` — success, `Remote push prototype` — success. Первый прогон ветки
+(`994a97f`) падал компиляцией Kotlin (позиционные аргументы после вставки поля
+и `internal`-тип в публичном снимке) — исправлено тем же вечером, повтор
+зелёный целиком.
 
 Что смотреть в следующих отчётах: `stuck_detail=` и раздел `[зависший
 обработчик]` (их не должно быть вовсе), `file_pump_wait` в нулях,
