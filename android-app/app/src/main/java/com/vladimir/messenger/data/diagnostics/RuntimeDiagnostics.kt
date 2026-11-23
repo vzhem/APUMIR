@@ -133,8 +133,12 @@ object RuntimeDiagnostics {
         operations.finish(ticket, DiagnosticOutcome.OK, durationMs = ms)
     }
 
-    suspend fun <T> measure(operation: DiagnosticOperation, block: suspend () -> T): T {
-        val ticket = operations.begin(operation)
+    suspend fun <T> measure(
+        operation: DiagnosticOperation,
+        detail: String? = null,
+        block: suspend () -> T,
+    ): T {
+        val ticket = operations.begin(operation, detail)
         var outcome = DiagnosticOutcome.OK
         try {
             return block()
@@ -158,9 +162,26 @@ object RuntimeDiagnostics {
             }
         }.getOrNull() else null
         val memory = runCatching { Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss }.getOrNull()
-        return RuntimeHealthSnapshot(ui.snapshot(SystemClock.uptimeMillis()), operations.snapshot(), operations.dropped,
-            runCatching { Debug.getNativeHeapAllocatedSize() }.getOrNull(), memory, trimCount.get(), trimLevel,
-            exits.orEmpty(), if (Build.VERSION.SDK_INT < 30) ExitHistoryStatus.UNSUPPORTED
-                else if (exits == null) ExitHistoryStatus.UNAVAILABLE else ExitHistoryStatus.READY)
+        val ops = operations.snapshot()
+        // Дамп потоков — только при затыке: в обычном отчёте ему делать нечего,
+        // а снятие стоит прохода по всем потокам процесса.
+        val stacks = if (ops.any { StuckOperationWatch.isStuck(it.oldestInFlightMs) }) {
+            StuckOperationWatch.captureStacks()
+        } else {
+            emptyList()
+        }
+        return RuntimeHealthSnapshot(
+            ui = ui.snapshot(SystemClock.uptimeMillis()),
+            operations = ops,
+            droppedTimings = operations.dropped,
+            nativeHeapBytes = runCatching { Debug.getNativeHeapAllocatedSize() }.getOrNull(),
+            pssKiB = memory,
+            trimCallbacks = trimCount.get(),
+            lastTrimLevel = trimLevel,
+            exitHistory = exits.orEmpty(),
+            exitStatus = if (Build.VERSION.SDK_INT < 30) ExitHistoryStatus.UNSUPPORTED
+                else if (exits == null) ExitHistoryStatus.UNAVAILABLE else ExitHistoryStatus.READY,
+            stuckStacks = stacks,
+        )
     }
 }

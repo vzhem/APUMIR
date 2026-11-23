@@ -299,7 +299,7 @@ class CoreServerService : Service() {
                 chatId = chatId,
                 recipientNodeId = peerId,
             )
-            RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP) { fileTransferRouter.pumpOutgoing() }
+            RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP, "gif") { fileTransferRouter.pumpOutgoing() }
             Log.i(TAG, "GIF ${sha256.take(12)} served to ${peerId.takeLast(8)} (silent)")
         } catch (e: Exception) {
             if (e.message.orEmpty().contains("binding is not pinned")) {
@@ -579,7 +579,7 @@ class CoreServerService : Service() {
                 chatId = chatId,
                 recipientNodeId = peerId,
             )
-            RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP) { fileTransferRouter.pumpOutgoing() }
+            RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP, "sticker") { fileTransferRouter.pumpOutgoing() }
             Log.i(TAG, "Sticker ${sha256.take(12)} served to ${peerId.takeLast(8)} (silent)")
         } catch (e: Exception) {
             if (e.message.orEmpty().contains("binding is not pinned")) {
@@ -2036,7 +2036,7 @@ class CoreServerService : Service() {
             } },
             isInteractive = { event: CoreEventFfi -> MainLanePriority.isInteractive(event.eventType) },
             process = { event -> coreWorkWakeLock.withLock {
-                RuntimeDiagnostics.measure(DiagnosticOperation.CORE_EVENTS) {
+                RuntimeDiagnostics.measure(DiagnosticOperation.CORE_EVENTS, event.eventType) {
                     if (event.eventType != "peer_discovered") DeliveryCadence.touch()
                     handleEvent(event)
                 }
@@ -2063,7 +2063,7 @@ class CoreServerService : Service() {
                 var hadWork = false
                 try {
                 try {
-                    val summary = RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP) { fileTransferRouter.pumpOutgoing() }
+                    val summary = RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP, "periodic") { fileTransferRouter.pumpOutgoing() }
                     hadWork = summary != null && (summary.packetsSent > 0 || summary.transfersPumped > 0)
                 } catch (ex: Exception) {
                     Log.w(TAG, "File pump error: ${ex.message}")
@@ -2812,7 +2812,7 @@ class CoreServerService : Service() {
                                 Log.w(TAG, "Story pump after peer discovery failed: ${e.message}")
                             }
                             try {
-                                RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP) { fileTransferRouter.pumpOutgoing() }
+                                RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP, "peer") { fileTransferRouter.pumpOutgoing() }
                                 fileTransferRouter.resumeWaitingForRecipient()
                             } catch (e: Exception) {
                                 Log.w(TAG, "File pump after peer discovery failed: ${e.message}")
@@ -2882,7 +2882,7 @@ class CoreServerService : Service() {
                     }
                     serviceScope.launch {
                         try {
-                            RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP) { fileTransferRouter.pumpOutgoing() }
+                            RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP, "network") { fileTransferRouter.pumpOutgoing() }
                         } catch (e: Exception) {
                             Log.w(TAG, "File pump after network connect failed: ${e.message}")
                         }

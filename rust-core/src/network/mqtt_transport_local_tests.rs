@@ -541,3 +541,59 @@ async fn command_cannot_cancel_a_connack_after_it_has_been_dequeued() {
     assert!(matches!(result, MqttPoll::Wake(Ok("wake"))));
     driver.abort();
 }
+
+#[tokio::test]
+async fn wedged_secondary_request_channel_drops_duplicates_without_stalling_fanout() {
+    // Morning v561 report: a wedged secondary EventLoop (rumqttc select()
+    // gate closed) made EVERY publish wait the full 5 s enqueue timeout.
+    // The secondary carries a duplicate, so a full request channel must
+    // drop it instantly while the primary still carries delivery.
+    let primary = TestBroker::start().await;
+    let secondary = TestBroker::start().await;
+    let mut transport = local_transport("lag", primary.addr, secondary.addr);
+    // Mark the secondary session active WITHOUT polling its EventLoop, so
+    // the bounded request channel (MQTT_CLIENT_REQUEST_BUFFER) fills up
+    // exactly like behind a closed rumqttc flow-control gate.
+    let token = transport.secondary_connection.connected();
+    assert!(transport.secondary_connection.mark_ready(token));
+    transport.secondary_eventloop_task =
+        Some(tokio::spawn(std::future::pending::<()>()));
+    assert!(transport.secondary_active());
+    for _ in 0..MQTT_CLIENT_REQUEST_BUFFER {
+        transport
+            .secondary_client
+            .try_publish("p2pm2/relay/x", QoS::AtLeastOnce, false, vec![0u8])
+            .expect("request channel must accept until full");
+    }
+    assert!(
+        transport
+            .secondary_client
+            .try_publish("p2pm2/relay/x", QoS::AtLeastOnce, false, vec![0u8])
+            .is_err(),
+        "request channel must refuse past capacity"
+    );
+
+    let started = std::time::Instant::now();
+    let outcome = transport
+        .enqueue_publish_to_targets(
+            "lag probe",
+            "p2pm2/relay/x",
+            QoS::AtLeastOnce,
+            false,
+            vec![1u8],
+            MqttBrokerSet::PRIMARY.union(MqttBrokerSet::SECONDARY),
+            false,
+        )
+        .await
+        .expect("primary must still carry the fanout");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "fanout stalled on the wedged secondary"
+    );
+    assert!(outcome.queued_any());
+    assert_eq!(outcome.queued.len(), 1);
+    assert!(!outcome.all_attempted_queued());
+    if let Some(task) = transport.secondary_eventloop_task.take() {
+        task.abort();
+    }
+}
