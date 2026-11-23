@@ -68,6 +68,7 @@ fun FeaturePacksSettings(viewModel: FeaturePacksViewModel = hiltViewModel()) {
     val abi = remember { FeaturePackStore.deviceAbi() }
     var selected by remember { mutableStateOf(FeaturePackStore.selectedIds(context)) }
     var confirmAll by remember { mutableStateOf(false) }
+    var confirmPack by remember { mutableStateOf<FeaturePack?>(null) }
     val totalBytes = FeaturePackCatalog.totalBytes(selected, abi)
     val packStates by viewModel.states.collectAsState()
 
@@ -111,9 +112,20 @@ fun FeaturePacksSettings(viewModel: FeaturePacksViewModel = hiltViewModel()) {
                     checked = pack.id in selected,
                     state = packStates[pack.id],
                     onCheckedChange = { value ->
-                        FeaturePackStore.setSelected(context, pack.id, value)
-                        selected = FeaturePackStore.selectedIds(context)
-                        if (value) viewModel.request(pack.id) else viewModel.cancel(pack.id)
+                        val installed = packStates[pack.id]?.phase == FeaturePackSeeder.Phase.INSTALLED
+                        if (value && !installed) {
+                            // Недокачанный пакет: сначала спросить «точно
+                            // скачать?», а не начинать качать сразу (решение
+                            // владельца 2026-11-23: десятки мегабайт по
+                            // мобильной сети не должны стартовать от
+                            // случайного касания). Выключение и уже
+                            // скачанное идут как раньше, без вопросов.
+                            confirmPack = pack
+                        } else {
+                            FeaturePackStore.setSelected(context, pack.id, value)
+                            selected = FeaturePackStore.selectedIds(context)
+                            if (value) viewModel.request(pack.id) else viewModel.cancel(pack.id)
+                        }
                     },
                     onDownloadClick = { viewModel.request(pack.id) },
                     onCancelClick = { viewModel.cancel(pack.id) },
@@ -156,6 +168,50 @@ fun FeaturePacksSettings(viewModel: FeaturePacksViewModel = hiltViewModel()) {
                 color = HintBubbleMutedColor,
             )
         }
+    }
+
+    // Включение недокачанного пакета: тот же вопрос, что у «Выбрать всё».
+    // Отмена ничего не трогает — переключатель управляемый (checked из
+    // selected) и сам возвращается в «выкл».
+    val pendingPack = confirmPack
+    if (pendingPack != null) {
+        ApuSettingsDialog(
+            onDismissRequest = { confirmPack = null },
+            title = {
+                Text(
+                    stringResource(
+                        R.string.feature_packs_download_confirm_title,
+                        stringResource(packTitleRes(pendingPack.id)),
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.feature_packs_download_confirm_body,
+                        formatMb(pendingPack.sizeBytesFor(abi)),
+                    ),
+                )
+            },
+            confirmButton = {
+                ApuTextAction(
+                    label = stringResource(R.string.feature_packs_download),
+                    danger = true,
+                    onClick = {
+                        FeaturePackStore.setSelected(context, pendingPack.id, true)
+                        selected = FeaturePackStore.selectedIds(context)
+                        viewModel.request(pendingPack.id)
+                        confirmPack = null
+                    },
+                )
+            },
+            dismissButton = {
+                ApuTextAction(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { confirmPack = null },
+                )
+            },
+        )
     }
 
     // «Выбрать всё» не качает сразу: сначала спросим, чтобы не начать случайно.

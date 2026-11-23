@@ -728,6 +728,22 @@ class ChannelViewModel @Inject constructor(
         runCatching { groupRepository.inviteQrLink(channelId) }.getOrNull()
 
     /**
+     * Пункт меню «Поделиться в APU»: текст с приглашением («Приглашение
+     * в канал …» + ссылка) собирает экран из строк ресурсов, сюда приходит
+     * готовая строка — VM шлёт её обычным сообщением в выбранную цель.
+     */
+    fun sendInviteTextToGroup(
+        text: String,
+        target: com.vladimir.messenger.ui.components.ForwardTarget,
+        onResult: (Boolean) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = groupRepository.sendMessage(target.id, target.topicId ?: "", text)
+            onResult(res.isSuccess)
+        }
+    }
+
+    /**
      * Раунд 212 (владелец: в меню канала не хватает «Поделиться в APU»):
      * переслать пост другу или в группу/канал. Уходит текст поста
      * (заголовок + текст) с шапкой-источником «↩ Переслано из «канал»» -

@@ -32,7 +32,7 @@ import javax.inject.Inject
 @HiltViewModel
 class GroupChatViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    private val groupRepository: GroupRepository,
+    internal val groupRepository: GroupRepository,
     private val savedItems: com.vladimir.messenger.data.repository.SavedItemsRepository,
     private val reactionRepository: com.vladimir.messenger.data.reaction.ReactionRepository,
     private val repostRepository: com.vladimir.messenger.data.repost.RepostRepository,

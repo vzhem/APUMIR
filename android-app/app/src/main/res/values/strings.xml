@@ -1097,6 +1097,10 @@
     <string name="fwd_pick_post">Выберите пост</string>
     <string name="fwd_pick_topic">Выберите тему</string>
     <string name="fwd_sent">✓ Отправлено</string>
+    <!-- Отправка ссылки-приглашения в группу/канал внутри APU -->
+    <string name="invite_no_groups">Некуда отправить: вы не состоите ни в одной группе или канале.</string>
+    <string name="invite_to_channel_text">Приглашение в канал «%1$s»:\n%2$s</string>
+    <string name="invite_to_group_text">Приглашение в группу «%1$s»:\n%2$s</string>
     <!-- Пакет 23: групповой чат (вынесено из экрана) -->
     <string name="grp_node">Узел</string>
     <string name="grp_not_loaded">Сообщения нет в загруженной части ветки</string>
@@ -2577,6 +2581,8 @@
     <string name="action_confirm">Подтвердить</string>
     <string name="feature_packs_select_all_confirm_title">Выбрать все функции?</string>
     <string name="feature_packs_select_all_confirm_body">Все функции начнут скачиваться сразу и займут место на телефоне. Продолжить?</string>
+    <string name="feature_packs_download_confirm_title">Скачать «%1$s»?</string>
+    <string name="feature_packs_download_confirm_body">Пакет весит %1$s МБ. После скачивания телефон начнёт раздавать его соседям по рою. Продолжить?</string>
     <string name="chat_clear_also_peer">Также у собеседника</string>
     <string name="chat_clear_peer_limit">Удалятся только сообщения и файлы, уже известные этому устройству. У собеседника они исчезнут после доставки запроса; ему нужна обновлённая версия. Не полученные здесь сообщения и копии на других устройствах могут остаться.</string>
     <string name="chat_clear_peer_queued">Запрос на очистку поставлен в очередь. У собеседника он выполнится после доставки.</string>
