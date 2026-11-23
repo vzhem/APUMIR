@@ -1,6 +1,5 @@
 package com.vladimir.messenger.data.diagnostics
 
-import android.util.Log
 
 /**
  * Сторож зависшего обработчика: называет, НА ЧЁМ стоит операция.
@@ -20,7 +19,6 @@ import android.util.Log
  * как в уже существующем разделе `[последнее падение]`.
  */
 internal object StuckOperationWatch {
-    private const val TAG = "StuckOperationWatch"
 
     /**
      * Простой дольше этого — уже не «медленный обработчик», а затык.
@@ -72,14 +70,16 @@ internal object StuckOperationWatch {
     fun isStuck(ageMs: Long?): Boolean = ageMs != null && ageMs >= STUCK_AFTER_MS
 
     /**
-     * Снять ограниченный дамп потоков. Не бросает: сторожа, который роняет
-     * отчёт, хуже, чем отсутствие дампа.
+     * Снять ограниченный дамп потоков. Запрет политики безопасности даёт
+     * пустой дамп (сторож, который роняет отчёт, хуже отсутствия дампа);
+     * неожиданные ошибки пропускаются наверх — их надо чинить, а не прятать.
      */
     fun captureStacks(): List<StuckThread> {
         val all = try {
             Thread.getAllStackTraces()
-        } catch (error: Exception) {
-            Log.w(TAG, "Thread dump unavailable: ${error.message}")
+        } catch (denied: SecurityException) {
+            // Пустой дамп уже говорит, что потоки снять не удалось; файл
+            // чистый Kotlin без android.util.Log (его собирает и JVM-харнесс).
             return emptyList()
         }
         return selectThreads(all)
