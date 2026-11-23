@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><?if($URI_ID$=="page1")?>$SITE_NAME$<?else?>$MODULE_NAME$ — $SITE_NAME$<?endif?></title>
+  <meta name="description" content="Новости, музыка, программы, фото и полезные материалы сайта $SITE_NAME$.">
+  <meta name="yandex-verification" content="524b5910bf8f7b86">
+  <style>
+    :root { --ink:#182c3c; --muted:#607381; --line:#dce5e9; --paper:#f3f7f8; --white:#fff; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:var(--paper); font:15px/1.55 Arial,sans-serif; }
+    a { color:#176d88; }
+    a:hover { color:#104a60; }
+    .site-header { color:#fff; background:linear-gradient(120deg,#142840,#174e56); }
+    .header-inner { width:calc(100% - 36px); max-width:1480px; margin:auto; padding:20px 0; }
+    .brand { color:#fff; font-size:clamp(25px,4vw,36px); font-weight:bold; letter-spacing:.02em; text-decoration:none; }
+    .tagline { margin:3px 0 0; color:#c4d9dc; font-size:13px; }
+    .page-wrap { display:grid; grid-template-columns:220px minmax(0,1fr) 245px; gap:18px; align-items:start; width:calc(100% - 36px); max-width:1480px; margin:22px auto 36px; }
+    .sidebar { display:grid; gap:14px; min-width:0; }
+    .main-column { min-width:0; padding:18px; border:1px solid var(--line); border-radius:14px; background:var(--white); box-shadow:0 5px 18px rgba(27,52,67,.045); }
+    .widget { min-width:0; overflow:hidden; border:1px solid var(--line); border-radius:12px; background:var(--white); }
+    .widget h2 { margin:0; padding:10px 13px; color:#fff; background:#234b59; font-size:15px; line-height:1.35; }
+    .widget-body { padding:12px; overflow-wrap:anywhere; }
+    .widget-body a { overflow-wrap:anywhere; }
+    .widget-body img { max-width:100%; height:auto; }
+    .widget-body table { max-width:100%; }
+    .widget-body input,.widget-body select,.widget-body textarea { max-width:100%; }
+    .left-menu a { display:block; margin:0 0 6px; }
+    .page-title { margin:0 0 16px; font-size:25px; }
+    .apu-banner { margin:0 0 20px; padding:clamp(18px,3vw,28px); border-radius:16px; color:#f5fbff; background:radial-gradient(ellipse at 90% 0%,rgba(80,220,179,.25),transparent 38%),linear-gradient(120deg,#101b39,#173551 60%,#12434a); }
+    .apu-badge { display:inline-block; padding:5px 10px; border:1px solid rgba(153,240,205,.4); border-radius:20px; color:#c6ffe6; background:rgba(55,175,131,.16); font-size:12px; font-weight:bold; }
+    .apu-banner h1 { margin:13px 0 8px; color:#fff; font-size:clamp(24px,3.6vw,34px); line-height:1.15; }
+    .apu-banner p { margin:0 0 16px; color:#d5e2ed; }
+    .apu-actions { display:flex; flex-wrap:wrap; gap:9px; }
+    .apu-button { display:inline-block; padding:11px 16px; border:1px solid transparent; border-radius:9px; color:#102c2a!important; background:#8be5bd; font-weight:bold; text-decoration:none; }
+    .apu-button:hover { background:#a3f0cf; text-decoration:none; }
+    .apu-button-secondary { border-color:rgba(255,255,255,.35); color:#fff!important; background:rgba(255,255,255,.08); }
+    .apu-button-secondary:hover { color:#fff!important; background:rgba(255,255,255,.16); }
+    .content { min-width:0; overflow-wrap:anywhere; }
+    .site-footer { padding:18px 16px; color:#d5e2ed; background:#142840; text-align:center; }
+    .site-footer a { color:#fff; }
+    @media (max-width:1050px) {
+      .page-wrap { grid-template-columns:195px minmax(0,1fr); }
+      .right-sidebar { grid-column:1 / -1; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    }
+    @media (max-width:650px) {
+      .header-inner,.page-wrap { width:calc(100% - 20px); }
+      .page-wrap { grid-template-columns:minmax(0,1fr); gap:12px; margin-top:12px; }
+      .left-sidebar,.right-sidebar { grid-column:auto; grid-template-columns:minmax(0,1fr); }
+      .main-column { padding:13px; }
+      .apu-actions { flex-direction:column; }
+      .apu-button { text-align:center; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="$HOME_PAGE_LINK$">$SITE_NAME$</a>
+      <p class="tagline">Новости, музыка, программы, фото и полезные материалы</p>
+    </div>
+  </header>
+
+  <div class="page-wrap">
+    <aside class="sidebar left-sidebar">
+      <section class="widget"><h2>Меню сайта</h2><div class="widget-body left-menu">$GLOBAL_AAMENU$</div></section>
+      <?if($SEARCH_FORM$)?><section class="widget"><h2>Поиск</h2><div class="widget-body">$SEARCH_FORM$</div></section><?endif?>
+      <?if($COUNTER$ || $ONLINE_COUNTER$)?>
+      <section class="widget"><h2>Статистика</h2><div class="widget-body">$COUNTER$<?if($ONLINE_COUNTER$)?><hr>$ONLINE_COUNTER$ $ONLINE_USERS_LIST$<?endif?></div></section>
+      <?endif?>
+    </aside>
+
+    <main class="main-column">
+      <?if($URI_ID$!="page1")?><h1 class="page-title">$MODULE_NAME$</h1><?endif?>
+      <?if($URI_ID$=="page1")?>
+      <section class="apu-banner" aria-label="Новинка — мессенджер APU">
+        <span class="apu-badge">✦ НОВИНКА · APU 11.74.563</span>
+        <h1>Больше общения — проще делиться</h1>
+        <p>Приглашайте друзей прямо в APU и отправляйте приглашения сразу нескольким. Попробуйте Android-мессенджер!</p>
+        <div class="apu-actions">
+          <a class="apu-button" href="https://apu.clan.su/downloads/app-release.apk" target="_blank" rel="noopener">Скачать APK ↓</a>
+          <a class="apu-button apu-button-secondary" href="https://apu.clan.su/" target="_blank" rel="noopener">Посмотреть APU ↗</a>
+        </div>
+      </section>
+      <?endif?>
+      <div class="content">$CONTENT$</div>
+    </main>
+
+    <aside class="sidebar right-sidebar">
+      <section class="widget"><h2>Сегодня</h2><div class="widget-body">$WDAY$<br>$DATE$<br>$TIME$</div></section>
+      <?if($CALENDAR$)?><section class="widget"><h2>Календарь новостей</h2><div class="widget-body">$CALENDAR$</div></section><?endif?>
+      <?if($CATEGORIES$)?><section class="widget"><h2>Разделы новостей</h2><div class="widget-body">$CATEGORIES$</div></section><?endif?>
+      <section class="widget">
+        <h2>Форма входа</h2><div class="widget-body">
+          <?if($USERS_ON$)?>
+            <?if($USER_LOGGED_IN$)?>Вы вошли как <a href="$PERSONAL_PAGE_LINK$"><b>$USERNAME$</b></a>.<br><a href="$PERSONAL_PAGE_LINK$">Мой профиль</a> · <a href="$LOGOUT_LINK$">Выход</a>
+            <?else?>Приветствуем, <b>$USERNAME$</b>!<?endif?>
+          <?endif?>
+          <?if($LOGIN_FORM$)?><div>$LOGIN_FORM$</div><?endif?>
+        </div>
+      </section>
+      <?if($CHAT_BOX$)?><section class="widget"><h2>Мини-чат</h2><div class="widget-body">$CHAT_BOX$</div></section><?endif?>
+      <?if($POLL$)?><section class="widget"><h2>Наш опрос</h2><div class="widget-body">$POLL$</div></section><?endif?>
+      <section class="widget"><h2>Друзья сайта</h2><div class="widget-body">$GLOBAL_FRIENDS$</div></section>
+    </aside>
+  </div>
+
+  <footer class="site-footer">© $YEAR$ · $POWERED_BY$</footer>
+</body>
+</html>

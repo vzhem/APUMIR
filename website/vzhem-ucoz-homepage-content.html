@@ -1,0 +1,13 @@
+<!-- Вставьте это в содержимое главной страницы (Сайт → Редактор страниц → Главная → HTML/Источник кода). Не вставлять в текст отдельной новости. -->
+<div style="margin:0 0 16px;padding:15px;border:1px solid #dce5e9;border-radius:12px;background:#f6fafb;">
+  <h2 style="margin:0 0 8px;color:#243746;">Последние новости сайта</h2>
+  <p style="margin:0;color:#617381;">Свежие публикации из всех разделов</p>
+</div>
+
+<?if($ADD_ENTRY_LINK$)?>
+<div style="margin:0 0 14px;text-align:right;">
+  [ <a href="$ADD_ENTRY_LINK$">Добавить новость</a> ]
+</div>
+<?endif?>
+
+$LAST_NEWS$

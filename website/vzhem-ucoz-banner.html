@@ -1,0 +1,238 @@
+<!-- APU promo banner for vzhem.ucoz.ru. Paste this entire fragment into a uCoz HTML/source editor. -->
+<style>
+  #vz-apu-promo,
+  #vz-apu-promo * { box-sizing: border-box; }
+  #vz-apu-promo {
+    --vz-apu-ink: #f5fbff;
+    --vz-apu-muted: #c8d7e7;
+    --vz-apu-mint: #99f0cd;
+    position: relative;
+    isolation: isolate;
+    display: block;
+    container-type: inline-size;
+    width: min(100%, 1000px);
+    margin: 18px auto 24px;
+    padding: clamp(20px, 3vw, 32px);
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,.16);
+    border-radius: 22px;
+    color: var(--vz-apu-ink);
+    background:
+      radial-gradient(ellipse at 88% 0%, rgba(80, 220, 179, .28), transparent 36%),
+      radial-gradient(ellipse at 0% 100%, rgba(93, 117, 255, .26), transparent 44%),
+      linear-gradient(118deg, #101b39 0%, #172b4b 54%, #123d49 100%);
+    box-shadow: 0 16px 38px rgba(15, 34, 56, .22);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  }
+  #vz-apu-promo::before {
+    position: absolute;
+    z-index: -1;
+    top: -82px;
+    right: 16%;
+    width: 200px;
+    height: 200px;
+    border: 1px solid rgba(172,255,225,.15);
+    border-radius: 50%;
+    box-shadow: 0 0 0 22px rgba(172,255,225,.035), 0 0 0 48px rgba(172,255,225,.025);
+    content: "";
+    pointer-events: none;
+  }
+  #vz-apu-promo .vz-apu-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 22px;
+  }
+  #vz-apu-promo .vz-apu-copy { min-width: 0; }
+  #vz-apu-promo .vz-apu-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 11px;
+    padding: 6px 10px;
+    border: 1px solid rgba(153,240,205,.36);
+    border-radius: 999px;
+    color: #c6ffe6;
+    background: rgba(55,175,131,.15);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .09em;
+    line-height: 1.2;
+    text-transform: uppercase;
+  }
+  #vz-apu-promo .vz-apu-spark { color: #9af3cb; font-size: 14px; }
+  #vz-apu-promo .vz-apu-heading {
+    margin: 0;
+    color: #fff;
+    font-size: clamp(22px, 3.1vw, 34px);
+    font-weight: 850;
+    letter-spacing: -.045em;
+    line-height: 1.08;
+  }
+  #vz-apu-promo .vz-apu-rotator {
+    position: relative;
+    min-height: 27px;
+    margin: 11px 0 7px;
+    color: var(--vz-apu-mint);
+    font-size: clamp(14px, 1.8vw, 17px);
+    font-weight: 720;
+  }
+  #vz-apu-promo .vz-apu-slide {
+    position: absolute;
+    inset: 0 auto auto 0;
+    opacity: 0;
+    animation: vz-apu-rotate 9s infinite;
+  }
+  #vz-apu-promo .vz-apu-slide:nth-child(2) { animation-delay: 3s; }
+  #vz-apu-promo .vz-apu-slide:nth-child(3) { animation-delay: 6s; }
+  @keyframes vz-apu-rotate {
+    0%, 3% { opacity: 0; transform: translateY(7px); }
+    8%, 29% { opacity: 1; transform: translateY(0); }
+    34%, 100% { opacity: 0; transform: translateY(-6px); }
+  }
+  #vz-apu-promo .vz-apu-description {
+    max-width: 660px;
+    margin: 0;
+    color: var(--vz-apu-muted);
+    font-size: 13px;
+  }
+  #vz-apu-promo .vz-apu-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 9px;
+    min-width: 190px;
+  }
+  #vz-apu-promo .vz-apu-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 46px;
+    padding: 0 17px;
+    border: 1px solid transparent;
+    border-radius: 13px;
+    color: #102c2a;
+    background: linear-gradient(135deg, #b4ffda, #66ddb2);
+    box-shadow: 0 7px 22px rgba(78,223,171,.2);
+    font-size: 14px;
+    font-weight: 850;
+    text-align: center;
+    text-decoration: none !important;
+    white-space: nowrap;
+    transition: transform .18s ease, box-shadow .18s ease, filter .18s ease;
+  }
+  #vz-apu-promo .vz-apu-button:hover {
+    color: #102c2a;
+    filter: brightness(1.06);
+    transform: translateY(-2px);
+    box-shadow: 0 10px 26px rgba(78,223,171,.3);
+  }
+  #vz-apu-promo .vz-apu-button:focus-visible,
+  #vz-apu-promo .vz-apu-share:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 3px;
+  }
+  #vz-apu-promo .vz-apu-button-secondary {
+    border-color: rgba(255,255,255,.22);
+    color: #f4fbff;
+    background: rgba(255,255,255,.075);
+    box-shadow: none;
+  }
+  #vz-apu-promo .vz-apu-button-secondary:hover { color: #fff; background: rgba(255,255,255,.14); }
+  #vz-apu-promo .vz-apu-share {
+    display: inline-block;
+    width: 100%;
+    margin-top: 1px;
+    color: #d9e7f4;
+    font-size: 12px;
+    text-align: center;
+    text-decoration: underline;
+    text-decoration-color: rgba(217,231,244,.45);
+    text-underline-offset: 3px;
+  }
+  #vz-apu-promo .vz-apu-share:hover { color: #fff; }
+  #vz-apu-promo .vz-apu-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0,0,0,0);
+    white-space: nowrap;
+    border: 0;
+  }
+  @container (max-width: 620px) {
+    #vz-apu-promo .vz-apu-layout { grid-template-columns: minmax(0,1fr); gap: 17px; }
+    #vz-apu-promo .vz-apu-actions { justify-content: flex-start; min-width: 0; }
+    #vz-apu-promo .vz-apu-button { flex: 1 1 145px; }
+    #vz-apu-promo .vz-apu-share { text-align: left; }
+  }
+  @container (max-width: 360px) {
+    #vz-apu-promo .vz-apu-actions { align-items: stretch; flex-direction: column; }
+    #vz-apu-promo .vz-apu-button { width: 100%; }
+  }
+  @media (max-width: 620px) {
+    #vz-apu-promo { border-radius: 17px; }
+    #vz-apu-promo .vz-apu-layout { grid-template-columns: minmax(0,1fr); gap: 17px; }
+    #vz-apu-promo .vz-apu-actions { justify-content: flex-start; min-width: 0; }
+    #vz-apu-promo .vz-apu-button { flex: 1 1 145px; }
+    #vz-apu-promo .vz-apu-share { text-align: left; }
+  }
+  @media (max-width: 360px) {
+    #vz-apu-promo .vz-apu-actions { align-items: stretch; flex-direction: column; }
+    #vz-apu-promo .vz-apu-button { width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #vz-apu-promo .vz-apu-slide { position: static; display: none; animation: none; }
+    #vz-apu-promo .vz-apu-slide:first-child { display: block; opacity: 1; transform: none; }
+    #vz-apu-promo .vz-apu-button { transition: none; }
+  }
+</style>
+
+<aside id="vz-apu-promo" aria-label="Новинка — мессенджер APU для Android">
+  <div class="vz-apu-layout">
+  <div class="vz-apu-copy">
+    <span class="vz-apu-badge"><span class="vz-apu-spark" aria-hidden="true">✦</span> Новинка · APU 11.74.563</span>
+    <h2 class="vz-apu-heading">Больше общения — проще делиться</h2>
+    <p class="vz-apu-rotator" aria-hidden="true">
+      <span class="vz-apu-slide">Приглашайте друзей прямо в APU</span>
+      <span class="vz-apu-slide">Отправляйте приглашения сразу нескольким</span>
+      <span class="vz-apu-slide">Личные чаты, группы, каналы и звонки</span>
+    </p>
+    <span class="vz-apu-sr-only">В новой версии APU удобнее приглашать друзей и делиться с несколькими людьми сразу.</span>
+    <p class="vz-apu-description">Попробуйте новый Android-мессенджер. Скачайте APK с официального сайта APU или сначала посмотрите, что внутри.</p>
+  </div>
+  <div class="vz-apu-actions">
+    <a class="vz-apu-button" href="https://apu.clan.su/?utm_source=vzhem&amp;utm_medium=banner&amp;utm_campaign=apu_launch#apuv2-top" target="_blank" rel="noopener">Посмотреть новинку <span aria-hidden="true">↗</span></a>
+    <a class="vz-apu-button vz-apu-button-secondary" href="https://apu.clan.su/downloads/app-release.apk" target="_blank" rel="noopener" aria-label="Скачать APK APU с официального сайта">Скачать APK <span aria-hidden="true">↓</span></a>
+    <a class="vz-apu-share" data-vz-apu-share href="https://apu.clan.su/?utm_source=vzhem&amp;utm_medium=share&amp;utm_campaign=apu_launch#apuv2-top">Рассказать друзьям ↗</a>
+  </div>
+  </div>
+</aside>
+
+<script>
+(function () {
+  var link = document.querySelector('#vz-apu-promo [data-vz-apu-share]');
+  if (!link) return;
+  link.addEventListener('click', function (event) {
+    var shareData = {
+      title: 'Попробуйте APU — мессенджер для Android',
+      text: 'В APU стало удобнее приглашать друзей и делиться с несколькими сразу. Посмотри новинку!',
+      url: 'https://apu.clan.su/?utm_source=vzhem&utm_medium=share&utm_campaign=apu_launch#apuv2-top'
+    };
+    if (navigator.share) {
+      event.preventDefault();
+      navigator.share(shareData).catch(function () {});
+    } else if (navigator.clipboard && window.isSecureContext) {
+      event.preventDefault();
+      navigator.clipboard.writeText(shareData.url).then(function () {
+        link.textContent = 'Ссылка скопирована — отправьте друзьям';
+        window.setTimeout(function () { link.textContent = 'Рассказать друзьям ↗'; }, 3500);
+      }).catch(function () { window.location.href = link.href; });
+    }
+  });
+}());
+</script>
