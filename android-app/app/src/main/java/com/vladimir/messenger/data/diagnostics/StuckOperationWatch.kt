@@ -138,8 +138,13 @@ internal object StuckOperationWatch {
     }
 }
 
-/** Один поток из ограниченного дампа: имя, состояние и верхушка стека. */
-internal data class StuckThread(
+/**
+ * Один поток из ограниченного дампа: имя, состояние и верхушка стека.
+ *
+ * Публичный: его несёт публичный [RuntimeHealthSnapshot]. Инвариантов нет —
+ * это просто данные для отрисовки, логика отбора — в [StuckOperationWatch].
+ */
+data class StuckThread(
     val name: String,
     val state: String,
     val frames: List<String>,

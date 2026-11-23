@@ -171,7 +171,7 @@ class OperationHealthTracker(
                 total?.last ?: 0, total?.max ?: 0, running.size,
                 oldest?.let { (now - it.at).coerceAtLeast(0) },
                 total?.finished?.let { (now - it).coerceAtLeast(0) }, total?.total ?: 0,
-                total?.paused ?: 0, total?.pausedMax ?: 0,
+                paused = total?.paused ?: 0, pausedMaxMs = total?.pausedMax ?: 0,
                 oldestInFlightDetail = oldest?.detail)
         }
     }
