@@ -37,7 +37,13 @@ saveDraft("") }`, то же в `GroupChatViewModel.send`. Поле ввода п
   роста — сняты устаревшие комментарии р237/р250), `ChatDetailViewModel` 1744
   без роста. `check-god-files.py --write` опустил потолок;
 - JVM-тест `StaleDraftTest` (4 случая).
-- Локально зелёные: god-files, hardcoded-strings, silent-catch,
+- Коммит `84142be`, CI на push зелёный:
+  [Unit tests (JVM)](https://github.com/vzhem/APUMIR/actions/runs/45246975548) — success,
+  [Android storage and navigation](https://github.com/vzhem/APUMIR/actions/runs/45246975896) — success,
+  [Build Release APK](https://github.com/vzhem/APUMIR/actions/runs/45246975598) — success,
+  [Remote push prototype](https://github.com/vzhem/APUMIR/actions/runs/45246975670) — success,
+  [Firebase preflight](https://github.com/vzhem/APUMIR/actions/runs/45246975997) — success.
+  Локально зелёные: god-files, hardcoded-strings, silent-catch,
   diagnostics-report (39), official-update-button (3), docs-index.
 
 **Что осталось непроверенным:** лечение идёт по видимому окну списка (у
