@@ -41,6 +41,15 @@ data class OperationHealth(
     val lastFinishedAgoMs: Long?,
     val totalMs: Long = 0,
     /**
+     * Метка самого старого висящего измерения — того, что стоит дольше всех.
+     *
+     * Отчёт `сервер1` (2026-11-22): `in_flight=1 · oldest=1162 с` без ответа,
+     * НА ЧЁМ стоит полоса. Теперь здесь тип события (`message_received`, …)
+     * или место вызова насоса (`periodic`, …) — фиксированный набор, ни ID,
+     * ни текстов (см. [StuckOperationWatch.coerceDetail]).
+     */
+    val oldestInFlightDetail: String? = null,
+    /**
      * Сколько завершений попало на паузу процесса (заморозка фонового
      * приложения системой), а не на работу обработчика.
      *
@@ -75,7 +84,7 @@ class OperationHealthTracker(
     private val cpuClock: () -> Long = { 0L },
 ) {
     data class Ticket internal constructor(internal val id: Long, internal val operation: DiagnosticOperation)
-    private data class Running(val ticket: Ticket, val at: Long, val cpuAt: Long)
+    private data class Running(val ticket: Ticket, val at: Long, val cpuAt: Long, val detail: String?)
     private data class Totals(var completed: Long = 0, var failed: Long = 0, var cancelled: Long = 0,
         var last: Long = 0, var max: Long = 0, var total: Long = 0, var finished: Long? = null,
         var paused: Long = 0, var pausedMax: Long = 0)
@@ -85,10 +94,14 @@ class OperationHealthTracker(
     @Volatile var dropped: Long = 0L
         private set
 
-    @Synchronized fun begin(operation: DiagnosticOperation): Ticket? {
+    /**
+     * @param detail метка висящего измерения (тип события, место вызова).
+     *        Чистится здесь же — единая точка, все вызывающие под защитой.
+     */
+    @Synchronized fun begin(operation: DiagnosticOperation, detail: String? = null): Ticket? {
         if (active.size >= 32) { dropped++; return null }
         val ticket = Ticket(++sequence, operation)
-        active[ticket.id] = Running(ticket, clock(), cpuClock())
+        active[ticket.id] = Running(ticket, clock(), cpuClock(), StuckOperationWatch.coerceDetail(detail))
         return ticket
     }
 
@@ -153,11 +166,13 @@ class OperationHealthTracker(
             val running = active.values.filter { it.ticket.operation == operation }
             val total = totals[operation]
             if (total == null && running.isEmpty()) return@mapNotNull null
+            val oldest = running.minByOrNull { it.at }
             OperationHealth(operation, total?.completed ?: 0, total?.failed ?: 0, total?.cancelled ?: 0,
                 total?.last ?: 0, total?.max ?: 0, running.size,
-                running.minOfOrNull { it.at }?.let { (now - it).coerceAtLeast(0) },
+                oldest?.let { (now - it.at).coerceAtLeast(0) },
                 total?.finished?.let { (now - it).coerceAtLeast(0) }, total?.total ?: 0,
-                total?.paused ?: 0, total?.pausedMax ?: 0)
+                total?.paused ?: 0, total?.pausedMax ?: 0,
+                oldestInFlightDetail = oldest?.detail)
         }
     }
 
@@ -229,6 +244,12 @@ data class RuntimeHealthSnapshot(
     val lastTrimLevel: Int? = null,
     val exitHistory: List<PreviousProcessExit> = emptyList(),
     val exitStatus: ExitHistoryStatus = ExitHistoryStatus.UNAVAILABLE,
+    /**
+     * Ограниченный дамп потоков — непустой, только если в [operations] есть
+     * затык (см. [StuckOperationWatch]). Снимается один раз при построении
+     * снимка, а не при отрисовке, чтобы не снимать дважды.
+     */
+    val stuckStacks: List<StuckThread> = emptyList(),
 ) {
     fun render(): String = buildString {
         appendLine("[отзывчивость и работа служб]")
@@ -240,7 +261,16 @@ data class RuntimeHealthSnapshot(
         appendLine("native_heap_bytes=${nativeHeapBytes ?: -1} · process_pss_kib=${pssKiB ?: -1}")
         appendLine("memory_trim_callbacks=$trimCallbacks · last_trim_level=${lastTrimLevel ?: -1} (включает уход UI в фон, не только нехватку памяти)")
         appendLine("operation_timing_dropped=$droppedTimings")
-        for (op in operations) appendLine("op=${op.operation.name.lowercase()} · completed=${op.completed} · failed=${op.failed} · cancelled=${op.cancelled} · total_ms=${op.totalMs} · last_ms=${op.lastMs} · max_ms=${op.maxMs} · in_flight=${op.inFlight} · oldest_in_flight_ms=${op.oldestInFlightMs ?: -1} · last_finished_ago_ms=${op.lastFinishedAgoMs ?: -1} · paused=${op.paused} · paused_max_ms=${op.pausedMaxMs}")
+        for (op in operations) {
+            // Суффикс только при висящем измерении с меткой: обычные строки
+            // отчёта остаются байт в байт прежними.
+            val stuckSuffix = if (op.inFlight > 0 && op.oldestInFlightDetail != null) {
+                " · stuck_detail=${op.oldestInFlightDetail}"
+            } else {
+                ""
+            }
+            appendLine("op=${op.operation.name.lowercase()} · completed=${op.completed} · failed=${op.failed} · cancelled=${op.cancelled} · total_ms=${op.totalMs} · last_ms=${op.lastMs} · max_ms=${op.maxMs} · in_flight=${op.inFlight} · oldest_in_flight_ms=${op.oldestInFlightMs ?: -1} · last_finished_ago_ms=${op.lastFinishedAgoMs ?: -1} · paused=${op.paused} · paused_max_ms=${op.pausedMaxMs}$stuckSuffix")
+        }
         appendLine("Время операции включает ожидание IO/очередей; задержка не доказывает причину и не подтверждает доставку.")
         appendLine("paused — измерения, попавшие на заморозку процесса (время шло, CPU нет); в max_ms они не входят, иначе пауза выглядит как зависший обработчик.")
         appendLine("file_pump_wait — время ОЖИДАНИЯ очереди круга насоса файлов, а не работы; в файлы не входит, чтобы не удваивать сумму.")
@@ -256,6 +286,9 @@ data class RuntimeHealthSnapshot(
                     "работа=${(pump.totalMs - pumpWait.totalMs).coerceAtLeast(0L)}мс",
             )
         }
+        // Затык — после всех штатных строк: обычные отчёты его не содержат
+        // вовсе (null), а в отчёте с затыком он идёт целым разделом.
+        StuckOperationWatch.renderSection(operations, stuckStacks)?.let { append(it) }
         appendLine("[предыдущие завершения]")
         appendLine("os_exit_history=${exitStatus.name.lowercase()}")
         for (exit in exitHistory.take(3)) appendLine("reason=${exit.reason.name.lowercase()} · ago_ms=${exit.agoMs} · importance=${exit.importance}")
