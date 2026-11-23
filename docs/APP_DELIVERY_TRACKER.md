@@ -67,6 +67,14 @@
   next source` — попадёт в `[лог процесса]` следующего отчёта.
 - JVM-тест: `OfficialUpdatePolicyTest` +1 случай (SITE→RELAY→GITHUB→Fail,
   чужое событие игнорируется).
+- Коммит `ebe82e7`, CI на push зелёный:
+  [Unit tests (JVM)](https://github.com/vzhem/APUMIR/actions/runs/45239504060) — success,
+  [Android storage and navigation](https://github.com/vzhem/APUMIR/actions/runs/45239503862) — success,
+  [Build Release APK](https://github.com/vzhem/APUMIR/actions/runs/45239503991) — success,
+  [Remote push prototype](https://github.com/vzhem/APUMIR/actions/runs/45239504469) — success,
+  [Firebase preflight](https://github.com/vzhem/APUMIR/actions/runs/45239503889) — success.
+  Локально: god-files, silent-catch, official-update-button, docs-index — чисто.
+  В релиз не входит: выпуск и тег — только с разрешения владельца (правило 15).
 
 **Что осталось непроверенным:** поможет ли смена источника, если сеть режет все
 три хоста сразу (тогда через ~7 минут будет честный «не удалось» + рой/сайт
