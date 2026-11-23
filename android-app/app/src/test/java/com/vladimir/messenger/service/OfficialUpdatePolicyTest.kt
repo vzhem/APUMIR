@@ -34,6 +34,28 @@ class OfficialUpdatePolicyTest {
     }
 
     @Test
+    fun `a running job that receives no bytes switches to the next source`() {
+        // Владелец 2026-11-23: скачивание «началось», размер неизвестен, скачано
+        // ноль — и висит. DownloadManager не присылает ни ошибку, ни файл, поэтому
+        // зависание считается отдельным наблюдением, а не ACTIVE.
+        val site = OfficialApkAttempt(10L, version, OfficialApkSource.SITE)
+        assertEquals(
+            OfficialDownloadAction.TrySource(OfficialApkSource.RELAY),
+            officialDownloadAction(site, 10L, OfficialDownloadObservation.STALLED),
+        )
+        val relay = site.copy(downloadId = 11L, source = OfficialApkSource.RELAY)
+        assertEquals(
+            OfficialDownloadAction.TrySource(OfficialApkSource.GITHUB),
+            officialDownloadAction(relay, 11L, OfficialDownloadObservation.STALLED),
+        )
+        // Последний источник: дальше только честный отказ, а не вечное «качается».
+        val github = relay.copy(downloadId = 12L, source = OfficialApkSource.GITHUB)
+        assertEquals(OfficialDownloadAction.Fail, officialDownloadAction(github, 12L, OfficialDownloadObservation.STALLED))
+        // Позднее событие чужой задачи по-прежнему игнорируется.
+        assertEquals(OfficialDownloadAction.Ignore, officialDownloadAction(github, 10L, OfficialDownloadObservation.STALLED))
+    }
+
+    @Test
     fun `offline waiting local failures and cancellation do not start another source`() {
         val site = OfficialApkAttempt(10L, version, OfficialApkSource.SITE)
         assertEquals(OfficialDownloadAction.Wait, officialDownloadAction(site, 10L, OfficialDownloadObservation.WAITING_FOR_NETWORK))
