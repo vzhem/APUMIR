@@ -5,6 +5,30 @@
 >
 > **Текущий выпуск:** [v11.74.560](https://github.com/vzhem/APUMIR/releases/tag/v11.74.560) (Latest, тег на `main` после PR #148 и #149; предыдущий — [v11.74.559](https://github.com/vzhem/APUMIR/releases/tag/v11.74.559)) — push: пробуждение за секунды вместо минут. Сборка `45019196603` — success, Unit tests (JVM) `45018517662` — success (312 классов, 2300 тестов), Core compile check `45018517600`-линии — success, Android storage and navigation — success, Android lint — success, Remote push prototype — success, Firebase client-config — success.
 
+### 2026-11-22 (глубокий вечер): дедлайн внутри одного кадра — и выпуск v11.74.561
+
+**1. Круг насоса держал замок минутами.** В `FileTransferSender.pumpOnce`
+дедлайн проверялся только ПЕРЕД куском: `sendItem` и `sendBinaryChunk` могли
+идти сколько угодно (в отчёте `сервер7` — 69 889 411 мс в `файлы` против 738
+отказов). Теперь бюджет круга проверяется внутри обоих путей — перед каждым
+кадром и перед трактовкой «не доставлено».
+
+**2. Обрыв бюджета больше не выдавался за «получателя нет в сети».** Новое
+исключение `PumpBudgetExhausted` отделено от `RecipientOfflineException`:
+иначе передача уходила в `WAITING_RECIPIENT`/`CUSTODIED` и мирно ждала
+получателя, хотя файл просто не успели дослать. Плюс честное состояние:
+`SENT` («все кадры хотя бы раз отданы транспорту») больше не ставится, если
+круг кончился на бюджете, — передача остаётся `TRANSFERRING`.
+
+Два новых JVM-теста: `aSlowRecipientCannotHoldThePumpPastItsBudgetMidTransfer`,
+`aPumpThatRanOutOfBudgetIsNotReportedAsAnOfflineRecipient`.
+
+**3. Деплой воркера стал самопроверяемым** (PR #151): `/health` называет
+`version`/`buckets`, `push-deploy.py` сверяет их с `version.mjs` и падает
+`HEALTH=VERSION_MISMATCH` / `BUCKETS_MISMATCH` вместо тихого «200 = залилось».
+
+Выпуск: **v11.74.561**.
+
 ### 2026-11-22 (ночь): доделаны `file_route`, прокрутка, деплой воркера и подписи отчёта
 
 Четыре правки этой ветки закрывают то, что в серии отчётов было отложено как
