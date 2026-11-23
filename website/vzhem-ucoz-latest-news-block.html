@@ -1,0 +1,13 @@
+<!-- Вставить в HTML-режиме на главной странице СРАЗУ ПОСЛЕ баннера APU. Не заменять этим блоком всю страницу. -->
+<section style="max-width:1000px;margin:24px auto;padding:20px;border:1px solid #dce5e9;border-radius:14px;background:#fff;color:#243746;font-family:Arial,sans-serif;">
+  <h2 style="margin:0 0 16px;font-size:24px;line-height:1.25;color:#243746;">Последние новости сайта</h2>
+  <p style="margin:0 0 18px;color:#617381;">Свежие публикации из всех разделов</p>
+
+  <?if($ADD_ENTRY_LINK$)?>
+  <div style="margin:0 0 14px;text-align:right;">
+    [ <a href="$ADD_ENTRY_LINK$">Добавить новость</a> ]
+  </div>
+  <?endif?>
+
+  $LAST_NEWS$
+</section>
