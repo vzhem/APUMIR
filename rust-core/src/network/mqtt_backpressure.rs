@@ -17,11 +17,22 @@ pub enum MqttRequestError {
         operation: &'static str,
         message: String,
     },
+    /// Non-blocking enqueue refused: the EventLoop is not draining its
+    /// request channel (rumqttc flow-control gate closed — 100 unacked QoS1
+    /// publishes or a stuck pkid collision). The caller must not wait: the
+    /// duplicate is dropped and delivery continues via the healthy broker.
+    ChannelFull {
+        operation: &'static str,
+    },
 }
 
 impl MqttRequestError {
     pub fn is_timeout(&self) -> bool {
         matches!(self, Self::Timeout { .. })
+    }
+
+    pub fn is_channel_full(&self) -> bool {
+        matches!(self, Self::ChannelFull { .. })
     }
 }
 
@@ -39,6 +50,11 @@ impl fmt::Display for MqttRequestError {
             Self::Client { operation, message } => {
                 write!(formatter, "MQTT {} request failed: {}", operation, message)
             }
+            Self::ChannelFull { operation } => write!(
+                formatter,
+                "MQTT {} request channel full (eventloop not draining; duplicate dropped)",
+                operation
+            ),
         }
     }
 }
@@ -141,6 +157,19 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "MQTT publish request channel timed out after 5000 ms"
+        );
+    }
+
+    #[test]
+    fn channel_full_display_names_the_dropped_duplicate() {
+        let error = MqttRequestError::ChannelFull {
+            operation: "relay publish",
+        };
+        assert!(error.is_channel_full());
+        assert!(!error.is_timeout());
+        assert_eq!(
+            error.to_string(),
+            "MQTT relay publish request channel full (eventloop not draining; duplicate dropped)"
         );
     }
 }

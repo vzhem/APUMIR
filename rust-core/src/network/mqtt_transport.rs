@@ -205,6 +205,11 @@ static MQTT_FANOUT_LOGGED: AtomicU64 = AtomicU64::new(0);
 /// Сколько пауз вторичного канала уже напечатано (см. `MQTT SECONDARY STATUS`).
 static MQTT_SECONDARY_BACKOFF_LOGGED: AtomicU64 = AtomicU64::new(0);
 
+/// Сколько дубликатов сброшено, потому что вторичный EventLoop не забирает
+/// запросы из канала (см. `MQTT SECONDARY LAGGING`). Счётчик монотонный: итог
+/// виден в каждой печатаемой строке, отдельного поля в диагностике не требует.
+static MQTT_SECONDARY_LAG_DROPS: AtomicU64 = AtomicU64::new(0);
+
 /// Сколько входящих публикаций за процесс пишем в logcat подробно, прежде чем
 /// перейти на степени двойки. Строка на каждый кадр превращала «Логи» в
 /// 91 852 строки за полтора часа и заметно грела процессор.
@@ -1206,11 +1211,24 @@ impl MqttTransport {
                 if !secondary_available && !allow_inactive_targets {
                     return None;
                 }
-                Some(await_mqtt_request(
-                    operation,
-                    MQTT_REQUEST_ENQUEUE_TIMEOUT,
-                    self.secondary_client.publish(topic, qos, retain, payload),
-                ).await)
+                // Non-blocking on purpose: the secondary carries a duplicate,
+                // and a wedged secondary EventLoop (rumqttc select() gate
+                // closed on 100 unacked QoS1 publishes or a stuck pkid
+                // collision — v561 morning report, every publish waited the
+                // full 5 s) must not stall the relay pump. `publish()` would
+                // wait for channel space; `try_publish()` drops the duplicate
+                // instantly with the same delivery outcome (a timed-out
+                // request never entered the channel either) while the primary
+                // carries on. rumqttc 0.25 wraps the refusal without its
+                // kind, but with a live task (checked above) and our
+                // constant-format topics any refusal is effectively a full
+                // channel. The primary below keeps the blocking wait: it is
+                // the delivery path, and dropping there would lose messages.
+                Some(
+                    self.secondary_client
+                        .try_publish(topic, qos, retain, payload)
+                        .map_err(|_| MqttRequestError::ChannelFull { operation }),
+                )
             },
         );
 
@@ -1333,6 +1351,21 @@ impl MqttTransport {
             if error.is_timeout() {
                 self.secondary_liveness.mark_request_timeout();
                 tracing::warn!("MQTT SECONDARY REQUEST TIMEOUT: broker=secondary {}", error);
+            } else if error.is_channel_full() {
+                // Dropped duplicate on a lagging secondary: expected during an
+                // inflight wedge, so the warn is bounded to the first and the
+                // powers of two — a line per publish would be the same storm
+                // the timeouts were. The error counter still moves, so a wedge
+                // reads as errors>0 with timeouts=0 in the liveness snapshot.
+                let total = MQTT_SECONDARY_LAG_DROPS.fetch_add(1, Ordering::Relaxed) + 1;
+                self.secondary_liveness.mark_request_error();
+                if should_log_bounded_counter(total) {
+                    tracing::warn!(
+                        "MQTT SECONDARY LAGGING: broker=secondary {} total_dropped={}",
+                        error,
+                        total
+                    );
+                }
             } else {
                 self.secondary_liveness.mark_request_error();
                 tracing::warn!("MQTT SECONDARY REQUEST ERROR: broker=secondary {}", error);
