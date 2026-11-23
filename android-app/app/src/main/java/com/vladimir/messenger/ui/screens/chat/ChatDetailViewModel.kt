@@ -719,6 +719,8 @@ class ChatDetailViewModel @Inject constructor(
     fun onSendMessage(quiet: Boolean = false) {
         val text = _uiState.value.inputText.trim()
         if (text.isEmpty()) return
+        // Черновик снимаем ДО отправки: экран закроют раньше ответа - колбэк успеха уже не выполнится.
+        saveDraft("")
 
         viewModelScope.launch {
             _uiState.update { it.copy(isSending = true, inputText = "") }
@@ -736,10 +738,7 @@ class ChatDetailViewModel @Inject constructor(
                 reply,
             )
                 .onSuccess {
-                    // р235: сообщение ушло - «печатает…» у собеседника гаснет.
-                    publishTyping(false)
-                    // р236: текст ушёл - черновик больше не нужен ни здесь, ни там.
-                    saveDraft("")
+                    publishTyping(false) // р235: сообщение ушло - «печатает…» гаснет
                     _uiState.update { it.copy(
                         isSending      = false,
                         scrollToBottom = true,
@@ -747,6 +746,7 @@ class ChatDetailViewModel @Inject constructor(
                     )}
                 }
                 .onFailure { e ->
+                    saveDraft(text) // не ушло - текст возвращается и в список чатов
                     _uiState.update { it.copy(
                         isSending = false,
                         inputText = text,  // Восстанавливаем текст при ошибке

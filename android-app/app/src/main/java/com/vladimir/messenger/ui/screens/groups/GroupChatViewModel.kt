@@ -1487,8 +1487,7 @@ class GroupChatViewModel @Inject constructor(
         val topicId = _uiState.value.selectedTopicId ?: return
         val staged = _uiState.value.stagedFile
         if (text.isBlank() && staged == null) return
-        // р250: ответ уходит вместе с сообщением - цитата уже здесь, на этом
-        // телефоне, а остальным доедет своим конвертом.
+        // р250: ответ уходит вместе с сообщением, остальным доедет своим конвертом.
         val source = _uiState.value.replyTo
         val reply = if (source == null) {
             null
@@ -1499,6 +1498,8 @@ class GroupChatViewModel @Inject constructor(
                 text = quoteText(source),
             )
         }
+        // Черновик снимаем ДО отправки: уход с экрана отменяет viewModelScope и колбэк не выполнится.
+        if (text.isNotBlank()) onDraftChanged("")
         _uiState.update { it.copy(sending = true, error = null) }
         viewModelScope.launch {
             try {
@@ -1511,10 +1512,8 @@ class GroupChatViewModel @Inject constructor(
                     com.vladimir.messenger.util.GroupFileMarker.compose(text, staged)
                 }
                 groupRepository.sendMessage(groupId, topicId, body, reply = reply)
-                    .onFailure { e -> _uiState.update { it.copy(sending = false, error = e.message) } }
+                    .onFailure { e -> _uiState.update { it.copy(sending = false, draft = com.vladimir.messenger.data.draft.restoredDraftText(draftKey, text), error = e.message) } }
                     .onSuccess {
-                        // р237: сообщение ушло - черновик пропадает на обоих устройствах.
-                        onDraftChanged("")
                         // Ответ отправлен - цитата над полем ввода больше не нужна.
                         _uiState.update { it.copy(sending = false, stagedFile = null, replyTo = null) }
                     }

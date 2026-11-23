@@ -314,7 +314,16 @@ class ChatListViewModel @Inject constructor(
             }
                 // Сборка разделов, поиск и сортировка - на рабочем потоке.
                 // Главный поток получает готовые списки и только рисует их.
-                .map { snap -> buildState(snap) }
+                .map { snap ->
+                    // Зависшие «Черновик: …» после уже отправленного текста снимаем
+                    // на рабочем потоке: в списке видны и черновик, и последняя строка.
+                    com.vladimir.messenger.data.draft.DraftHealer.heal(snap.chats, snap.groups.map {
+                        com.vladimir.messenger.data.draft.DraftLine(
+                            com.vladimir.messenger.data.draft.DraftStore.groupKey(it.id), it.preview, it.timeMs,
+                        )
+                    })
+                    buildState(snap)
+                }
                 .flowOn(Dispatchers.Default)
                 .collect { built ->
                     _uiState.update { state ->
