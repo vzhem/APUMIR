@@ -955,6 +955,21 @@ async fn acquire(
             }
         }
     }
+    // Устройство без своего IPv6 не может дойти до IPv6-цели: попытка кончится
+    // `NetworkUnreachable` после таймаута, а quinn будет повторять отправку.
+    // Отчёт с рабочего компьютера (2026-11-24 22:01) показывал такое
+    // предупреждение каждые 30–60 с. Оставляем только те адреса, до которых у
+    // устройства есть путь; IPv4-цели не трогаем.
+    let local_ipv6 = crate::network::dual_stack::local_ipv6_available();
+    let targets = crate::network::dual_stack::routable_targets(targets, local_ipv6);
+    if targets.is_empty() {
+        tracing::debug!(
+            "DIRECT: no routable address for {} (local IPv6: {})",
+            String::from_utf8_lossy(key),
+            local_ipv6
+        );
+        return None;
+    }
 
     let mut connected: Option<(QuicConnection, SocketAddr)> = None;
     for (index, target) in targets.iter().enumerate() {
@@ -1074,9 +1089,15 @@ async fn stun_via_side_channel_ordered(
         })
         .await
         .unwrap_or_default();
+        // Устройство без своего IPv6 не дойдёт до IPv6-сервера STUN: попытка
+        // съедает весь `per_server` в ожидании ответа, который не придёт
+        // (в отчёте с рабочего компьютера 2026-11-24 — `STUN(7777): [[ipv6]]:3478
+        // timed out` перед рабочим IPv4-раундом). Такие цели убираем заранее.
+        let local_ipv6 = crate::network::dual_stack::local_ipv6_available();
         let mut targets: Vec<SocketAddr> = targets
             .into_iter()
             .filter(|target| only_ipv6.map(|v6| target.is_ipv6() == v6).unwrap_or(true))
+            .filter(|target| !target.is_ipv6() || local_ipv6)
             .collect();
         if prefer_ipv4 {
             targets.sort_by_key(SocketAddr::is_ipv6);
