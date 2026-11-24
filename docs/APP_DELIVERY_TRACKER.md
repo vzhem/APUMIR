@@ -46,11 +46,23 @@ WorkManager, а не задача: назвать виновника было н
 не меняет).
 
 Проверки: новый гейт `scripts/ci/check-worker-instrumentation.py` (имя задачи в
-отчёте, запрет `setProgress` у обёрнутых задач, самоповтор пробуждения, подшаги
-`message_received`, JVM-тесты правил), тесты `WorkLoadLabelsTest` (5) и случаи
-`deltaSince`/`reportWindowMinutes` в `AvatarGossipPolicyTest`. Публикация
-следующего выпуска — только после явного «да» владельца и показа точного
-текста описания (`docs/RELEASE_NOTES_v11.74.567.md`).
+отчёте, тот же `WorkerParameters` у обёрнутой задачи — иначе прогресс и
+foreground ломаются молча, самоповтор пробуждения, подшаги `message_received`,
+JVM-тесты правил), тесты `WorkLoadLabelsTest` (5) и случаи
+`deltaSince`/`reportWindowMinutes` в `AvatarGossipPolicyTest`. Гейт
+`check-push-ingress` обновлён: он искал точную строку вскрытия конверта, а
+порядок «конверт вскрыт → карантин → привязка» не изменился.
+
+Сборка на `323853a` — всё зелёное: [APK](https://github.com/vzhem/APUMIR/actions/runs/45393950231)
+(шаги выпуска пропущены: сборка ветки, ничего не публикуется),
+[JVM](https://github.com/vzhem/APUMIR/actions/runs/45393950533) — 2367 тестов,
+0 падений, [storage/navigation](https://github.com/vzhem/APUMIR/actions/runs/45393950226),
+[prototype](https://github.com/vzhem/APUMIR/actions/runs/45393950380),
+[Firebase](https://github.com/vzhem/APUMIR/actions/runs/45393950228).
+
+Публикация следующего выпуска — только после явного «да» владельца и показа
+точного текста описания (`docs/RELEASE_NOTES_v11.74.567.md`). Latest на GitHub
+по-прежнему v11.74.566.
 
 ### 2026-11-24 (ночь): почему телефон в простое держал ядро — разбор отчёта v11.74.564
 
