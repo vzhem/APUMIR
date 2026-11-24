@@ -239,6 +239,27 @@ const SQL_COUNT_ENC: &str = "SELECT COUNT(*) FROM relay_records_enc";
 /// а смена поколения обслуживания: остановка ядра остаётся быстрой.
 const COMPACTION_BUDGET_SECS: u64 = 120;
 
+/// Сколько страниц двигать за ОДИН проход в incremental-режиме
+/// (`auto_vacuum=INCREMENTAL`).
+///
+/// 1024 страницы ≈ 4 МиБ при `page_size=4096` — это укладывается в общий
+/// пятисекундный бюджет обслуживания даже на слабом телефоне. Отчёт CUBOT
+/// KINGKONG 9 (2026-11-23, 3 ч 23 мин): `db_bytes=143.8 МБ` при
+/// `freelist_count=27 724` и `auto_vacuum=2`, то есть 113 МБ свободных страниц,
+/// которые не возвращались никогда. Причина: большой шаг
+/// `incremental_vacuum(16384)` не успевал за 5 секунд, обрывался
+/// `progress_handler`, и SQLite откатывал перенос страниц — каждые 5 минут
+/// работа заново и ноль освобождённого места. Малый шаг делает прогресс
+/// монотонным: 27 724 страницы разбираются примерно за 27 проходов (~2.5 часа
+/// работы в фоне), а не за «никогда».
+const INCREMENTAL_VACUUM_STEP_PAGES: i64 = 1024;
+
+/// Сколько страниц вернуть за проход: не больше свободных и не больше потолка.
+#[must_use]
+fn incremental_vacuum_step_pages(free_pages: i64) -> i64 {
+    free_pages.clamp(0, INCREMENTAL_VACUUM_STEP_PAGES)
+}
+
 /// Сколько переиспользуемых байт делает разовое уплотнение обычного
 /// (`auto_vacuum=0`) файла осмысленным. 8 МиБ — это уже видимая глазу доля
 /// телефона; ждать 64 МиБ значило ждать вечно на базе в 25 МБ.
@@ -633,29 +654,34 @@ impl RelayStore {
                     reclaimable >= LEGACY_RECLAIM_MIN_BYTES && free.saturating_mul(4) >= pages
                 };
                 let due = last == 0 || now_ms.saturating_sub(last) >= 24 * 60 * 60 * 1000;
-                if worth && due && enough {
+                if mode != 2 && worth && due && enough {
                     if epoch != self.maintenance_epoch() { return Ok((expired, quarantine, tombstones, false)); }
-                    if mode != 2 {
-                        // Смена поколения проверяется первой: остановка ядра
-                        // отменяет перестройку так же быстро, как и раньше.
-                        let rebuilding = std::time::Instant::now();
-                        let rebuilding_epoch = self.maintenance_epoch.clone();
-                        conn.progress_handler(10_000, Some(move || rebuilding_epoch.load(Ordering::Acquire) != epoch || rebuilding.elapsed() > std::time::Duration::from_secs(COMPACTION_BUDGET_SECS)));
-                        conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL; VACUUM;")?;
-                    } else {
-                        // Incremental mode: bounded page movement, never full VACUUM.
-                        conn.execute_batch("PRAGMA incremental_vacuum(16384);")?;
-                    }
+                    // Смена поколения проверяется первой: остановка ядра
+                    // отменяет перестройку так же быстро, как и раньше.
+                    let rebuilding = std::time::Instant::now();
+                    let rebuilding_epoch = self.maintenance_epoch.clone();
+                    conn.progress_handler(10_000, Some(move || rebuilding_epoch.load(Ordering::Acquire) != epoch || rebuilding.elapsed() > std::time::Duration::from_secs(COMPACTION_BUDGET_SECS)));
+                    conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL; VACUUM;")?;
                     // Отметка ставится только за то, что действительно вышло:
                     // сорванное уплотнение не имеет права покупать сутки тишины.
                     conn.execute("UPDATE relay_maintenance SET last_compact_ms=?1 WHERE id=1", params![now_ms])?;
                     compacted = true;
+                } else if mode == 2 {
+                    // Incremental-режим: место возвращается МАЛЫМИ шагами на
+                    // каждом проходе, а не одним прыжком в 64 МиБ. Большой шаг
+                    // здесь обрывался по пятисекундному бюджету и откатывался,
+                    // поэтому ни суточная отметка, ни порог «стоит ли» к этому
+                    // режиму не применяются: шаг дешёвый, и делать его надо
+                    // каждый проход (отчёт CUBOT KINGKONG 9: 27 724 свободных
+                    // страницы не возвращались никогда).
+                    if free > 0 {
+                        let step = incremental_vacuum_step_pages(free);
+                        conn.execute_batch(&format!("PRAGMA incremental_vacuum({step});"))?;
+                        let remaining: i64 = conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))?;
+                        compacted = remaining < free;
+                    }
                 } else if worth && due {
                     tracing::warn!("MESH compaction: deferred; reclaimable={} live={} available={} need={}", reclaimable, live_bytes, available.unwrap_or(0), need);
-                }
-                // Small continuous reclamation on already-incremental stores.
-                if mode == 2 && free > 0 && !compacted {
-                    conn.execute_batch("PRAGMA incremental_vacuum(256);")?;
                 }
                 // Serialized writes, 100ms busy timeout: readers may defer a
                 // checkpoint, never force their removal. SQLite owns WAL/SHM.
@@ -1883,6 +1909,21 @@ mod tests {
             assert_eq!(s.conn.lock().unwrap().query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn incremental_vacuum_step_is_bounded_and_never_exceeds_free_pages() {
+        // Отчёт CUBOT KINGKONG 9 (2026-11-23): 27 724 свободных страницы при
+        // auto_vacuum=2 не возвращались, потому что большой шаг обрывался по
+        // пятисекундному бюджету и откатывался. Шаг обязан влезать в бюджет и
+        // не просить больше, чем свободно.
+        assert_eq!(incremental_vacuum_step_pages(0), 0);
+        assert_eq!(incremental_vacuum_step_pages(-5), 0);
+        assert_eq!(incremental_vacuum_step_pages(10), 10);
+        assert_eq!(incremental_vacuum_step_pages(INCREMENTAL_VACUUM_STEP_PAGES), INCREMENTAL_VACUUM_STEP_PAGES);
+        assert_eq!(incremental_vacuum_step_pages(27_724), INCREMENTAL_VACUUM_STEP_PAGES);
+        assert_eq!(incremental_vacuum_step_pages(i64::MAX), INCREMENTAL_VACUUM_STEP_PAGES);
+        assert!(INCREMENTAL_VACUUM_STEP_PAGES >= 256, "шаг не должен вырождаться в ноль");
     }
 
     #[test]

@@ -74,6 +74,18 @@ DEGRADED`, пробуждений push 2 594, «видеоаватары: при
   JVM-тесты `RuntimeHealthTest.coreEventBreakdown*` (2) и
   `PowerActivityReportTest.rendersCoreEventBreakdown…`.
 
+После выпуска (в v11.74.565 не входит):
+- **база возвращает место** — в incremental-режиме шаг уплотнения ограничен
+  1024 страницами за проход вместо `incremental_vacuum(16384)`, который не
+  укладывался в пятисекундный бюджет, обрывался и откатывался (отсюда
+  `freelist_count=27 724` при `db_bytes=143.8 МБ`); Rust-тест
+  `incremental_vacuum_step_is_bounded_and_never_exceeds_free_pages`;
+- **ступенчатое окно просьбы об эпохе** — 5 → 10 → 20 → 40 → 60 минут по числу
+  просьб без ответа вместо ровных пяти минут каждой паре
+  (`EpochRequestGate.requestWindowMs`, JVM-тест
+  `anUnansweredPairIsAskedLessAndLessOften`); в снимке это
+  `просьб_об_эпохе=649` за 3 ч 23 мин при нулевой переписке.
+
 CI ветки на `99f61d2` (Rust-тест предохранителя гоняется в наборе
 `engine::mqtt_cadence::tests`):
 [Build Release APK](https://github.com/vzhem/APUMIR/actions/runs/45333139175),

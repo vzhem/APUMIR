@@ -64,6 +64,18 @@ internal object PushEpochPublish {
      */
     private const val EPOCH_REQUEST_INTERVAL_MS = 5 * 60_000L
 
+    /**
+     * Сколько раз паре уже ПРОСИЛИ эпоху и ответа не было.
+     *
+     * Отчёт владельца CUBOT KINGKONG 9 (2026-11-23, 3 ч 23 мин, переписки ноль):
+     * `просьб_об_эпохе=649`, `эпоха_чужая: повтор=1281`, последнее пробуждение —
+     * `no_peer_epoch`. Пятнадцать-шестнадцать пар на старых сборках не отвечают
+     * никогда, а просьба уходила каждой паре каждые пять минут всю сессию.
+     * Счётчик делает окно ступенчатым (см. [EpochRequestGate.requestWindowMs]):
+     * настоящий ответ снимает его в [notePeerEpochArrived].
+     */
+    private val unansweredRequests = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     /** Bounded per-pass quotas so large channels never flood the durable relay queue. */
     private const val MAX_UNANNOUNCED_OFFERS_PER_PASS = 48
     private const val MAX_REFRESH_OFFERS_PER_PASS = 8
@@ -107,6 +119,8 @@ internal object PushEpochPublish {
     internal fun notePeerEpochArrived(peerId: String) {
         if (peerId.isBlank()) return
         lastRequestAtMs.remove(peerId)
+        // Ответ пришёл — ступенчатое окно больше не нужно (см. requestEpoch).
+        unansweredRequests.remove(peerId)
     }
 
     /**
@@ -413,7 +427,9 @@ internal object PushEpochPublish {
         if (peerId.isBlank()) return
         val now = System.currentTimeMillis()
         val previous = lastRequestAtMs[peerId] ?: 0L
-        when (EpochRequestGate.decide(previous, now, EPOCH_REQUEST_INTERVAL_MS)) {
+        val unanswered = unansweredRequests[peerId] ?: 0
+        val window = EpochRequestGate.requestWindowMs(unanswered, EPOCH_REQUEST_INTERVAL_MS)
+        when (EpochRequestGate.decide(previous, now, window)) {
             EpochRequestGate.Verdict.ALLOW -> Unit
             EpochRequestGate.Verdict.THROTTLE -> {
                 // Видимая часть ограничителя: снаружи он иначе выглядит просто
@@ -430,6 +446,8 @@ internal object PushEpochPublish {
             }
         }
         lastRequestAtMs[peerId] = now
+        if (unansweredRequests.size >= 512) unansweredRequests.clear()
+        unansweredRequests[peerId] = (unanswered + 1).coerceAtMost(8)
         // Сбрасываем окно обычного объявления: просьба и есть объявление —
         // иначе следующий `noteCorrespondent` отправил бы второй кадр сразу же.
         lastOfferAtMs.remove(peerId)

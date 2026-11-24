@@ -37,6 +37,40 @@ class EpochRequestGateTest {
     }
 
     @Test
+    fun anUnansweredPairIsAskedLessAndLessOften() {
+        // Отчёт CUBOT KINGKONG 9 (2026-11-23, 3 ч 23 мин): `просьб_об_эпохе=649`
+        // — это одна просьба в пять минут каждой паре всю сессию, хотя
+        // собеседники на старых сборках не отвечают никогда.
+        val base = EpochRequestGate.BASE_WINDOW_MS
+        assertEquals(base, EpochRequestGate.requestWindowMs(0))
+        assertEquals(base, EpochRequestGate.requestWindowMs(1))
+        assertEquals(base * 2, EpochRequestGate.requestWindowMs(2))
+        assertEquals(base * 4, EpochRequestGate.requestWindowMs(3))
+        assertEquals(base * 8, EpochRequestGate.requestWindowMs(4))
+        // Потолок — час: дальше ждать бессмысленно, а кадр всё равно уходит.
+        assertEquals(60 * 60_000L, EpochRequestGate.requestWindowMs(5))
+        assertEquals(60 * 60_000L, EpochRequestGate.requestWindowMs(Int.MAX_VALUE))
+        var previous = 0L
+        for (unanswered in 0..40) {
+            val windowMs = EpochRequestGate.requestWindowMs(unanswered)
+            assert(windowMs >= previous) { "окно не должно убывать: $unanswered" }
+            assert(windowMs <= 60 * 60_000L) { "окно не должно превышать час: $unanswered" }
+            previous = windowMs
+        }
+        // Ступенчатое окно работает вместе с решением, а не вместо него.
+        val start = 1_700_000_000_000L
+        val window60 = EpochRequestGate.requestWindowMs(6)
+        assertEquals(
+            EpochRequestGate.Verdict.THROTTLE,
+            EpochRequestGate.decide(start, start + 20 * 60_000L, window60),
+        )
+        assertEquals(
+            EpochRequestGate.Verdict.ALLOW,
+            EpochRequestGate.decide(start, start + window60, window60),
+        )
+    }
+
+    @Test
     fun clocksGoingBackDoNotOpenTheWindow() {
         // Смена часового пояса/синхронизация: «прошло» становится отрицательным.
         // Раньше это читалось как «прошло очень давно» и давало новую просьбу.
