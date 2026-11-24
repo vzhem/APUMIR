@@ -19,13 +19,15 @@ import java.util.concurrent.Executor
 // Завод оборачивает задачи в одно место, а не в четырнадцать файлов: каждая
 // задача при запуске получает измерение `WORKER` с меткой своего имени
 // (`pushwake`, `maintenance`, …), и отчёт показывает сумму и число запусков по
-// имени. Ничего не передаётся задаче и не пишется в её журнал.
+// имени.
 //
-// Ограничение, которое охраняет `scripts/ci/check-worker-progress.py`: обёртка
-// НЕ пересылает обновление прогресса изнутри задачи (обновление ставит
-// WorkManager на тот объект, который он держит, — то есть на обёртку). Поэтому
-// ни одна фоновая задача не должна звать `setProgress`/`setForeground`:
-// предупреждённый гейт краснеет раньше, чем прогресс молча потеряется.
+// Почему обёртка безопасна для самой задачи: обновление прогресса и переход в
+// foreground живут в `WorkerParameters` (`setProgressAsync` → `mWorkerParams
+// .getProgressUpdater()`, `setForegroundAsync` → `getForegroundUpdater()`), а
+// обёртка передаёт внутренней задаче ТОТ ЖЕ объект параметров — прогресс и
+// foreground работают как раньше. Остановку WorkManager выполняет, отменяя
+// future, который вернула обёртка (это future внутренней задачи), поэтому
+// сопрограмма задачи отменяется штатно.
 // =============================================================================
 
 /** Завод, который называет каждый запуск задачи и ничего не меняет в её работе. */
@@ -39,7 +41,7 @@ class MeasuredWorkerFactory(
         workerParameters: WorkerParameters,
     ): ListenableWorker? {
         val worker = delegate.createWorker(appContext, workerClassName, workerParameters) ?: return null
-        return MeasuredWorker(worker, WorkLoadLabels.shortName(workerClassName))
+        return MeasuredWorker(worker, workerParameters, WorkLoadLabels.shortName(workerClassName))
     }
 }
 
@@ -47,21 +49,22 @@ class MeasuredWorkerFactory(
  * Та же задача, плюс одно измерение на запуск.
  *
  * Возвращается `ListenableFuture` ВНУТРЕННЕЙ задачи: WorkManager видит тот же
- * результат, ту же отмену и тот же прогресс-адрес, что и без обёртки.
+ * результат и ту же отмену, что и без обёртки.
  */
 private class MeasuredWorker(
     private val inner: ListenableWorker,
+    params: WorkerParameters,
     private val label: String,
-) : ListenableWorker(inner.applicationContext, inner.workerParameters) {
+) : ListenableWorker(inner.applicationContext, params) {
 
-    // Один билет на запуск: завершаем его ровно один раз, чем бы задача ни
-    // кончилась (результат, отмена, остановка WorkManager'ом).
+    // Один билет на запуск: закрываем его ровно один раз — результатом задачи,
+    // её отменой или остановкой WorkManager'ом.
     @Volatile private var ticket: OperationHealthTracker.Ticket? = null
     @Volatile private var finished = false
 
-    override fun startWork(): ListenableFuture<Result> {
-        val startedTicket = RuntimeDiagnostics.operations.begin(DiagnosticOperation.WORKER, label)
-        ticket = startedTicket
+    override fun startWork(): ListenableFuture<ListenableWorker.Result> {
+        val started = RuntimeDiagnostics.operations.begin(DiagnosticOperation.WORKER, label)
+        ticket = started
         val future = inner.startWork()
         future.addListener(
             {
@@ -72,15 +75,12 @@ private class MeasuredWorker(
         return future
     }
 
-    override fun stop() {
-        inner.stop()
-    }
-
     override fun onStopped() {
         // Задача остановлена без результата: билет закрывается, иначе он навсегда
-        // остался бы «висящим» в отчёте.
+        // остался бы «висящим» в отчёте. Саму задачу останавливает отмена её
+        // future, которую делает WorkManager.
         finish(DiagnosticOutcome.CANCELLED)
-        inner.onStopped()
+        super.onStopped()
     }
 
     override fun getForegroundInfoAsync(): ListenableFuture<ForegroundInfo> = inner.getForegroundInfoAsync()

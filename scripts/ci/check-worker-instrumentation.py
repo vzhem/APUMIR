@@ -15,9 +15,9 @@ KINGKONG X) показал `background_cpu_percent=107.9` и четыре пот
      измерение начинается с меткой имени задачи (`WorkLoadLabels.shortName`);
   2) разбивка по именам попадает в отчёт «расход энергии по узлам»
      (`PowerActivityReport` + вызов `detailSnapshot(WORKER)`);
-  3) обёртка НЕ пересылает прогресс, поэтому ни одна задача не должна звать
-     `setProgress`/`setForeground`: иначе прогресс молча потеряется. Гейт
-     краснеет раньше, чем это случится на телефоне;
+  3) обёртка передаёт внутренней задаче тот же `WorkerParameters` (в нём
+     живут адреса обновления прогресса и foreground) и возвращает её future: и
+     прогресс, и остановка работают как без обёртки;
   4) у `message_received` размечены подшаги (`msg_open`, `msg_canseal`,
      `msg_bind`): 519 мс на кадр по отчёту от 2026-11-24 14:59 без разметки
      нельзя разложить;
@@ -72,23 +72,22 @@ class WorkerInstrumentationContract(unittest.TestCase):
         )
         self.assertIn("фоновые_задачи", self.power)
 
-    # 3) прогресс задачи не теряется молча ------------------------------------
-    def test_wrapper_does_not_require_progress_from_workers(self):
-        workers = sorted((JAVA / "worker").glob("*.kt")) + sorted((JAVA / "data/push").glob("*.kt"))
-        offenders = [
-            path.name
-            for path in workers
-            if "setProgress(" in read(path) or "setForeground(" in read(path)
-        ]
-        self.assertEqual(
-            [],
-            offenders,
-            "Обёртка MeasuredWorkerFactory не пересылает обновление прогресса "
-            "внутренней задаче: задача с setProgress/setForeground потеряет его "
-            "молча. Для такой задачи измерение нужно ставить вручную "
-            "(RuntimeDiagnostics.measure) и убрать её из обёртки. Нарушители: "
-            + ", ".join(offenders),
+    # 3) прогресс и foreground задачи не теряются -----------------------------
+    def test_wrapper_passes_the_same_worker_parameters(self):
+        # `setProgressAsync`/`setForegroundAsync` берут адрес обновления из
+        # WorkerParameters (mWorkerParams.getProgressUpdater()/
+        # getForegroundUpdater()), а обёртка передаёт внутренней задаче ТОТ ЖЕ
+        # объект параметров. Если обёртка когда-нибудь создаст свой, прогресс и
+        # foreground у задач молча сломаются.
+        self.assertIn("return MeasuredWorker(worker, workerParameters,", self.factory)
+        self.assertIn(
+            ") : ListenableWorker(inner.applicationContext, params) {",
+            self.factory,
         )
+        # Остановку WorkManager делает отменой future внутренней задачи, поэтому
+        # обёртка обязана возвращать именно его, а не своё будущее.
+        self.assertIn("return future", self.factory)
+        self.assertIn("inner.startWork()", self.factory)
 
     # 4) подшаги обработчика события -----------------------------------------
     def test_message_received_carries_stage_names(self):
