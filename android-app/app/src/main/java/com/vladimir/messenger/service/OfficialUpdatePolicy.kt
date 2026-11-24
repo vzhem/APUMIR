@@ -11,6 +11,12 @@ internal data class OfficialApkAttempt(
 
 internal enum class OfficialDownloadObservation {
     ACTIVE,
+    /**
+     * Задача «в работе», но байты не приходят: DownloadManager не присылает
+     * ни ошибку, ни файл, и так может стоять сутками. Это не успех и не
+     * ожидание сети — источник обязан уступить следующему.
+     */
+    STALLED,
     WAITING_FOR_NETWORK,
     SOURCE_PAUSED,
     SOURCE_FAILED,
@@ -63,6 +69,7 @@ internal fun officialDownloadAction(
         OfficialDownloadObservation.SOURCE_PAUSED ->
             nextOfficialApkSource(current)?.let(OfficialDownloadAction::TrySource) ?: OfficialDownloadAction.Wait
         OfficialDownloadObservation.SOURCE_FAILED,
+        OfficialDownloadObservation.STALLED,
         OfficialDownloadObservation.INVALID_FILE ->
             nextOfficialApkSource(current)?.let(OfficialDownloadAction::TrySource) ?: OfficialDownloadAction.Fail
         OfficialDownloadObservation.LOCAL_FAILED,

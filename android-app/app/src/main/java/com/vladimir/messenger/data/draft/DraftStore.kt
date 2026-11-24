@@ -28,6 +28,16 @@ object DraftStore {
     /** Ключ черновика группы/канала: идентификатор группы общий. */
     fun groupKey(groupId: String): String = "g:" + groupId
 
+    /**
+     * Когда черновик записан: `at:<ключ>` -> время в мс.
+     *
+     * Нужно, чтобы отличать живой черновик от зависшего: если самая новая
+     * строка переписки появилась ПОСЛЕ записи черновика и совпадает с ним
+     * текстом, значит текст уже ушёл, а запись осталась (владелец,
+     * 2026-11-23: «Черновик: просыпайся» висел в списке чатов).
+     */
+    private const val AT_PREFIX = "at:"
+
     @Volatile private var prefs: SharedPreferences? = null
 
     private val _drafts = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -50,6 +60,9 @@ object DraftStore {
 
     fun load(key: String): String = _drafts.value[key].orEmpty()
 
+    /** Когда черновик записан (0 - неизвестно: запись до появления отметок). */
+    fun savedAt(key: String): Long = runCatching { prefs?.getLong(AT_PREFIX + key, 0L) ?: 0L }.getOrDefault(0L)
+
     /** Сохранить черновик (пустой текст = удалить запись). */
     fun save(key: String, text: String) {
         if (key.isBlank()) return
@@ -58,9 +71,11 @@ object DraftStore {
         val edit = prefs?.edit()
         if (text.isEmpty()) {
             edit?.remove(key)
+            edit?.remove(AT_PREFIX + key)
             _drafts.value = _drafts.value - key
         } else {
             edit?.putString(key, text)
+            edit?.putLong(AT_PREFIX + key, System.currentTimeMillis())
             _drafts.value = _drafts.value + (key to text)
         }
         runCatching { edit?.apply() }

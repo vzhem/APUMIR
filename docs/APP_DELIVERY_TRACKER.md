@@ -7,6 +7,124 @@
 >
 > **Предыдущий выпуск:** [v11.74.561](https://github.com/vzhem/APUMIR/releases/tag/v11.74.561) (тег на `main` = `562c73c`) — файлы: медленный собеседник не держит остальные передачи. Сборка `45095744419` — success, APK 79 116 325 Б, JVM 314 классов / 2319 тестов / 0 падений / 0 пропусков, публикация сайта — success.
 
+### 2026-11-23 (вечер): «Черновик: просыпайся» больше не висит в списке чатов
+
+По скриншоту владельца: в списке чатов у четырёх собеседников (Server67,
+Server top, server7, server21) красным висело «Черновик: просыпайся», хотя
+текст давно отправлен.
+
+Причина в коде: черновик снимался ТОЛЬКО в колбэке успешной отправки —
+`ChatDetailViewModel.onSendMessage` → `sendMessageUseCase(...).onSuccess {
+saveDraft("") }`, то же в `GroupChatViewModel.send`. Поле ввода при этом
+чистится сразу, поэтому человек видит «отправлено», а запись в
+`DraftStore` остаётся. Закрыли экран раньше ответа — `viewModelScope`
+отменяется, колбэк не выполняется, и «Черновик: …» остаётся навсегда (то же
+при смерти процесса). Побочный эффект того же места: `saveDraft("")` в
+`onSuccess` затирал текст, набранный уже ПОСЛЕ нажатия «отправить».
+
+Сделано (в релиз не входит, ждёт следующего выпуска):
+- черновик снимается ДО отправки (личка и группа), при ошибке возвращается и
+  в поле, и в список (`restoreDraft`/`restoredDraftText` в
+  `data/draft/DraftHealer.kt`);
+- `DraftStore` запоминает время записи (`at:<ключ>`), чтобы отличать живой
+  набор от зависшего;
+- новый чистый файл `data/draft/StaleDraft.kt` (`isStaleDraft`) и
+  `DraftHealer`: список чатов сам снимает запись, если последняя строка
+  переписки совпадает с черновиком и появилась ПОЗЖЕ его записи. Живой набор
+  (черновик новее последней строки) не трогается. Вызов — один, из
+  `ChatListViewModel` (1190 → 1199 строк, порог 1200);
+- потолки god-файлов: `GroupChatViewModel` 1987 → 1986 (правка влезла без
+  роста — сняты устаревшие комментарии р237/р250), `ChatDetailViewModel` 1744
+  без роста. `check-god-files.py --write` опустил потолок;
+- JVM-тест `StaleDraftTest` (4 случая).
+- Коммит `84142be`, CI на push зелёный:
+  [Unit tests (JVM)](https://github.com/vzhem/APUMIR/actions/runs/45246975548) — success,
+  [Android storage and navigation](https://github.com/vzhem/APUMIR/actions/runs/45246975896) — success,
+  [Build Release APK](https://github.com/vzhem/APUMIR/actions/runs/45246975598) — success,
+  [Remote push prototype](https://github.com/vzhem/APUMIR/actions/runs/45246975670) — success,
+  [Firebase preflight](https://github.com/vzhem/APUMIR/actions/runs/45246975997) — success.
+  Локально зелёные: god-files, hardcoded-strings, silent-catch,
+  diagnostics-report (39), official-update-button (3), docs-index.
+
+**Что осталось непроверенным:** лечение идёт по видимому окну списка (у
+дальних чатов — когда до них долистают). На телефоне после установки нужно
+убедиться, что красные «Черновик: …» пропали сами, а живой недописанный текст
+в открытом чате остался.
+
+### 2026-11-23 (вечер): обновление — честный тост и запасные источники при зависании
+
+Владелец: «с обновлением какая-то проблема, кто-то смог скачать, кто-то так и
+не может», скриншот раздела «Обновления» + отчёт `apu-diag/6` (CUBOT KINGKONG 9,
+20:49). Что показывает отчёт: это телефон УЖЕ на последнем выпуске —
+`current_version=v11.74.563`, `latest_version=v11.74.563` (релиз опубликован
+23.11 в 13:14 UTC), `last_check_source=github`, `github_http_status=200`,
+`last_check_result=up_to_date`, а установка прошла в 19:54
+(`os_exit_history: package_updated` 55 мин назад). То есть на этом телефоне
+«обновлений нет» — правда.
+
+Врал текст: тост «Обновлений не найдено (соседей в сети нет или они на этой же
+версии)» показывался при `asked=0`, хотя в том же отчёте 5 соседей в сети и 2
+подтверждённых прямых. Владелец прочитал это как «сломана сеть» и искал причину
+не там. Причина текста: ветка «обновлений нет» срабатывала на ЛЮБОЙ исход, кроме
+перечисленных вручную (`asset_missing`, `fallback_not_due`, `swarm_first_no_http`,
+пустой outcome тоже попадали сюда).
+
+Сделано (в релиз не входит, ждёт следующего выпуска):
+- выбор тоста — чистая функция `updateCheckMessage` в
+  `service/UpdateCheckMessage.kt`: «обновлений нет» только при подтверждённом
+  `up_to_date`, и это отдельный текст «У вас последняя версия vX — проверили
+  официальный сайт» (`st_up_to_date_checked`, RU+EN). Остальные исходы говорят
+  «проверить не удалось» (`st_check_unreachable`).
+- кнопка «Скачать с официального сайта» использует тот же текст вместо
+  `st_no_updates`.
+- `SettingsViewModel` вырос на 17 строк (1020 → 1037, порог 1200 не задет),
+  логика вынесена из него; JVM-тест `UpdateCheckMessageTest` (4 случая).
+- Ветка `arena/1d0e816f-apumir`, коммит `f3fba9d`. CI на push зелёный:
+  [Unit tests (JVM)](https://github.com/vzhem/APUMIR/actions/runs/45232594920) — success,
+  [Android storage and navigation](https://github.com/vzhem/APUMIR/actions/runs/45232594895) — success,
+  [Build Release APK](https://github.com/vzhem/APUMIR/actions/runs/45232594645) — success,
+  [Remote push prototype](https://github.com/vzhem/APUMIR/actions/runs/45232594905) — success,
+  [Firebase preflight](https://github.com/vzhem/APUMIR/actions/runs/45232594652) — success.
+  Локально зелёные: god-files, hardcoded-strings, silent-catch, diagnostics-report (39),
+  official-update-button (3), docs-index. `workflow_dispatch` из песочницы — HTTP 403
+  (нет прав на dispatch), прогон запущен push-событием: запуск сборки не публикует релиз.
+
+**Вторая половина — по ответу владельца.** «Кто не может»: нажал «Скачать»,
+`скачивание началось, размер неизвестен, скачано ноль — и на этом зависает`;
+телефоны при этом старее `v11.74.563`. Это ровно то состояние, в котором
+`DownloadManager` держит задачу `STATUS_RUNNING`, а байты не идут: сервер не
+отвечает (сайт uCoz / relay / GitHub), ошибки нет, файла нет. Старое правило
+(`officialDownloadAction`) видело `ACTIVE` → `Wait` и меняло источник только по
+`SOURCE_FAILED`/`PAUSED`/`INVALID_FILE` — то есть никогда. Телефон мог висеть
+на нуле неограниченно долго, запасные источники и рой не пробовались.
+
+Сделано:
+- новое наблюдение `STALLED` (`OfficialUpdatePolicy`): «в работе, но байты не
+  двигаются» → следующий источник SITE → RELAY → закреплённый GitHub; на
+  последнем — честный отказ с кнопкой «Повторить», а не вечное «качается».
+- счётчик хода в `OfficialUpdateDownloads`: ключи `progress_download_id/bytes/at`;
+  окно 120 с для `RUNNING`, 5 мин для `PENDING` (пропавшая сеть — не мёртвый
+  источник). Смена источника по-прежнему пишется в prefs ДО удаления старой
+  задачи, поэтому поздний broadcast её не воскрешает.
+- карточка уже умеет показывать `retrying` («пробуем запасной источник») и
+  `failed`; менять UI не понадобилось. Логи: `No bytes for SITE vX; trying the
+  next source` — попадёт в `[лог процесса]` следующего отчёта.
+- JVM-тест: `OfficialUpdatePolicyTest` +1 случай (SITE→RELAY→GITHUB→Fail,
+  чужое событие игнорируется).
+- Коммит `ebe82e7`, CI на push зелёный:
+  [Unit tests (JVM)](https://github.com/vzhem/APUMIR/actions/runs/45239504060) — success,
+  [Android storage and navigation](https://github.com/vzhem/APUMIR/actions/runs/45239503862) — success,
+  [Build Release APK](https://github.com/vzhem/APUMIR/actions/runs/45239503991) — success,
+  [Remote push prototype](https://github.com/vzhem/APUMIR/actions/runs/45239504469) — success,
+  [Firebase preflight](https://github.com/vzhem/APUMIR/actions/runs/45239503889) — success.
+  Локально: god-files, silent-catch, official-update-button, docs-index — чисто.
+  В релиз не входит: выпуск и тег — только с разрешения владельца (правило 15).
+
+**Что осталось непроверенным:** поможет ли смена источника, если сеть режет все
+три хоста сразу (тогда через ~7 минут будет честный «не удалось» + рой/сайт
+вручную). Живьём на телефоне не проверено — нужен отчёт после установки этой
+сборки: строка `No bytes for` в `[лог процесса]` и статус карточки.
+
 ### 2026-11-23 (вечер): «Поделиться в APU» — несколько друзей и поиск
 
 По просьбе владельца: в меню «Поделиться в APU» (три точки на сообщении)

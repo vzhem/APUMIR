@@ -40,8 +40,28 @@ internal class OfficialUpdateDownloads(
         // DownloadManager row IDs are positive. Zero addresses an interrupted start.
         const val RECOVER_START_ID = 0L
         private const val KEY_REJECTED_IDS = "rejected_download_ids"
+        // Наблюдение за ходом: какая задача, сколько байт и когда это видели.
+        private const val KEY_PROGRESS_ID = "progress_download_id"
+        private const val KEY_PROGRESS_BYTES = "progress_bytes"
+        private const val KEY_PROGRESS_AT = "progress_at"
         private const val MAX_REJECTED_IDS = 64
         private const val TAG = "OfficialUpdate"
+
+        /**
+         * Сколько байт-в-байт «в работе» без движения считается зависанием.
+         *
+         * Жалоба владельца 2026-11-23: «скачивание началось, размер неизвестен,
+         * скачано ноль — и на этом зависает» на части телефонов. DownloadManager
+         * при этом держит STATUS_RUNNING и НЕ присылает ошибку: старое правило
+         * видело ACTIVE и ждало вечно, а запасные источники (relay, GitHub,
+         * рой) так и не пробовались. Две минуты — это два круга сторожа
+         * (WorkManager, линейный backoff от 15 с), но ещё далеко до того, как
+         * человек уйдёт со экрана.
+         */
+        private const val STALL_MS = 120_000L
+
+        /** Задача, которая вообще не начала качать, ждёт дольше: сеть могла пропасть. */
+        private const val PENDING_STALL_MS = 5L * 60_000L
 
         /** Exported receiver only schedules work for our currently tracked job. */
         fun isTracked(context: Context, id: Long): Boolean {
@@ -223,7 +243,15 @@ internal class OfficialUpdateDownloads(
         val pendingSource = sourceFrom(prefs.getString(KEY_NEXT_SOURCE, null))
         if (pendingSource != null) return@synchronized finishSwitch(downloadManager, attempt, pendingSource)
         val snapshot = snapshot(downloadManager, id)
-        val observed = if (snapshot == null) OfficialDownloadObservation.MISSING else observation(snapshot, attempt)
+        val observed = if (snapshot == null) {
+            OfficialDownloadObservation.MISSING
+        } else {
+            val base = observation(snapshot, attempt)
+            if (base == OfficialDownloadObservation.ACTIVE && stalled(attempt, snapshot)) {
+                Log.w(TAG, "No bytes for ${attempt.source} ${attempt.version}; trying the next source")
+                OfficialDownloadObservation.STALLED
+            } else base
+        }
         when (val action = officialDownloadAction(attempt, id, observed)) {
             OfficialDownloadAction.Ignore -> OfficialDownloadResult.IGNORED
             OfficialDownloadAction.Wait -> OfficialDownloadResult.ACTIVE
@@ -257,16 +285,26 @@ internal class OfficialUpdateDownloads(
         }
     }
 
-    private data class Snapshot(val status: Int, val reason: Int, val localUri: String?)
+    private data class Snapshot(
+        val status: Int,
+        val reason: Int,
+        val localUri: String?,
+        val downloadedBytes: Long = -1L,
+        val totalBytes: Long = -1L,
+    )
 
     private fun snapshot(manager: DownloadManager, id: Long): Snapshot? =
         manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
             if (!cursor.moveToFirst()) return@use null
             val uriIndex = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+            val bytesIndex = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            val totalIndex = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
             Snapshot(
                 status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
                 reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)),
                 localUri = if (uriIndex >= 0) cursor.getString(uriIndex) else null,
+                downloadedBytes = if (bytesIndex >= 0) cursor.getLong(bytesIndex) else -1L,
+                totalBytes = if (totalIndex >= 0) cursor.getLong(totalIndex) else -1L,
             )
         }
 
@@ -284,6 +322,32 @@ internal class OfficialUpdateDownloads(
             } else OfficialDownloadObservation.DOWNLOADED
             else -> OfficialDownloadObservation.LOCAL_FAILED
         }
+
+    /**
+     * «В работе», но байты не двигаются. DownloadManager в этом состоянии не
+     * присылает ни ошибку, ни файл — без своего счётчика телефон ждал бы вечно
+     * (владелец, 2026-11-23). Задача, которая ещё не начала качать, получает
+     * более длинное окно: пропавшая сеть — это не мёртвый источник.
+     */
+    private fun stalled(attempt: OfficialApkAttempt, snapshot: Snapshot): Boolean {
+        val now = System.currentTimeMillis()
+        val bytes = snapshot.downloadedBytes
+        val seenId = prefs.getLong(KEY_PROGRESS_ID, -1L)
+        val seenBytes = prefs.getLong(KEY_PROGRESS_BYTES, -1L)
+        val seenAt = prefs.getLong(KEY_PROGRESS_AT, 0L)
+        if (seenId != attempt.downloadId || seenBytes < 0L || bytes < 0L || bytes > seenBytes) {
+            prefs.edit().putLong(KEY_PROGRESS_ID, attempt.downloadId)
+                .putLong(KEY_PROGRESS_BYTES, bytes.coerceAtLeast(0L))
+                .putLong(KEY_PROGRESS_AT, now)
+                .apply()
+            return false
+        }
+        val limit = when {
+            snapshot.status == DownloadManager.STATUS_PENDING && bytes <= 0L -> PENDING_STALL_MS
+            else -> STALL_MS
+        }
+        return now - seenAt >= limit
+    }
 
     private fun isSourceFailure(reason: Int): Boolean = reason in 400..599 || reason in setOf(
         DownloadManager.ERROR_UNHANDLED_HTTP_CODE,

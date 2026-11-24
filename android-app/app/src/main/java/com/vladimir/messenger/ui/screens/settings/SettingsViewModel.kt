@@ -29,6 +29,8 @@ import android.content.IntentFilter
 import android.app.DownloadManager
 import android.os.Build
 import com.vladimir.messenger.ui.update.UpdateDownloadTapGate
+import com.vladimir.messenger.service.UpdateCheckMessage
+import com.vladimir.messenger.service.updateCheckMessage
 
 data class SettingsUiState(
     val displayName: String = "Anonymous",
@@ -492,26 +494,32 @@ class SettingsViewModel @Inject constructor(
             // действительно дошёл: если ни рой, ни сайт не ответили, так и
             // говорим - иначе человек считает версию проверенной, а её просто
             // не спросили.
-            val outcome = runCatching {
-                com.vladimir.messenger.service.UpdateDiagnosticsStore.snapshot(context).outcome
-            }.getOrDefault("")
-            val unreachable = release == null && outcome in setOf(
-                "network_error", "http_error", "invalid_response", "unavailable", "swarm_search_pending",
-            )
+            val facts = runCatching {
+                com.vladimir.messenger.service.UpdateDiagnosticsStore.snapshot(context)
+            }.getOrNull()
+            val outcome = facts?.outcome.orEmpty()
             // Соседи отвечают на `upask` не мгновенно: предложения доедут
             // через пару секунд и карточка обновится сама (StateFlow).
             val neighbors = apkOffers.value.size
-            val message = when {
-                release != null && neighbors > 0 ->
-                    context.getString(R.string.st_found_two, release.version.removePrefix("v"), neighbors)
-                release != null ->
-                    context.getString(R.string.st_new_version_official, release.version.removePrefix("v"))
-                neighbors > 0 ->
-                    context.getString(R.string.st_neighbors_offer)
-                unreachable -> context.getString(R.string.st_check_unreachable)
-                asked > 0 -> context.getString(R.string.st_asked_neighbors, asked)
-                else -> context.getString(R.string.st_no_updates)
+            // Подтверждённая версия - из ответа канала; если его не было, то из
+            // собственной версии телефона (её и называем человеку).
+            val checkedVersion = release?.version?.removePrefix("v")
+                ?: facts?.latestVersion?.removePrefix("v").orEmpty()
+                    .ifBlank { currentVersion.removePrefix("v") }
+            // Выбор текста вынесен в `service/UpdateCheckMessage.kt`: тост
+            // «соседей нет» на телефоне с последней версией сбивал с толку
+            // (владелец, 2026-11-23).
+            val message = when (updateCheckMessage(release != null, neighbors, outcome)) {
+                UpdateCheckMessage.FoundOfficialAndPeers ->
+                    context.getString(R.string.st_found_two, checkedVersion, neighbors)
+                UpdateCheckMessage.FoundOfficial ->
+                    context.getString(R.string.st_new_version_official, checkedVersion)
+                UpdateCheckMessage.FoundPeers -> context.getString(R.string.st_neighbors_offer)
+                UpdateCheckMessage.UpToDate ->
+                    context.getString(R.string.st_up_to_date_checked, checkedVersion)
+                UpdateCheckMessage.Unreachable -> context.getString(R.string.st_check_unreachable)
             }
+            Log.i("SettingsVM", "update check: asked=$asked, offers=$neighbors, outcome=$outcome")
             android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -549,8 +557,17 @@ class SettingsViewModel @Inject constructor(
                 val release = updateChecker.checkForUpdate(current, manual = true, trigger = "official_download_button")
                 _officialRelease.value = release
                 if (release == null) {
-                    val outcome = com.vladimir.messenger.service.UpdateDiagnosticsStore.snapshot(context).outcome
-                    toastIf(context.getString(if (outcome == "up_to_date") R.string.st_no_updates else R.string.st_check_unreachable))
+                    val facts = com.vladimir.messenger.service.UpdateDiagnosticsStore.snapshot(context)
+                    val outcome = facts.outcome
+                    val shownVersion = facts.latestVersion.removePrefix("v")
+                        .ifBlank { current.removePrefix("v") }
+                    toastIf(
+                        if (outcome == "up_to_date") {
+                            context.getString(R.string.st_up_to_date_checked, shownVersion)
+                        } else {
+                            context.getString(R.string.st_check_unreachable)
+                        },
+                    )
                     return@launch
                 }
                 // Пока шла проверка, человек мог запустить приём у соседей.
