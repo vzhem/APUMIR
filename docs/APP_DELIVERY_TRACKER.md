@@ -74,6 +74,15 @@ DEGRADED`, пробуждений push 2 594, «видеоаватары: при
   JVM-тесты `RuntimeHealthTest.coreEventBreakdown*` (2) и
   `PowerActivityReportTest.rendersCoreEventBreakdown…`.
 
+CI ветки на `99f61d2` (Rust-тест предохранителя гоняется в наборе
+`engine::mqtt_cadence::tests`):
+[Build Release APK](https://github.com/vzhem/APUMIR/actions/runs/45333139175),
+[Unit tests (JVM)](https://github.com/vzhem/APUMIR/actions/runs/45333139192),
+[storage/navigation](https://github.com/vzhem/APUMIR/actions/runs/45333139317),
+[prototype](https://github.com/vzhem/APUMIR/actions/runs/45333139207),
+[Firebase preflight](https://github.com/vzhem/APUMIR/actions/runs/45333139380) —
+все зелёные.
+
 
 ### 2026-11-23 (вечер): «Черновик: просыпайся» больше не висит в списке чатов
 
