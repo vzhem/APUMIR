@@ -41,6 +41,13 @@ data class PowerActivitySnapshot(
          * прямо, поэтому следующая правка выбирается по метрике.
          */
         coreEventDetails: List<OperationDetailHealth> = emptyList(),
+        /**
+         * Разбивка фоновых задач WorkManager по именам (см. [WorkLoadLabels]).
+         *
+         * Нужна, потому что `WM.task-1..4` в отчёте `apu-diag/6` — пул потоков,
+         * а не задача: 85 минут CPU нельзя было никому приписать.
+         */
+        workerDetails: List<OperationDetailHealth> = emptyList(),
         chargeCounterUah: Long? = null,
         currentNowUa: Long? = null,
         rxBytesUid: Long? = null,
@@ -109,6 +116,11 @@ data class PowerActivitySnapshot(
                 )
             }
         }
+        // Своя строка вне блока «топ фоновых задач»: задача WorkManager может
+        // работать, пока остальные измерения молчат.
+        WorkLoadLabels.reportLine(workerDetails)?.let { line ->
+            appendLine("фоновые задачи по именам (сумма за всё время процесса): $line")
+        }
         appendLine("В тихом покое растут только MQTT_маяк (~1/мин в малой сети) и входящие кадры; STUN/PEX/прямой_пульс/слухи должны расти только при смене сети или в 15-секундном окне отправки.")
     }
 
@@ -170,6 +182,8 @@ data class PowerActivitySnapshot(
             DiagnosticOperation.PIGGYBACK_FLUSH -> "попутное_окно_15с"
             DiagnosticOperation.PIGGYBACK_TASK -> "попутная_задача"
             DiagnosticOperation.FILE_PUMP_WAIT -> "ожидание_очереди_файлов"
+            // Своё имя у каждой задачи: общий счётчик называет пул, а не задачу.
+            DiagnosticOperation.WORKER -> "фоновые_задачи"
         }
     }
 }

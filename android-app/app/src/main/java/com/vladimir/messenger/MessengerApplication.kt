@@ -34,8 +34,20 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
     @javax.inject.Inject lateinit var deviceIdentities:
         com.vladimir.messenger.data.security.DeviceIdentityCoordinator
 
+    /**
+     * Задачи WorkManager идут через обёртку, которая называет каждый запуск.
+     *
+     * Отчёт `apu-diag/6` (2026-11-24) показал ≈85 минут CPU в четырёх потоках
+     * `WM.task-1..4` — это пул, а не задача, поэтому виновника по отчёту было не
+     * назвать. `MeasuredWorkerFactory` даёт измерению имя класса задачи
+     * (`pushwake`, `maintenance`, …), сама работа не меняется.
+     */
     override val workManagerConfiguration: androidx.work.Configuration
-        get() = androidx.work.Configuration.Builder().setWorkerFactory(workerFactory).build()
+        get() = androidx.work.Configuration.Builder()
+            .setWorkerFactory(
+                com.vladimir.messenger.data.diagnostics.MeasuredWorkerFactory(workerFactory),
+            )
+            .build()
 
     /**
      * Общий ImageLoader Coil С декодером GIF: без него AsyncImage рисует

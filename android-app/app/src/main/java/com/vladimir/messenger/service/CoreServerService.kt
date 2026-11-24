@@ -5,6 +5,7 @@ import com.vladimir.messenger.data.diagnostics.OperationalDiagnostics
 import com.vladimir.messenger.data.diagnostics.OperationalCounter
 import com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics
 import com.vladimir.messenger.data.diagnostics.DiagnosticOperation
+import com.vladimir.messenger.data.diagnostics.ingressStage
 
 import android.app.Notification
 import android.app.NotificationManager
@@ -2007,7 +2008,6 @@ class CoreServerService : Service() {
     }
 
     private fun startEventPolling(recipientId: String) {
-        
         serviceScope.launch {
             while (isActive) {
                 var hasUpcoming = false
@@ -2236,7 +2236,7 @@ class CoreServerService : Service() {
                 // р243: адрес из кэша зеркала (обновляется в цикле) - вызов в
                 // ядро на каждом входящем тормозил разбор очереди.
                 val sealed = SealedWire.isSealed(rawText)
-                val preopened = if (sealed) MessageSealer.open(applicationContext, rawText) else rawText
+                val preopened = if (sealed) ingressStage("msg_open") { MessageSealer.open(applicationContext, rawText) } else rawText
                 if (PushControlIngress.reservedUnlessEpochAvailable(applicationContext, preopened, senderId, rawText.takeIf { sealed }) { acknowledgeEpochPacket(serviceScope, messageId, senderId) }) return
                 val myNodeId = com.vladimir.messenger.data.mirror.MirrorHub.nodeIdCached()
                 if (myNodeId.isNotBlank() && senderId == myNodeId) {
@@ -2259,7 +2259,7 @@ class CoreServerService : Service() {
                 val text = if (sealed) {
                     val opened = preopened
                     if (opened == null) {
-                        val known = MessageSealer.canSeal(applicationContext, senderId)
+                        val known = ingressStage("msg_canseal") { MessageSealer.canSeal(applicationContext, senderId) }
                         // Владелец 2026-10-07: после обмена QR в сети летят СТАРЫЕ копии
                         // со прежним ключом. Если от собеседника только что ЧТО-ТО открылось,
                         // ключ рабочий, а этот конверт — остаток в пути: не тревожим.
@@ -2300,7 +2300,7 @@ class CoreServerService : Service() {
                     com.vladimir.messenger.data.security.KeyDesyncNotice
                         .opened(applicationContext, senderId)
                     if (!com.vladimir.messenger.data.reply.DirectReplyWire.isPacket(opened)) try {
-                        rememberOpenedMessageBinding(fileTransferRouter, senderId, rawText)
+                        ingressStage("msg_bind") { rememberOpenedMessageBinding(fileTransferRouter, senderId, rawText) }
                     } catch (error: Exception) {
                         Log.w(TAG, "opened message binding learn failed: ${error.message}")
                     }

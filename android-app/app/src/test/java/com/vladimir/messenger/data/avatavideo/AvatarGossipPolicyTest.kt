@@ -1,5 +1,6 @@
 package com.vladimir.messenger.data.avatavideo
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -83,6 +84,18 @@ class AvatarGossipPolicyTest {
             "записи нет вовсе — пишем",
             AvatarGossipPolicy.metaRewriteNeeded(t0, true, 0L),
         )
+    }
+
+    @Test
+    fun `report delta separates lifetime numbers from the window`() {
+        // Отчёт 2026-11-24 14:59: «не ушло сразу» = 49 356 — это НАКОПЛЕННОЕ
+        // число, и его прочитали как 13 минут повторов. Прирост и окно
+        // считаются отдельно, поэтому цифра «за всё время» больше не врёт.
+        assertEquals(2L, AvatarGossipPolicy.deltaSince(49_356L, 49_354L))
+        assertEquals("сброс настроек не даёт отрицательного прироста", 0L, AvatarGossipPolicy.deltaSince(10L, 90L))
+        assertEquals(13L, AvatarGossipPolicy.reportWindowMinutes(t0 + 13 * 60_000, t0))
+        assertEquals("первого отчёта ещё не было", 0L, AvatarGossipPolicy.reportWindowMinutes(t0, 0L))
+        assertEquals("часы перевели назад — окна нет", 0L, AvatarGossipPolicy.reportWindowMinutes(t0, t0 + 60_000))
     }
 
     @Test

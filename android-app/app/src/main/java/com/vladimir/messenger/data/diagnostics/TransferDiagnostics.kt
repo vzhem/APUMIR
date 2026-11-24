@@ -519,7 +519,11 @@ object TransferDiagnostics {
         return power.render(
             piggyback = piggyback,
             operations = operations,
-            coreEventDetails = RuntimeDiagnostics.operations.detailSnapshot(DiagnosticOperation.CORE_EVENTS),
+            // 8, а не 5: рядом с типами событий теперь стоят подшаги
+            // `message_received` (`msg_open`, `msg_canseal`, `msg_bind`), и при
+            // прежнем потолке самый дорогой подшаг мог не попасть в отчёт.
+            coreEventDetails = RuntimeDiagnostics.operations.detailSnapshot(DiagnosticOperation.CORE_EVENTS, limit = 8),
+            workerDetails = RuntimeDiagnostics.operations.detailSnapshot(DiagnosticOperation.WORKER, limit = 8),
             chargeCounterUah = chargeUah,
             currentNowUa = currentNowUa,
             rxBytesUid = rxBytes,

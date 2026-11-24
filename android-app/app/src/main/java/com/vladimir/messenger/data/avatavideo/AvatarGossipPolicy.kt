@@ -73,6 +73,25 @@ object AvatarGossipPolicy {
     fun counterFlushDue(nowMs: Long, lastFlushAtMs: Long): Boolean =
         intervalPassed(nowMs, lastFlushAtMs, COUNTER_FLUSH_MS)
 
+    /**
+     * Сколько минут прошло с прошлого отчёта; снимка нет или часы назад — 0.
+     *
+     * Нужно, чтобы рядом с числами «за всё время» стояло окно, к которому они
+     * НЕ относятся: в отчёте `apu-diag/6` (2026-11-24) владелец прочитал
+     * накопленные 49 356 «не ушло сразу» как 49 356 новых повторов за 13
+     * минут, тогда как за эти 13 минут прибавилось два.
+     */
+    fun reportWindowMinutes(nowMs: Long, previousAtMs: Long): Long =
+        if (previousAtMs <= 0L || nowMs < previousAtMs) 0L else (nowMs - previousAtMs) / 60_000L
+
+    /**
+     * Прирост счётчика с прошлого отчёта.
+     *
+     * Отрицательный прирост не показываем: настройки могли сбросить, и «−2000»
+     * читалось бы как поломка обмена, которой не было.
+     */
+    fun deltaSince(current: Long, previous: Long): Long = (current - previous).coerceAtLeast(0L)
+
     private fun intervalPassed(nowMs: Long, atMs: Long, intervalMs: Long): Boolean =
         atMs <= 0L || nowMs < atMs || nowMs - atMs >= intervalMs
 }
