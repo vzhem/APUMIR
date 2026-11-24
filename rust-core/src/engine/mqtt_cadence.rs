@@ -5,6 +5,27 @@ use std::time::{Duration, Instant};
 const PRESENCE_INTERVAL: Duration = Duration::from_secs(60);
 const GOSSIP_INTERVAL: Duration = Duration::from_secs(300);
 
+/// Пауза между кругами переоффера своего недоставленного, в секундах.
+///
+/// Отчёт CUBOT KINGKONG 9 (2026-11-23, 3 ч 23 мин): `MQTT REQUEST TIMEOUT ...
+/// after 5000 ms` шёл потоком, канал не разгребается (`channel full (eventloop
+/// not draining)`), а круг из 32 записей шёл каждые 10 секунд — каждая запись
+/// стоила до 5 секунд ожидания на телефоне, который и без того держал ядро.
+/// Пока канал стоит, пауза удваивается до пяти минут; первая же удачная
+/// публикация (или появление собеседника в presence) возвращает 10 секунд.
+/// Сообщения при этом не теряются: они лежат в durable-очереди до квитанции.
+#[must_use]
+pub(super) fn own_reoffer_interval_secs(fail_streak: u32) -> u64 {
+    match fail_streak {
+        0 => 10,
+        1 => 20,
+        2 => 40,
+        3 => 80,
+        4 => 160,
+        _ => 300,
+    }
+}
+
 pub(super) struct MqttCadence {
     last_presence: Instant,
     last_gossip: Instant,
@@ -49,6 +70,28 @@ mod tests {
         assert!(!cadence.take_gossip(start + Duration::from_secs(299)));
         assert!(cadence.take_gossip(start + GOSSIP_INTERVAL));
         assert!(!cadence.take_gossip(start + GOSSIP_INTERVAL));
+    }
+
+    #[test]
+    fn own_reoffer_backoff_doubles_while_the_channel_is_stuck() {
+        // Стоящий канал не должен штурмоваться каждые 10 секунд: каждая
+        // попытка публикации ждёт до 5 секунд (отчёт CUBOT KINGKONG 9).
+        assert_eq!(own_reoffer_interval_secs(0), 10);
+        assert_eq!(own_reoffer_interval_secs(1), 20);
+        assert_eq!(own_reoffer_interval_secs(2), 40);
+        assert_eq!(own_reoffer_interval_secs(3), 80);
+        assert_eq!(own_reoffer_interval_secs(4), 160);
+        // Дальше — потолок: недоставленное лежит в durable-очереди, presence
+        // сбрасывает счётчик и доставляет сразу.
+        assert_eq!(own_reoffer_interval_secs(5), 300);
+        assert_eq!(own_reoffer_interval_secs(u32::MAX), 300);
+        let mut previous = 0;
+        for streak in 0..64 {
+            let interval = own_reoffer_interval_secs(streak);
+            assert!(interval >= previous, "пауза не должна убывать: {streak}");
+            assert!(interval <= 300, "пауза не должна превышать потолок: {streak}");
+            previous = interval;
+        }
     }
 
     #[test]

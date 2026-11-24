@@ -61,8 +61,8 @@ DEGRADED`, пробуждений push 2 594, «видеоаватары: при
 - **предохранитель переоффера**: первая же неудачная публикация в круге
   обрывает круг, пауза между кругами 10 → 20 → 40 → 80 → 160 → 300 с и
   возвращается к 10 с после удачной публикации или появления собеседника
-  (`P2PCore::own_reoffer_interval_secs`, Rust-тест
-  `own_reoffer_backoff_doubles_while_mqtt_channel_is_stuck`) — канал больше не
+  (`engine::mqtt_cadence::own_reoffer_interval_secs`, Rust-тест
+  `own_reoffer_backoff_doubles_while_the_channel_is_stuck`) — канал больше не
   штурмуется каждые 10 секунд, пока он стоит;
 - **отказы MQTT больше не пишутся строкой на каждый случай**:
   `MQTT REQUEST TIMEOUT/ERROR`, `MQTT SECONDARY REQUEST TIMEOUT` и

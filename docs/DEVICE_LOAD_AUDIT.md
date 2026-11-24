@@ -100,8 +100,9 @@
   остальные записи упрутся в те же 5 секунд), а пауза между кругами растёт
   ступенями 10 → 20 → 40 → 80 → 160 → 300 с и возвращается к 10 с после
   удачной публикации или появления собеседника в presence
-  (`P2PCore::own_reoffer_interval_secs`, тест
-  `own_reoffer_backoff_doubles_while_mqtt_channel_is_stuck`). Сообщения при
+  (`engine::mqtt_cadence::own_reoffer_interval_secs`, тест
+  `own_reoffer_backoff_doubles_while_the_channel_is_stuck` в
+  `engine::mqtt_cadence::tests` — этот набор CI запускает). Сообщения при
   этом не теряются: они лежат в durable-очереди до квитанции.
 - **Отказы MQTT больше не пишутся строкой на каждый случай.**
   `MQTT REQUEST TIMEOUT/ERROR`, `MQTT SECONDARY REQUEST TIMEOUT` и
