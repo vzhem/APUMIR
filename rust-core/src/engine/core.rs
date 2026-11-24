@@ -1312,6 +1312,9 @@ impl P2PCore {
                 let policy_mqtt = Arc::clone(&self.swarm_first);
                 let activity_mqtt = Arc::clone(&self.outgoing_activity);
                 let custody_hold_mqtt = Arc::clone(&self.custody_hold);
+                // Посредничество для чужих сообщений решается приложением
+                // (зарядка + Wi-Fi): цикл MQTT читает флаг на каждом чужом кадре.
+                let foreign_transit_mqtt = Arc::clone(&self.foreign_transit_allowed);
                 let activity_mdns = Arc::clone(&self.outgoing_activity);
                 std::thread::spawn(move || {
                     let rt = tokio::runtime::Builder::new_current_thread()
@@ -1337,6 +1340,7 @@ impl P2PCore {
                             policy_mqtt,
                             activity_mqtt,
                             custody_hold_mqtt,
+                            foreign_transit_mqtt,
                         ).await;
                     });
                 });
@@ -3018,6 +3022,7 @@ impl P2PCore {
         policy: Arc<SwarmFirstPolicy>,
         outgoing_activity: Arc<super::outgoing_activity::OutgoingActivityGate>,
         custody_hold: Arc<CustodyHold>,
+        foreign_transit_allowed: Arc<std::sync::atomic::AtomicBool>,
     ) {
         use crate::network::mqtt_liveness::next_mqtt_restart_backoff_secs;
         use crate::network::mqtt_overflow::MQTT_LOSS_INTOLERANT_INBOX_CAPACITY;
@@ -4180,8 +4185,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                                 // зависит от того, работает ли телефон
                                                 // посредником.
                                                 let transit_allowed = is_own_origin
-                                                    || self
-                                                        .foreign_transit_allowed
+                                                    || foreign_transit_allowed
                                                         .load(std::sync::atomic::Ordering::Acquire);
                                                 if !transit_allowed {
                                                     let seen = FOREIGN_TRANSIT_SKIPPED
