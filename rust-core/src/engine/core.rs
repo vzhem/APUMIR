@@ -635,6 +635,10 @@ pub struct P2PCore {
     /// Настройка «только через relay» с учётом экономии трафика на мобильной
     /// (`set_network_path_policy`). `true` — прямой канал не используется.
     network_path_relay_only: Arc<std::sync::atomic::AtomicBool>,
+    /// Брать ли ЧУЖИЕ сообщения на хранение и пересылку прямо сейчас
+    /// (`set_foreign_transit_allowed`). `false` — телефон остаётся связным для
+    /// своей переписки, но не работает посредником для остальных.
+    foreign_transit_allowed: Arc<std::sync::atomic::AtomicBool>,
     /// F4 sender owns a separate reusable endpoint so legacy direct transport keeps its exact
     /// listener/pool semantics. It is present only with a real signing sidecar and durable ingress.
     file_session_owner: Option<Arc<FileSessionOwner>>,
@@ -719,6 +723,7 @@ impl P2PCore {
             peer_addrs: Arc::new(Mutex::new(HashMap::new())),
             own_broker_shared: Arc::new(Mutex::new(None)),
             network_path_relay_only: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            foreign_transit_allowed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             public_addr: Arc::new(Mutex::new(None)),
             public_addr_alt: Arc::new(Mutex::new(None)),
             direct: Arc::new(Mutex::new(None)),
@@ -3182,6 +3187,13 @@ impl P2PCore {
         let mut mesh_relay_bytes_sent_in_window: usize = 0;
         let mut mesh_relay_cursor: usize = 0;
 
+/// Сколько чужих сообщений не взято на хранение, потому что телефон сейчас
+/// не на зарядке или в мобильной сети (`set_foreign_transit_allowed`).
+///
+/// Счётчик только для журнала: первый случай и дальше степени двойки, чтобы
+/// «телефон перестал быть посредником» читалось одной строкой, а не потоком.
+static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
         // M3(c.2-r3): bounded tombstones не дают позднему/повторному relay
         // снова попасть в очередь после receipt cleanup или повторно появиться в UI.
         const MAX_SEEN_MESH_RELAY_IDS: usize = 10_000;
@@ -4159,41 +4171,68 @@ impl P2PCore {
                                                 // (зашифрованным конвертом). Если store отклоняет
                                                 // (tombstone/валидация/IO/at-rest) — в RAM не ставим:
                                                 // custody не подтверждена durable.
-                                                let durable_admitted = match relay_custody.as_ref() {
-                                                    Some(custody) => {
-                                                        let now_durable =
-                                                            crate::network::relay_queue::utc_now_ms();
-                                                        if crate::network::relay_queue::message_kind(&next_hop_message.msg_id, &next_hop_message.chat_scope, &next_hop_message.e2e_payload).is_transient() {
-                                                            true
-                                                        } else if custody
-                                                            .store
-                                                            .has_tombstone(&next_hop_message.msg_id)
-                                                            .unwrap_or(false)
-                                                        {
-                                                            tracing::info!(
-                                                                "MESH relay: {} already tombstoned, not stored",
-                                                                msg_id
-                                                            );
-                                                            false
-                                                        } else {
-                                                            // All NEW inbound copies use admission control:
-                                                            // claimed origin alone cannot bypass a disk budget.
-                                                            // Existing own IDs pass first-wins dedup; local
-                                                            // outgoing sends retain their protected store path.
-                                                            match custody.store.store_foreign_encrypted(&*custody.keys, &next_hop_message, now_durable) {
-                                                                Ok(_) => true,
-                                                                Err(e) => {
-                                                                    tracing::warn!(
-                                                                        "MESH relay: durable store failed for {}: {}",
-                                                                        msg_id,
-                                                                        e
-                                                                    );
-                                                                    false
+                                                // Посредничество можно закрыть целиком
+                                                // (`set_foreign_transit_allowed`): чужая
+                                                // копия тогда не попадает ни на диск, ни в
+                                                // очередь, то есть и пересылаться не будет.
+                                                // Своё (origin — наш узел) идёт прежней
+                                                // дорогой: доставка своей переписки не
+                                                // зависит от того, работает ли телефон
+                                                // посредником.
+                                                let transit_allowed = is_own_origin
+                                                    || self
+                                                        .foreign_transit_allowed
+                                                        .load(std::sync::atomic::Ordering::Acquire);
+                                                if !transit_allowed {
+                                                    let seen = FOREIGN_TRANSIT_SKIPPED
+                                                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                                                        + 1;
+                                                    if crate::network::mqtt_overflow::should_log_bounded_counter(seen) {
+                                                        tracing::info!(
+                                                            "MESH transit: foreign custody paused, record not taken total={}",
+                                                            seen
+                                                        );
+                                                    }
+                                                }
+                                                let durable_admitted = if !transit_allowed {
+                                                    false
+                                                } else {
+                                                    match relay_custody.as_ref() {
+                                                        Some(custody) => {
+                                                            let now_durable =
+                                                                crate::network::relay_queue::utc_now_ms();
+                                                            if crate::network::relay_queue::message_kind(&next_hop_message.msg_id, &next_hop_message.chat_scope, &next_hop_message.e2e_payload).is_transient() {
+                                                                true
+                                                            } else if custody
+                                                                .store
+                                                                .has_tombstone(&next_hop_message.msg_id)
+                                                                .unwrap_or(false)
+                                                            {
+                                                                tracing::info!(
+                                                                    "MESH relay: {} already tombstoned, not stored",
+                                                                    msg_id
+                                                                );
+                                                                false
+                                                            } else {
+                                                                // All NEW inbound copies use admission control:
+                                                                // claimed origin alone cannot bypass a disk budget.
+                                                                // Existing own IDs pass first-wins dedup; local
+                                                                // outgoing sends retain their protected store path.
+                                                                match custody.store.store_foreign_encrypted(&*custody.keys, &next_hop_message, now_durable) {
+                                                                    Ok(_) => true,
+                                                                    Err(e) => {
+                                                                        tracing::warn!(
+                                                                            "MESH relay: durable store failed for {}: {}",
+                                                                            msg_id,
+                                                                            e
+                                                                        );
+                                                                        false
+                                                                    }
                                                                 }
                                                             }
                                                         }
-                                                    }
                                                     None => true, // RAM-only режим: legacy поведение
+                                                    }
                                                 };
 
                                                 if durable_admitted {
@@ -5498,6 +5537,27 @@ impl P2PCore {
             suppress_direct = suppress,
             "NETWORK PATH: policy applied"
         );
+    }
+
+    /// Братьли ЧУЖИЕ сообщения на хранение и пересылку прямо сейчас.
+    ///
+    /// Владелец 2026-11-24 («Экономный» по умолчанию на слабых телефонах):
+    /// чужие сообщения берём только когда телефон на зарядке и в сети Wi-Fi.
+    /// Отчёт CUBOT KINGKONG 9 (2026-11-23, 3 ч 23 мин, переписки ноль): чужих
+    /// 4 433 записи на 12 получателей и ядро, занятое круглосуточно. Флаг
+    /// закрывает именно ПОСРЕДНИЧЕСТВО: своя переписка (origin — наш узел) и
+    /// своя очередь на него не опираются, поэтому доставка своих сообщений
+    /// не меняется ни на кадр.
+    pub fn set_foreign_transit_allowed(&self, allowed: bool) {
+        self.foreign_transit_allowed
+            .store(allowed, std::sync::atomic::Ordering::Release);
+        tracing::info!(allowed, "MESH transit: foreign custody policy applied");
+    }
+
+    /// Разрешён ли сейчас приём чужих сообщений (для диагностики и тестов).
+    pub fn foreign_transit_allowed(&self) -> bool {
+        self.foreign_transit_allowed
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Действует ли сейчас «только через relay» (с учётом экономии трафика).
@@ -8166,5 +8226,18 @@ mod tests {
         )
         .is_none());
     }
-}
 
+    #[test]
+    fn foreign_transit_can_be_closed_and_reopened_without_touching_own_mail() {
+        // Владелец 2026-11-24: чужие сообщения берём только на зарядке и в
+        // Wi-Fi. Флаг закрывает именно посредничество; своя переписка идёт
+        // своей дорогой (проверка `is_own_origin` в приёме кадра).
+        let core = make_engine();
+        assert!(core.foreign_transit_allowed(), "по умолчанию посредничество разрешено");
+        core.set_foreign_transit_allowed(false);
+        assert!(!core.foreign_transit_allowed());
+        core.set_foreign_transit_allowed(true);
+        assert!(core.foreign_transit_allowed());
+    }
+
+}

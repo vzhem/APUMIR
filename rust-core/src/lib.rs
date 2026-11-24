@@ -328,6 +328,23 @@ impl P2PCoreHandle {
             .set_network_path_policy(relay_only, save_traffic, metered)
     }
 
+    /// Брать ли ЧУЖИЕ сообщения на хранение и пересылку прямо сейчас.
+    ///
+    /// Решает приложение: оно знает про зарядку и тариф, ядро — нет. `false`
+    /// закрывает посредничество (чужая копия не попадает ни на диск, ни в
+    /// очередь), но не трогает свою переписку: её дорога не меняется.
+    pub fn set_foreign_transit_allowed(&self, allowed: bool) {
+        self.inner
+            .read()
+            .unwrap()
+            .set_foreign_transit_allowed(allowed)
+    }
+
+    /// Разрешён ли приём чужих сообщений сейчас (для диагностики).
+    pub fn foreign_transit_allowed(&self) -> bool {
+        self.inner.read().unwrap().foreign_transit_allowed()
+    }
+
     /// Действует ли сейчас запрет прямого канала (для диагностики).
     pub fn direct_channel_blocked(&self) -> bool {
         self.inner.read().unwrap().network_path_suppresses_direct()

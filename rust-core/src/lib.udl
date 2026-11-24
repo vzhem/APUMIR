@@ -269,6 +269,11 @@ interface P2PCoreHandle {
     // Часть 2 (устойчивость сети): «только через relay» и «экономия трафика»
     // на мобильной. `metered` присылает приложение: ядро не видит тариф.
     void set_network_path_policy(boolean relay_only, boolean save_traffic, boolean metered);
+    // Посредничество: брать ли ЧУЖИЕ сообщения на хранение и пересылку.
+    // `false` — телефон связен для своей переписки, но не работает
+    // посредником. Решает приложение: оно видит зарядку и тариф.
+    void set_foreign_transit_allowed(boolean allowed);
+    boolean foreign_transit_allowed();
     boolean direct_channel_blocked();
     // Kill-switch IPv6 из настроек: false - приложение работает только по IPv4
     // (выбор адресов, публикация в mDNS/QR, привязка сокетов). Действует сразу.
