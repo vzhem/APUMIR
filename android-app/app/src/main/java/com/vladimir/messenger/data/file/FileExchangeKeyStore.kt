@@ -187,6 +187,7 @@ object FileExchangeKeyStore {
         // Импортированная копия заменяет прежние ключи: держать старый секрет в
         // памяти нельзя, иначе первые сообщения уйдут старым ключом.
         forgetCachedKeys()
+        true
     } catch (error: Exception) {
         lastImportError = describe(error)
         false
