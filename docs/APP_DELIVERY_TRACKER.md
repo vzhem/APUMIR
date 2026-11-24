@@ -166,6 +166,16 @@ latest stable release» остановил ту сборку на первом �
 это durable-очередь, её смысл донести позже; снятие по возрасту означало бы
 потерю переписки.
 
+Проверки PR [158](https://github.com/vzhem/APUMIR/pull/158) на `0a4301d` — всё
+зелёное: `cargo check + uniffi contract` (включая `cargo test --lib`: маркер
+`scripts/ci/tests-blocking` на месте, тест `routable_targets_…` прошёл),
+[build](https://github.com/vzhem/APUMIR/actions/runs/45468664170) — success,
+unit-tests, android lint, android-storage, prototype, client-config — success.
+Попутно найден провал, который не ловился раньше: шаг «local-first chat history»
+(изолированная компиляция Kotlin) живёт только в PR, а `PowerActivityReport.kt`
+из v11.74.567 ссылался на `WorkLoadLabels`, которого в списке файлов не было —
+добавлен в `scripts/ci/check-chat-history.sh`.
+
 ### 2026-11-24 (ночь): почему телефон в простое держал ядро — разбор отчёта v11.74.564
 
 Владелец: «посмотри логи и найди, почему телефон сильно нагружен; нужно, чтобы
