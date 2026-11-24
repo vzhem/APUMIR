@@ -19,7 +19,8 @@ class AvatarGossipPolicyTest {
     @Test
     fun `first sweep always runs and then waits the full interval`() {
         assertTrue(AvatarGossipPolicy.sweepDue(t0, 0L))
-        assertTrue(AvatarGossipPolicy.sweepDue(t0, t0))
+        // Обход только что был — второй сразу не нужен.
+        assertFalse(AvatarGossipPolicy.sweepDue(t0, t0))
         assertFalse(AvatarGossipPolicy.sweepDue(t0 + 1, t0))
         assertFalse(
             AvatarGossipPolicy.sweepDue(
