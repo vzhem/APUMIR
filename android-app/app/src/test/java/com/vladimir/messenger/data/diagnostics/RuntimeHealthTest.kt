@@ -158,7 +158,8 @@ class RuntimeHealthTest {
             now += 5
             tracker.finish(ticket, DiagnosticOutcome.OK)
         }
-        // Ожидание очереди файлов — другая операция, в разбивку не попадает.
+        // Ожидание очереди файлов — своя операция: её разбивка отдельная и не
+        // подмешивается в «события ядра».
         val wait = tracker.begin(DiagnosticOperation.FILE_PUMP_WAIT, "periodic")
         now += 900
         tracker.finish(wait, DiagnosticOutcome.OK, durationMs = 900)
@@ -171,7 +172,10 @@ class RuntimeHealthTest {
         assertEquals(100L, breakdown[0].maxMs)
         assertEquals("peer_discovered", breakdown[1].detail)
         assertEquals(20L, breakdown[1].totalMs)
-        assertTrue(tracker.detailSnapshot(DiagnosticOperation.FILE_PUMP_WAIT).isEmpty())
+        val waitBreakdown = tracker.detailSnapshot(DiagnosticOperation.FILE_PUMP_WAIT)
+        assertEquals(1, waitBreakdown.size)
+        assertEquals("periodic", waitBreakdown[0].detail)
+        assertEquals(900L, waitBreakdown[0].totalMs)
         // Потолок: метки сверх лимита не растят память, но и не прячутся молча.
         assertEquals(0L, tracker.droppedDetails)
     }
