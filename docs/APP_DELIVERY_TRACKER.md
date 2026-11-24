@@ -3,7 +3,7 @@
 > Этот файл ведёт ИИ-агент. Владелец проекта в ветках не разбирается и ожидает,
 > что всё сделанное работает в приложении. Обновляй статусы после каждого изменения.
 >
-> **Текущий выпуск:** [v11.74.564](https://github.com/vzhem/APUMIR/releases/tag/v11.74.564) (Latest, тег на `main` = `564bf7f`) — обновления и черновики ведут себя предсказуемо. Сборка `45298603407` — success, APK 79 091 749 Б, `app-full.apk` 235 400 391 Б, 13 файлов. **Сайт всё ещё на v11.74.563:** `45302336864` упал на «Upload release files to apu.clan.su», а `45316735115` завершился успешно, но ВСЕ шаги загрузки в нём пропущены (workflow_run от сборки ветки — no-op). Нужен ручной запуск «Publish release to official site» с тегом из UI Actions.
+> **Текущий выпуск:** [v11.74.565](https://github.com/vzhem/APUMIR/releases/tag/v11.74.565) (Latest, тег на ветке `arena/a24039bc-apumir` = `b015675`) — меньше работы в фоне. Сборка по тегу `45346566846` — success, APK 79 140 901 Б, `app-full.apk` 235 449 543 Б, 13 файлов. **Сайт обновлён автоматически:** прогон [45349366542](https://github.com/vzhem/APUMIR/actions/runs/45349366542) прошёл все шаги, включая «Upload release files to apu.clan.su» и «Verify actual public site bytes». Текст описания одобрен владельцем до публикации (`docs/RELEASE_NOTES_v11.74.565.md`).
 >
 > **Предыдущий выпуск:** [v11.74.563](https://github.com/vzhem/APUMIR/releases/tag/v11.74.563) — делиться стало удобнее: приглашения уходят внутрь APU, пересылка сразу нескольким друзьям.
 
@@ -85,6 +85,12 @@ DEGRADED`, пробуждений push 2 594, «видеоаватары: при
   (`EpochRequestGate.requestWindowMs`, JVM-тест
   `anUnansweredPairIsAskedLessAndLessOften`); в снимке это
   `просьб_об_эпохе=649` за 3 ч 23 мин при нулевой переписке.
+
+CI ветки на `005f353`:
+[Build APK](https://github.com/vzhem/APUMIR/actions/runs/45346784582),
+[JVM](https://github.com/vzhem/APUMIR/actions/runs/45346784650),
+[storage/navigation](https://github.com/vzhem/APUMIR/actions/runs/45346784675),
+[prototype](https://github.com/vzhem/APUMIR/actions/runs/45346784556) — зелёные.
 
 CI ветки на `99f61d2` (Rust-тест предохранителя гоняется в наборе
 `engine::mqtt_cadence::tests`):
