@@ -117,6 +117,43 @@ class PowerActivityReportTest {
         )
     }
 
+    /**
+     * Самоконтроль нагрузки обязан быть виден в отчёте.
+     *
+     * Владелец 2026-11-24: серверный телефон «выполняет весь процесс, но тоже
+     * себя контролирует». Проверить это можно только цифрами в отчёте: без
+     * строки контроль остался бы обещанием.
+     */
+    @Test
+    fun governorLineShowsBudgetDecisionAndReason() {
+        val rendered = PowerActivitySnapshot().render(
+            piggyback = OutgoingPiggybackPolicy().snapshot(5_000L),
+            operations = emptyList(),
+            loadGovernor = PowerActivitySnapshot.LoadGovernorLine(
+                serverMode = true,
+                budgetPercent = 60,
+                loadPercent = 74,
+                throttled = true,
+                reason = "нагрузка 74% выше бюджета 60%",
+                yields = 3,
+            ),
+        )
+        assertTrue(rendered.contains("самоконтроль нагрузки: сервер=true · бюджет=60%"))
+        assertTrue(rendered.contains("окно=74% · состояние=уступаем чужие копии"))
+        assertTrue(rendered.contains("(нагрузка 74% выше бюджета 60%)"))
+        assertTrue(rendered.contains("уступал раз=3"))
+    }
+
+    /** Нет замера — нет строки: выдумывать «0 % и всё хорошо» запрещено. */
+    @Test
+    fun governorLineIsAbsentUntilMeasured() {
+        val rendered = PowerActivitySnapshot().render(
+            piggyback = OutgoingPiggybackPolicy().snapshot(5_000L),
+            operations = emptyList(),
+        )
+        assertFalse(rendered.contains("самоконтроль нагрузки"))
+    }
+
     @Test
     fun emptyLogcatProducesHonestFallbackWithoutFabricatingCounters() {
         val parsed = PowerActivitySnapshot.parseLatest(emptyList())

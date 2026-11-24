@@ -52,8 +52,25 @@ data class PowerActivitySnapshot(
         currentNowUa: Long? = null,
         rxBytesUid: Long? = null,
         txBytesUid: Long? = null,
+        /**
+         * Самоконтроль нагрузки ([com.vladimir.messenger.data.swarm.LoadGovernor]):
+         * режим «Я сервер», бюджет, нагрузка последнего окна и текущее решение.
+         *
+         * Владелец 2026-11-24: серверный телефон должен «выполнять весь процесс,
+         * но тоже себя контролировать». По этой строке видно, что контроль
+         * работает, а не обещан.
+         */
+        loadGovernor: LoadGovernorLine? = null,
     ): String = buildString {
         appendLine("[расход энергии по узлам]")
+        loadGovernor?.let { governor ->
+            appendLine(
+                "самоконтроль нагрузки: сервер=${governor.serverMode} · бюджет=${governor.budgetPercent}% · " +
+                    "окно=${governor.loadPercent}% · состояние=" +
+                    (if (governor.throttled) "уступаем чужие копии" else "работаем полностью") +
+                    " (${governor.reason}) · уступал раз=${governor.yields}",
+            )
+        }
         if (chargeCounterUah != null || currentNowUa != null || rxBytesUid != null || txBytesUid != null) {
             appendLine(
                 "battery_charge_uah=${chargeCounterUah ?: -1} · battery_current_now_ua=${currentNowUa ?: -1} · " +
@@ -123,6 +140,19 @@ data class PowerActivitySnapshot(
         }
         appendLine("В тихом покое растут только MQTT_маяк (~1/мин в малой сети) и входящие кадры; STUN/PEX/прямой_пульс/слухи должны расти только при смене сети или в 15-секундном окне отправки.")
     }
+
+    /**
+     * Строка самоконтроля: всё уже посчитано [com.vladimir.messenger.data.swarm.ForeignTransitGovernor].
+     * Отдельный тип, чтобы форматирование проверялось JVM-тестом без Android.
+     */
+    data class LoadGovernorLine(
+        val serverMode: Boolean,
+        val budgetPercent: Int,
+        val loadPercent: Int,
+        val throttled: Boolean,
+        val reason: String,
+        val yields: Long,
+    )
 
     companion object {
         private const val MARKER = "APU_POWER:"

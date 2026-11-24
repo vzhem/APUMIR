@@ -88,6 +88,10 @@ object FileExchangeKeyStore {
                 candidate
             }
         }
+        forgetCachedKeys()
+        // Сразу заполняем кеш привязкой, которую только что проверили: первый
+        // же входящий конверт не должен снова читать файл и проверять подпись.
+        cachedPublicBinding = binding.copyOf()
         val bindingPublic = fileExchangeBindingPublicKey(binding)
         Diagnostics(
             nodeId = legacyNodeId,
@@ -98,19 +102,69 @@ object FileExchangeKeyStore {
         null
     }
 
+    /**
+     * Публичная привязка — с кешем на процесс.
+     *
+     * Отчёт CUBOT KINGKONG X (2026-11-24 21:04): `msg_open` 227 405 мс на 4 830
+     * вскрытий (≈47 мс на кадр). Здесь на КАЖДЫЙ вскрытый конверт читался файл
+     * настроек, делался base64 и **проверялась подпись Ed25519** — то есть
+     * проверка ключа, который не меняется, стоила как вся криптография кадра.
+     * Подпись проверяется один раз; дальше отдаётся копия (вызывающие вправе
+     * её менять и затирать).
+     */
     @Synchronized
-    fun publicBinding(context: Context): ByteArray? = try {
-        val encoded = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(PUBLIC_BINDING, null) ?: return null
-        require(encoded.length <= MAX_ENCODED_BINDING)
-        Base64.decode(encoded, Base64.NO_WRAP).also { check(verifyFileExchangeBinding(it)) }
-    } catch (_: Exception) {
-        null
+    fun publicBinding(context: Context): ByteArray? {
+        cachedPublicBinding?.let { return it.copyOf() }
+        val verified = try {
+            val encoded = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(PUBLIC_BINDING, null) ?: return null
+            require(encoded.length <= MAX_ENCODED_BINDING)
+            Base64.decode(encoded, Base64.NO_WRAP).also { check(verifyFileExchangeBinding(it)) }
+        } catch (_: Exception) {
+            return null
+        }
+        cachedPublicBinding = verified.copyOf()
+        return verified
+    }
+
+    /** Проверенная привязка на процесс; сбрасывается там, где меняются ключи. */
+    @Volatile private var cachedPublicBinding: ByteArray? = null
+
+    /** Развёрнутый секрет на процесс: Keystore-обёртка снимается один раз. */
+    @Volatile private var cachedSecret: ByteArray? = null
+
+    /**
+     * Открыть секрет один раз на процесс, а не на каждое сообщение.
+     *
+     * Отчёт 2026-11-24 21:04: вскрытие конверта и запечатывание своего письма
+     * снимали обёртку Keystore КАЖДЫЙ раз (`loadExisting`, AES-GCM через
+     * Keystore) — а это самая дорогая часть пути, при 4 830 вскрытиях за 1 ч 24
+     * мин. Секрет возвращается КОПИЕЙ: вызывающие затирают его в `finally`, и
+     * затирание копии не должно ломать следующее сообщение.
+     */
+    private fun secretForProcess(context: Context): ByteArray {
+        cachedSecret?.let { return it.copyOf() }
+        val loaded = loadExistingWithCandidates(context.applicationContext)
+        cachedSecret = loaded.copyOf()
+        return loaded
+    }
+
+    /** Ключи сменились (импорт копии, новый секрет) — кеши недействительны. */
+    @Synchronized
+    fun forgetCachedKeys() {
+        cachedSecret?.fill(0)
+        cachedSecret = null
+        cachedPublicBinding = null
     }
 
     @Synchronized
     fun <T> withExistingSecret(context: Context, operation: (ByteArray) -> T): T {
-        val secret = loadExisting(context.applicationContext)
+        val secret = try {
+            secretForProcess(context)
+        } catch (error: Exception) {
+            cachedSecret = null
+            throw error
+        }
         return try { operation(secret) } finally { secret.fill(0) }
     }
 
@@ -130,6 +184,9 @@ object FileExchangeKeyStore {
         val encoded = wrap(secret, resolveWrapKey(context.applicationContext))
         check(encoded.length <= MAX_ENCODED_SECRET)
         prefs.edit().putString(WRAPPED_SECRET, encoded).commit()
+        // Импортированная копия заменяет прежние ключи: держать старый секрет в
+        // памяти нельзя, иначе первые сообщения уйдут старым ключом.
+        forgetCachedKeys()
     } catch (error: Exception) {
         lastImportError = describe(error)
         false

@@ -528,6 +528,18 @@ object TransferDiagnostics {
             currentNowUa = currentNowUa,
             rxBytesUid = rxBytes,
             txBytesUid = txBytes,
+            loadGovernor = runCatching {
+                val governor = com.vladimir.messenger.data.swarm.ForeignTransitGovernor.snapshot()
+                PowerActivitySnapshot.LoadGovernorLine(
+                    serverMode = runCatching { com.vladimir.messenger.data.swarm.ServerMode.isEnabled(context) }
+                        .getOrDefault(false),
+                    budgetPercent = governor.budgetPercent,
+                    loadPercent = governor.loadPercent,
+                    throttled = governor.throttled,
+                    reason = governor.reason,
+                    yields = governor.yields,
+                )
+            }.getOrNull(),
         )
     }
 

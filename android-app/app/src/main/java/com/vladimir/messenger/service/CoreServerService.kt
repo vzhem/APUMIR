@@ -2386,11 +2386,11 @@ class CoreServerService : Service() {
                     // партнёру-зеркалу: тот применит его у себя теми же
                     // разборщиками. Тексты сюда не попадают - у них свой путь
                     // (publishIncoming), двойников не будет.
-                    if (!com.vladimir.messenger.data.chatclear.ChatClearWire.isControl(text) || (sealed && MessageSealer.openedByExpectedSender(rawText, senderId))) mirror?.publishEnvelope(senderId, chatId, messageId, text)
+                    if (!com.vladimir.messenger.data.chatclear.ChatClearWire.isControl(text) || (sealed && MessageSealer.openedByExpectedSender(rawText, senderId))) ingressStage("msg_mirror") { mirror?.publishEnvelope(senderId, chatId, messageId, text) }
 
                     // F3: file packets ride the same durable transport but must never be stored
                     // as chat text. Relay cleanup still happens through the per-message ACK below.
-                    if (fileTransferRouter.routeIncoming(senderId, chatId, messageId, text)) {
+                    if (ingressStage("msg_file") { fileTransferRouter.routeIncoming(senderId, chatId, messageId, text) }) {
                         try {
                             RustBridge.sendDeliveryAck(messageId, senderId)
                             Log.i(TAG, "📤 File packet ACK sent for msgId=$messageId")
@@ -2453,7 +2453,7 @@ class CoreServerService : Service() {
                         return
                     }
 
-                    if (groupRouter.routeIncoming(senderId, chatId, messageId, text)) {
+                    if (ingressStage("msg_group") { groupRouter.routeIncoming(senderId, chatId, messageId, text) }) {
                         try {
                             RustBridge.sendDeliveryAck(messageId, senderId)
                             Log.i(TAG, "Group packet ACK sent for msgId=$messageId")

@@ -65,6 +65,11 @@ internal object ThermalCpuDiagnostics {
         val threads = ProcessThreadCpu.snapshot()
         if (threads.isEmpty()) return "топ потоков по CPU: нет данных"
         val top = threads.joinToString(" · ") { "${it.name}=${it.cpuMs} мс" }
-        return "топ потоков по CPU (с запуска процесса): $top"
+        val line = "топ потоков по CPU (с запуска процесса): $top"
+        // Имя потока — пул, а не работа: `WM.task-4` из отчёта 2026-11-24 21:04
+        // держал ядро, но что именно там крутится, по имени не видно. Снимок
+        // стека двух самых занятых потоков называет функцию.
+        val hotspot = ThreadHotspot.describe(threads.map { it.name })
+        return if (hotspot.isEmpty()) line else "$line\nгорячий путь потоков: $hotspot"
     }
 }

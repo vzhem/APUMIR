@@ -160,13 +160,39 @@ object MessageSealer {
             .getOrNull()
     }
 
-    /** Call only AFTER open succeeds: bind the authenticated envelope signer to transport metadata.
-     * A different group member must not forge stored receipts for another recipient.
+    /**
+     * Подписал ли конверт именно этот узел. Вызывать только ПОСЛЕ успешного
+     * вскрытия: подписавшего конверт нельзя путать с отправителем для чужих
+     * квитанций.
+     *
+     * Считается ОДИН раз на кадр. Отчёт CUBOT KINGKONG X (2026-11-24 21:04):
+     * `message_received` — 2 892 974 мс на 4 868 кадров (≈594 мс на кадр), при
+     * этом вскрытие конверта объясняло 47 мс, а запоминание привязки — 18 мс.
+     * Остальное уходило в том числе сюда: разборщики вызывают эту проверку до
+     * десяти раз на один и тот же кадр, а каждый вызов — base64 всего конверта
+     * (до 64 КБ) плюс проверка подписи Ed25519 в ядре.
+     *
+     * Кеш на одно значение безопасен, потому что ключ — ТОТ ЖЕ объект строки
+     * (`===`), а не hash: одинаковый объект означает одинаковое содержимое, и
+     * подменить ответ коллизией нельзя. Дольше одного кадра строка не живёт.
      */
-    fun openedByExpectedSender(wire: String, expectedSender: String): Boolean = runCatching {
-        val senderBinding = SealedWire.senderBinding(wire) ?: return@runCatching false
-        uniffi.p2p_core.fileExchangeBindingNodeId(senderBinding) == expectedSender
-    }.getOrDefault(false)
+    @Synchronized
+    fun openedByExpectedSender(wire: String, expectedSender: String): Boolean {
+        if (lastWire === wire && lastExpectedSender == expectedSender) return lastAnswer
+        val answer = runCatching {
+            val senderBinding = SealedWire.senderBinding(wire) ?: return@runCatching false
+            uniffi.p2p_core.fileExchangeBindingNodeId(senderBinding) == expectedSender
+        }.getOrDefault(false)
+        lastWire = wire
+        lastExpectedSender = expectedSender
+        lastAnswer = answer
+        return answer
+    }
+
+    /** Последний вопрос и ответ на него (см. [openedByExpectedSender]). */
+    private var lastWire: String? = null
+    private var lastExpectedSender: String? = null
+    private var lastAnswer: Boolean = false
 
     fun forget(context: Context, peerId: String) {
         bindings.remove(peerId)

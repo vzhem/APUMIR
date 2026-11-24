@@ -1182,7 +1182,10 @@ class DiagnosticsContractsTest(unittest.TestCase):
         # a durable personal message/sender match for mesh cleanup. CF must
         # open before deduplication: an unopenable copy cannot receive an ACK
         # based solely on another row that happens to have the same ID.
-        group = service[service.rindex("if (groupRouter.routeIncoming(senderId, chatId, messageId, text))"):
+        # Якорь — сам вызов, без «if (…»: замер этапов (2026-11-24) оборачивает
+        # вызов в `ingressStage("msg_group") { … }`, и проверка не должна
+        # ломаться от разметки, смысл которой она не проверяет.
+        group = service[service.rindex("groupRouter.routeIncoming(senderId, chatId, messageId, text)"):
                         service.rindex("// Реакции на сообщения:")]
         self.assertIn("RustBridge.sendDeliveryAck(messageId, senderId)", group)
         self.assertNotIn("roomCommitted = true", group)

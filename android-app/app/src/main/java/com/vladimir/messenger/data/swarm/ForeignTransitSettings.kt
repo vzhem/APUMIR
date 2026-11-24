@@ -24,20 +24,25 @@ object ForeignTransitSettings {
      * выключалось, и разбор снова начнётся с догадки.
      */
     fun allowedNow(context: Context): Boolean {
+        val serverMode = ServerMode.isEnabled(context)
+        val throttled = ForeignTransitGovernor.throttled()
         val allowed = ForeignTransitPolicy.allowed(
             charging = SwarmSettings.isCharging(context),
             metered = SwarmSettings.isMetered(context),
+            serverMode = serverMode,
+            throttled = throttled,
         )
         val previous = lastAllowed
         if (previous != allowed) {
             lastAllowed = allowed
-            Log.i(TAG, "foreign transit: allowed=$allowed")
+            Log.i(TAG, "foreign transit: allowed=$allowed server=$serverMode throttled=$throttled")
             com.vladimir.messenger.data.diagnostics.TransferDiagnostics.record(
                 "транзит",
-                if (allowed) {
-                    "чужие сообщения снова берём: телефон на зарядке и в Wi-Fi"
-                } else {
-                    "чужие сообщения не берём: нужен заряд и Wi-Fi"
+                when {
+                    allowed && serverMode -> "чужие сообщения берём: включён режим «Я сервер»"
+                    allowed -> "чужие сообщения снова берём: телефон на зарядке и в Wi-Fi"
+                    throttled -> "чужие сообщения не берём: самоконтроль нагрузки уступил"
+                    else -> "чужие сообщения не берём: нужен заряд и Wi-Fi"
                 },
             )
         }

@@ -22,6 +22,19 @@ object ForeignTransitPolicy {
      *        разряд — это то, что владелец чувствует, а «сколько осталось» само
      *        по себе ничего не говорит о расходе).
      * @param metered мобильный интернет или включённая «Экономия трафика».
+     * @param serverMode человек включил «Я сервер»: тогда роль выполняется
+     *        целиком, а не только на зарядке в Wi-Fi (владелец 2026-11-24:
+     *        «работал бы и выполнял весь процесс, но тоже себя контролировал»).
+     * @param throttled самоконтроль ([LoadGovernor]) решил уступить: тогда чужие
+     *        копии не берём ни в каком режиме.
      */
-    fun allowed(charging: Boolean, metered: Boolean): Boolean = charging && !metered
+    fun allowed(
+        charging: Boolean,
+        metered: Boolean,
+        serverMode: Boolean = false,
+        throttled: Boolean = false,
+    ): Boolean {
+        if (throttled) return false
+        return serverMode || (charging && !metered)
+    }
 }

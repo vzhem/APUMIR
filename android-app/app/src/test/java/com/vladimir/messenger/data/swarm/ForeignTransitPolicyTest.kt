@@ -33,4 +33,40 @@ class ForeignTransitPolicyTest {
     fun neitherConditionAloneIsEnough() {
         assertFalse(ForeignTransitPolicy.allowed(charging = false, metered = true))
     }
+
+    /**
+     * Владелец 2026-11-24: включённый «Я сервер» означает «выполняй весь
+     * процесс», а не «жди зарядку». Отчёт с того же телефона (21:04) показал,
+     * как дорого это стоит: 120 % ядра за сессию.
+     */
+    @Test
+    fun serverModeTakesForeignMessagesWithoutACharger() {
+        assertTrue(
+            ForeignTransitPolicy.allowed(charging = false, metered = false, serverMode = true),
+        )
+        assertTrue(
+            ForeignTransitPolicy.allowed(charging = false, metered = true, serverMode = true),
+        )
+    }
+
+    /** Самоконтроль нагрузки сильнее любого режима, включая серверный. */
+    @Test
+    fun aThrottledPhoneTakesNothingEvenWhenItIsTheServer() {
+        assertFalse(
+            ForeignTransitPolicy.allowed(
+                charging = true,
+                metered = false,
+                serverMode = true,
+                throttled = true,
+            ),
+        )
+        assertFalse(
+            ForeignTransitPolicy.allowed(
+                charging = true,
+                metered = false,
+                serverMode = false,
+                throttled = true,
+            ),
+        )
+    }
 }

@@ -175,6 +175,10 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
             .onFailure { Log.w("MessengerApp", "Local notification recovery scheduling deferred", it) }
         scheduleServiceWatchdog()
         scheduleGroupInfoResync()
+        // Самоконтроль нагрузки: раз в минуту сравниваем трату CPU с бюджетом и,
+        // если телефон занят больше позволенного, уступаем посредничество.
+        // Решение уходит тем же флагом, что уже знает ядро, — новых путей нет.
+        com.vladimir.messenger.data.swarm.ForeignTransitGovernor.install(applicationContext)
         runCatching { com.vladimir.messenger.data.maintenance.AutomaticMaintenance.schedule(this) }
             .onFailure { Log.w("MessengerApp", "Maintenance scheduling deferred", it) }
         // Restore work after a crash between committing a hidden letter and enqueueing its timer.
