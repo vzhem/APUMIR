@@ -64,6 +64,23 @@ data class OperationHealth(
 )
 
 /**
+ * Сколько времени ушло на КАЖДЫЙ тип события внутри одной операции.
+ *
+ * Отчёт CUBOT KINGKONG 9 (2026-11-23, 3 ч 23 мин): `события_ядра` = 26 927
+ * кругов и 3 052 285 мс — треть окна, но по числу не видно, какой именно тип
+ * события это время съел, и следующая правка делалась бы по догадке. Метка —
+ * фиксированный набор (`StuckOperationWatch.coerceDetail`), не ID, не путь и не
+ * текст сообщения, поэтому кардинальность ограничена на входе.
+ */
+data class OperationDetailHealth(
+    val operation: DiagnosticOperation,
+    val detail: String,
+    val completed: Long,
+    val totalMs: Long,
+    val maxMs: Long,
+)
+
+/**
  * Тайминги операций по монотонным часам, с отделением паузы процесса от работы.
  *
  * [cpuClock] — время CPU процесса в миллисекундах (на телефоне
@@ -90,8 +107,14 @@ class OperationHealthTracker(
         var paused: Long = 0, var pausedMax: Long = 0)
     private val active = LinkedHashMap<Long, Running>()
     private val totals = LinkedHashMap<DiagnosticOperation, Totals>()
+    /** Разбивка по типам событий: ключ — (операция, чистая метка). */
+    private val detailTotals = LinkedHashMap<Pair<DiagnosticOperation, String>, Totals>()
     private var sequence = 0L
     @Volatile var dropped: Long = 0L
+        private set
+
+    /** Сколько меток не попало в разбивку из-за потолка (видно, что данные урезаны). */
+    @Volatile var droppedDetails: Long = 0L
         private set
 
     /**
@@ -136,7 +159,39 @@ class OperationHealthTracker(
             total.pausedMax = maxOf(total.pausedMax, pausedMs)
         }
         total.finished = now
+        // Разбивка по типу события — только когда метка есть (тип события у
+        // `события_ядра`, место вызова у насосов). Число меток ограничено:
+        // фиксированный набор на входе плюс потолок на выходе.
+        running.detail?.let { detail ->
+            val key = running.ticket.operation to detail
+            val bucket = detailTotals[key]
+            if (bucket == null && detailTotals.size >= MAX_DETAILS) {
+                droppedDetails++
+            } else {
+                val current = bucket ?: Totals().also { detailTotals[key] = it }
+                current.completed++
+                current.last = worked
+                current.max = maxOf(current.max, worked)
+                current.total = (current.total + worked).coerceAtLeast(current.total)
+                if (outcome == DiagnosticOutcome.FAILED) current.failed++
+            }
+        }
     }
+
+    /**
+     * Разбивка одной операции по типам событий, самая дорогая — первой.
+     *
+     * Нужна для `события_ядра`: по ней видно, что именно держит полосу
+     * (например, `message_received` против `peer_discovered`), а не только итог.
+     */
+    @Synchronized fun detailSnapshot(operation: DiagnosticOperation, limit: Int = 5): List<OperationDetailHealth> =
+        detailTotals.entries
+            .filter { it.key.first == operation }
+            .map { (key, value) ->
+                OperationDetailHealth(operation, key.second, value.completed, value.total, value.max)
+            }
+            .sortedWith(compareByDescending<OperationDetailHealth> { it.totalMs }.thenByDescending { it.completed })
+            .take(limit)
 
     /**
      * Разделить измерение на работу и паузу.
@@ -182,6 +237,9 @@ class OperationHealthTracker(
 
         /** Меньше 5% CPU от прошедшего времени — процесс стоял, а не работал. */
         const val PAUSE_CPU_RATIO_PERCENT = 5L
+
+        /** Потолок разбивки: типов событий десятки, а не тысячи. */
+        const val MAX_DETAILS = 64
     }
 }
 

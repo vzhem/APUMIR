@@ -78,6 +78,43 @@ class PowerActivityReportTest {
         // Сумма за всё время процесса не должна читаться как одна задержка
         // (отчёт `сервер7`: «файлы 69 889 411 мс»).
         assertTrue(rendered.contains("Сумма — не задержка"))
+        // Без разбивки по типам строка не выдумывается.
+        assertFalse(rendered.contains("события_ядра по типам"))
+    }
+
+    @Test
+    fun rendersCoreEventBreakdownSoTheNextFixUsesANumber() {
+        val ops = listOf(
+            OperationHealth(
+                operation = DiagnosticOperation.CORE_EVENTS,
+                completed = 26_927,
+                failed = 0,
+                cancelled = 0,
+                lastMs = 12,
+                maxMs = 13_634,
+                inFlight = 0,
+                oldestInFlightMs = null,
+                lastFinishedAgoMs = 7_005,
+                totalMs = 3_052_285,
+            ),
+        )
+        val details = listOf(
+            OperationDetailHealth(DiagnosticOperation.CORE_EVENTS, "message_received", 900, 1_800_000, 5_200),
+            OperationDetailHealth(DiagnosticOperation.CORE_EVENTS, "peer_discovered", 120, 40_000, 900),
+        )
+        val rendered = PowerActivitySnapshot().render(
+            piggyback = OutgoingPiggybackPolicy().snapshot(5_000L),
+            operations = ops,
+            coreEventDetails = details,
+        )
+        assertTrue(rendered.contains("события_ядра=3052285мс"))
+        assertTrue(
+            rendered.contains(
+                "события_ядра по типам (сумма за всё время процесса): " +
+                    "message_received=1800000мс (900 раз, макс 5200мс), " +
+                    "peer_discovered=40000мс (120 раз, макс 900мс)",
+            ),
+        )
     }
 
     @Test

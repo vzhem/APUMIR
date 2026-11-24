@@ -2920,6 +2920,26 @@ impl P2PCore {
         (wire.len() <= MAX_MESH_RELAY_ENVELOPE_BYTES).then_some(wire)
     }
 
+    /// Пауза между кругами переоффера своего недоставленного.
+    ///
+    /// Отчёт CUBOT KINGKONG 9 (2026-11-23): `MQTT REQUEST TIMEOUT ... after 5000 ms`
+    /// шёл потоком, канал не разгребался (`channel full (eventloop not draining)`),
+    /// а круг продолжал идти каждые 10 секунд — каждая запись стоила до 5 секунд
+    /// ожидания, всё это на телефоне, который и без того держал ядро. Пока канал
+    /// стоит, пауза удваивается до 5 минут; первая же удачная публикация (или
+    /// появление собеседника в presence) возвращает 10 секунд.
+    #[must_use]
+    fn own_reoffer_interval_secs(fail_streak: u32) -> u64 {
+        match fail_streak {
+            0 => 10,
+            1 => 20,
+            2 => 40,
+            3 => 80,
+            4 => 160,
+            _ => 300,
+        }
+    }
+
     /// Bounded recovery for origin messages retained while MQTT was asleep.
     /// Rebuild the existing N-1 envelope with the REMAINING absolute TTL;
     /// resumption must never silently extend a message's lifetime.
@@ -3201,6 +3221,13 @@ impl P2PCore {
         let mut last_own_reoffer_at = std::time::Instant::now()
             .checked_sub(std::time::Duration::from_secs(60))
             .unwrap_or_else(std::time::Instant::now);
+        // Сколько кругов переоффера подряд закончились отказом публикации.
+        // Отчёт CUBOT KINGKONG 9 (2026-11-23, 3 ч 23 мин): `MQTT REQUEST TIMEOUT`
+        // шёл потоком («after 5000 ms»), `MQTT FANOUT DEGRADED`, канал не
+        // разгребался, а круг из 32 записей продолжал долбить его каждые 10 с —
+        // каждая попытка стоила до 5 секунд ожидания. Пока канал стоит, пауза
+        // между кругами удваивается; сбрасывается первой удачной публикацией.
+        let mut own_reoffer_fail_streak: u32 = 0;
 
         // M8-D: после restart восстанавливаем durable tombstones в RAM seen-set,
         // чтобы уже доставленные/очищенные relay ID не были повторно поставлены
@@ -3261,6 +3288,7 @@ impl P2PCore {
                 cadence.reset_presence(std::time::Instant::now());
                 published_own_in_generation.clear();
                 own_reoffer_cursor = 0;
+                own_reoffer_fail_streak = 0;
                 last_own_reoffer_at = std::time::Instant::now()
                     .checked_sub(std::time::Duration::from_secs(60))
                     .unwrap_or_else(std::time::Instant::now);
@@ -3445,7 +3473,11 @@ impl P2PCore {
             // очереди». Своё недоставленное предлагается каждые 10 секунд
             // страницей из 32 записей: раньше было 30 и окно делили чужие, из-за
             // чего своя очередь из сотни записей не разбиралась часами.
-            if last_own_reoffer_at.elapsed() >= std::time::Duration::from_secs(10) {
+            let own_reoffer_interval_secs =
+                Self::own_reoffer_interval_secs(own_reoffer_fail_streak);
+            if last_own_reoffer_at.elapsed()
+                >= std::time::Duration::from_secs(own_reoffer_interval_secs)
+            {
                 last_own_reoffer_at = std::time::Instant::now();
                 if let Some(q) = relay_queue.as_ref() {
                     let (owned, next) = Self::pending_own_fallback(
@@ -3486,7 +3518,20 @@ impl P2PCore {
                                 continue;
                             }
                         }
-                        if transport.send_mesh_relay(&recipient, &envelope).await.is_ok() {
+                        let published = transport
+                            .send_mesh_relay(&recipient, &envelope)
+                            .await
+                            .is_ok();
+                        if !published {
+                            // Первый же отказ публикации означает, что упрётся и
+                            // следующая запись: канал один на всех. Круг заканчиваем,
+                            // а паузу до следующего удваиваем — сообщения лежат в
+                            // durable-очереди и уйдут при presence или оживлении канала.
+                            own_reoffer_fail_streak = own_reoffer_fail_streak.saturating_add(1);
+                            break;
+                        }
+                        own_reoffer_fail_streak = 0;
+                        {
                             super::outgoing_activity::POWER_COUNTERS
                                 .mqtt_relay_publishes
                                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -3574,6 +3619,7 @@ impl P2PCore {
                     cadence.reset_presence(std::time::Instant::now());
                     published_own_in_generation.clear();
                     own_reoffer_cursor = 0;
+                    own_reoffer_fail_streak = 0;
                     last_own_reoffer_at = std::time::Instant::now()
                         .checked_sub(std::time::Duration::from_secs(60))
                         .unwrap_or_else(std::time::Instant::now);
@@ -3778,6 +3824,9 @@ impl P2PCore {
                                     last_presence_own_reset.clear();
                                 }
                                 last_presence_own_reset.insert(peer_id.to_string(), now_instant);
+                                // Собеседник появился — канал, скорее всего, живой:
+                                // снимаем накопленную паузу и пробуем сразу.
+                                own_reoffer_fail_streak = 0;
                                 last_own_reoffer_at = now_instant
                                     .checked_sub(std::time::Duration::from_secs(60))
                                     .unwrap_or(now_instant);
@@ -8136,6 +8185,28 @@ mod tests {
             "APUPAIRCODE1|pk_primary|123456|not-an-offer",
         )
         .is_none());
+    }
+
+    #[test]
+    fn own_reoffer_backoff_doubles_while_mqtt_channel_is_stuck() {
+        // Стоящий канал не должен штурмоваться каждые 10 секунд: каждая попытка
+        // публикации стоит до 5 секунд ожидания (отчёт CUBOT KINGKONG 9).
+        assert_eq!(P2PCore::own_reoffer_interval_secs(0), 10);
+        assert_eq!(P2PCore::own_reoffer_interval_secs(1), 20);
+        assert_eq!(P2PCore::own_reoffer_interval_secs(2), 40);
+        assert_eq!(P2PCore::own_reoffer_interval_secs(3), 80);
+        assert_eq!(P2PCore::own_reoffer_interval_secs(4), 160);
+        // Дальше — потолок: недоставленное лежит в durable-очереди, presence
+        // сбрасывает счётчик и доставляет сразу, поэтому ждать дольше незачем.
+        assert_eq!(P2PCore::own_reoffer_interval_secs(5), 300);
+        assert_eq!(P2PCore::own_reoffer_interval_secs(u32::MAX), 300);
+        let mut previous = 0;
+        for streak in 0..40 {
+            let interval = P2PCore::own_reoffer_interval_secs(streak);
+            assert!(interval >= previous, "пауза не должна убывать: {streak}");
+            assert!(interval <= 300, "пауза не должна превышать потолок: {streak}");
+            previous = interval;
+        }
     }
 
 }

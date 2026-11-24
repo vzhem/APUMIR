@@ -141,6 +141,53 @@ class RuntimeHealthTest {
         assertEquals(0L, tracker.snapshot().single().paused)
     }
 
+    @Test fun coreEventBreakdownNamesTheExpensiveEventType() {
+        // Отчёт CUBOT KINGKONG 9 (2026-11-23): `события_ядра` 26 927 кругов и
+        // 3 052 285 мс, а виновника по числу не видно. Разбивка по типу
+        // события называет его: каждый круг `message_received` стоил 100 мс,
+        // `peer_discovered` — 5 мс.
+        var now = 0L
+        val tracker = OperationHealthTracker({ now })
+        repeat(3) {
+            val ticket = tracker.begin(DiagnosticOperation.CORE_EVENTS, "message_received")
+            now += 100
+            tracker.finish(ticket, DiagnosticOutcome.OK)
+        }
+        repeat(4) {
+            val ticket = tracker.begin(DiagnosticOperation.CORE_EVENTS, "peer_discovered")
+            now += 5
+            tracker.finish(ticket, DiagnosticOutcome.OK)
+        }
+        // Ожидание очереди файлов — другая операция, в разбивку не попадает.
+        val wait = tracker.begin(DiagnosticOperation.FILE_PUMP_WAIT, "periodic")
+        now += 900
+        tracker.finish(wait, DiagnosticOutcome.OK, durationMs = 900)
+
+        val breakdown = tracker.detailSnapshot(DiagnosticOperation.CORE_EVENTS)
+        assertEquals(2, breakdown.size)
+        assertEquals("message_received", breakdown[0].detail)
+        assertEquals(3L, breakdown[0].completed)
+        assertEquals(300L, breakdown[0].totalMs)
+        assertEquals(100L, breakdown[0].maxMs)
+        assertEquals("peer_discovered", breakdown[1].detail)
+        assertEquals(20L, breakdown[1].totalMs)
+        assertTrue(tracker.detailSnapshot(DiagnosticOperation.FILE_PUMP_WAIT).isEmpty())
+        // Потолок: метки сверх лимита не растят память, но и не прячутся молча.
+        assertEquals(0L, tracker.droppedDetails)
+    }
+
+    @Test fun coreEventBreakdownIsBoundedAndCountsWhatItDropped() {
+        val tracker = OperationHealthTracker({ 0L })
+        val first = tracker.begin(DiagnosticOperation.CORE_EVENTS, "event_0")
+        tracker.finish(first, DiagnosticOutcome.OK)
+        repeat(200) { index ->
+            val ticket = tracker.begin(DiagnosticOperation.CORE_EVENTS, "event_$index")
+            tracker.finish(ticket, DiagnosticOutcome.OK)
+        }
+        assertEquals(64, tracker.detailSnapshot(DiagnosticOperation.CORE_EVENTS, limit = 100).size)
+        assertTrue(tracker.droppedDetails > 0L)
+    }
+
     @Test fun backgroundCreatesNoProbeAndOnlyOneCanBeOutstanding() {
         val tracker = UiResponsivenessTracker()
         assertNull(tracker.begin(0))

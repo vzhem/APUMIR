@@ -202,6 +202,21 @@ static MQTT_SECONDARY_SERVER_FAILURES: AtomicU64 = AtomicU64::new(0);
 /// Сколько успешных постановок в очередь уже напечатано (см. `MQTT FANOUT QUEUED`).
 static MQTT_FANOUT_LOGGED: AtomicU64 = AtomicU64::new(0);
 
+/// Сколько отказов постановки в очередь уже напечатано (см. `MQTT FANOUT DEGRADED`).
+///
+/// Отчёт CUBOT KINGKONG 9 (2026-11-23): пока канал стоял, журнал забивался
+/// сотнями строк `MQTT FANOUT DEGRADED` и `MQTT REQUEST TIMEOUT`; каждая строка
+/// — работа и I/O на телефоне, который в этот момент и без того держал ядро.
+/// Печатаем первый отказ и дальше степени двойки, итог — в самой строке.
+static MQTT_FANOUT_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+/// Сколько отказов/таймаутов запроса уже напечатано (`MQTT REQUEST TIMEOUT/ERROR`).
+static MQTT_REQUEST_FAIL_LOGGED: AtomicU64 = AtomicU64::new(0);
+
+/// Сколько таймаутов резервного канала уже напечатано
+/// (`MQTT SECONDARY REQUEST TIMEOUT`).
+static MQTT_SECONDARY_TIMEOUT_LOGGED: AtomicU64 = AtomicU64::new(0);
+
 /// Сколько пауз вторичного канала уже напечатано (см. `MQTT SECONDARY STATUS`).
 static MQTT_SECONDARY_BACKOFF_LOGGED: AtomicU64 = AtomicU64::new(0);
 
@@ -1261,13 +1276,17 @@ impl MqttTransport {
             ));
         }
         if !outcome.all_attempted_queued() {
-            tracing::warn!(
-                "MQTT FANOUT DEGRADED: operation={} attempted={} queued={} failures={}",
-                operation,
-                outcome.attempted.len(),
-                outcome.queued.len(),
-                failures.join(",")
-            );
+            let seen = MQTT_FANOUT_FAILURES.fetch_add(1, Ordering::Relaxed) + 1;
+            if should_log_bounded_counter(seen) {
+                tracing::warn!(
+                    "MQTT FANOUT DEGRADED: operation={} attempted={} queued={} failures={} total={}",
+                    operation,
+                    outcome.attempted.len(),
+                    outcome.queued.len(),
+                    failures.join(","),
+                    seen
+                );
+            }
         } else {
             // Успешная постановка в очередь — самый частый случай (18 282
             // пересылки за 1 ч 45 мин в отчёте `сервер7`, 2026-11-21), и она
@@ -1306,10 +1325,18 @@ impl MqttTransport {
         if let Err(error) = result {
             if error.is_timeout() {
                 self.liveness.mark_request_timeout();
-                tracing::warn!("MQTT REQUEST TIMEOUT: {}", error);
             } else {
                 self.liveness.mark_request_error();
-                tracing::warn!("MQTT REQUEST ERROR: {}", error);
+            }
+            // Счётчик отказов живёт в liveness, поэтому частота строки ни на что
+            // не влияет: подробный журнал — первый отказ и степени двойки.
+            let seen = MQTT_REQUEST_FAIL_LOGGED.fetch_add(1, Ordering::Relaxed) + 1;
+            if should_log_bounded_counter(seen) {
+                if error.is_timeout() {
+                    tracing::warn!("MQTT REQUEST TIMEOUT: {} total={}", error, seen);
+                } else {
+                    tracing::warn!("MQTT REQUEST ERROR: {} total={}", error, seen);
+                }
             }
         }
     }
@@ -1350,7 +1377,14 @@ impl MqttTransport {
         if let Err(error) = result {
             if error.is_timeout() {
                 self.secondary_liveness.mark_request_timeout();
-                tracing::warn!("MQTT SECONDARY REQUEST TIMEOUT: broker=secondary {}", error);
+                let seen = MQTT_SECONDARY_TIMEOUT_LOGGED.fetch_add(1, Ordering::Relaxed) + 1;
+                if should_log_bounded_counter(seen) {
+                    tracing::warn!(
+                        "MQTT SECONDARY REQUEST TIMEOUT: broker=secondary {} total={}",
+                        error,
+                        seen
+                    );
+                }
             } else if error.is_channel_full() {
                 // Dropped duplicate on a lagging secondary: expected during an
                 // inflight wedge, so the warn is bounded to the first and the

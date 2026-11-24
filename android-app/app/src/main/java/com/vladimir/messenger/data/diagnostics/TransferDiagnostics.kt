@@ -519,6 +519,7 @@ object TransferDiagnostics {
         return power.render(
             piggyback = piggyback,
             operations = operations,
+            coreEventDetails = RuntimeDiagnostics.operations.detailSnapshot(DiagnosticOperation.CORE_EVENTS),
             chargeCounterUah = chargeUah,
             currentNowUa = currentNowUa,
             rxBytesUid = rxBytes,

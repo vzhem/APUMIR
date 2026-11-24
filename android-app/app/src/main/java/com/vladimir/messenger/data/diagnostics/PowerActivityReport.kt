@@ -33,6 +33,14 @@ data class PowerActivitySnapshot(
     fun render(
         piggyback: OutgoingPiggybackPolicy.Stats,
         operations: List<OperationHealth>,
+        /**
+         * Разбивка `события_ядра` по типам событий (см. [OperationDetailHealth]).
+         *
+         * Отчёт CUBOT KINGKONG 9 (2026-11-23): 26 927 кругов на 3 052 285 мс —
+         * треть окна, а виновника по числу не видно. Тип события называет его
+         * прямо, поэтому следующая правка выбирается по метрике.
+         */
+        coreEventDetails: List<OperationDetailHealth> = emptyList(),
         chargeCounterUah: Long? = null,
         currentNowUa: Long? = null,
         rxBytesUid: Long? = null,
@@ -84,6 +92,14 @@ data class PowerActivitySnapshot(
                 "Сумма — не задержка: это все круги вместе с запуска службы. " +
                     "Самый долгий один круг виден в макс, паузы процесса — в paused.",
             )
+            if (coreEventDetails.isNotEmpty()) {
+                appendLine(
+                    "события_ядра по типам (сумма за всё время процесса): " +
+                        coreEventDetails.joinToString(", ") { detail ->
+                            "${detail.detail}=${detail.totalMs}мс (${detail.completed} раз, макс ${detail.maxMs}мс)"
+                        },
+                )
+            }
             val paused = operations.filter { it.paused > 0 }.take(3)
             if (paused.isNotEmpty()) {
                 appendLine(
