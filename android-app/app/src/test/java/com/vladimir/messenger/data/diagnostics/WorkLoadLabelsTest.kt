@@ -19,7 +19,7 @@ class WorkLoadLabelsTest {
     fun `worker suffix and package are dropped`() {
         assertEquals("pushwake", WorkLoadLabels.shortName("com.vladimir.messenger.worker.PushWakeWorker"))
         assertEquals("maintenance", WorkLoadLabels.shortName("MaintenanceWorker"))
-        assertEquals("recovery", WorkLoadLabels.shortName("worker.PushWakeRecoveryWorker"))
+        assertEquals("pushwakerecovery", WorkLoadLabels.shortName("worker.PushWakeRecoveryWorker"))
     }
 
     @Test
