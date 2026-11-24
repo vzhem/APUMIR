@@ -128,6 +128,14 @@ latest stable release» остановил ту сборку на первом �
 `msg_mirror`/`msg_file`/`msg_group` в разбивке, имя функции в «горячем пути
 потоков», бюджет и причина в «самоконтроле нагрузки».
 
+Сборка на `958f046` (ветка, без выпуска): [APK](https://github.com/vzhem/APUMIR/actions/runs/45458156154) — success,
+[JVM](https://github.com/vzhem/APUMIR/actions/runs/45458156215) — success (все тесты, включая
+`LoadGovernorTest`, `ThreadHotspotTest`), [storage/navigation](https://github.com/vzhem/APUMIR/actions/runs/45458156244) — success,
+[Firebase](https://github.com/vzhem/APUMIR/actions/runs/45458156195) — success. Первый прогон
+(`4b20a8b`) упал на компиляции: `importSecret` возвращал `Unit` после сброса кеша —
+исправлено явным `true`. Выпуск не публикуется до (1) сравнения со вторым отчётом,
+(2) согласования точного текста заметок.
+
 ### 2026-11-24 (ночь): почему телефон в простое держал ядро — разбор отчёта v11.74.564
 
 Владелец: «посмотри логи и найди, почему телефон сильно нагружен; нужно, чтобы
