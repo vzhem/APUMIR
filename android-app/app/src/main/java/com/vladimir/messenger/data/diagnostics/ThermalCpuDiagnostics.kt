@@ -70,6 +70,13 @@ internal object ThermalCpuDiagnostics {
         // держал ядро, но что именно там крутится, по имени не видно. Снимок
         // стека двух самых занятых потоков называет функцию.
         val hotspot = ThreadHotspot.describe(threads.map { it.name })
-        return if (hotspot.isEmpty()) line else "$line\nгорячий путь потоков: $hotspot"
+        val sampled = HotspotSampler.summary()
+        val parts = buildList {
+            if (hotspot.isNotEmpty()) add("горячий путь потоков: $hotspot")
+            // Момент отчёта может застать поток свободным: строка ниже — то,
+            // что повторялось в замерах раз в минуту за всю сессию.
+            if (sampled.isNotEmpty()) add("горячий путь за сессию: $sampled")
+        }
+        return if (parts.isEmpty()) line else line + "\n" + parts.joinToString("\n")
     }
 }

@@ -87,7 +87,17 @@ pub const PIGGYBACK_WINDOW_MS: i64 = 15_000;
 pub const IDLE_STUN_REFRESH_SECS: u64 = 30 * 60;
 
 /// Minimum STUN age before refreshing inside an outgoing piggyback window (2 minutes).
-pub const PIGGYBACK_STUN_MIN_AGE_MS: i64 = 2 * 60 * 1_000;
+/// Через сколько миллисекунд отражение STUN считается устаревшим и его нужно
+/// обновить внутри окна исходящей отправки.
+///
+/// Было 2 минуты. Отчёт CUBOT KINGKONG 9 (2026-11-24 23:39, 5 ч 13 мин, на
+/// зарядке): `stun=349`, `mdns_scan=720`, `pex=384`, `ppres=290` — то есть
+/// телефон будил радио примерно каждые 10 секунд, а публичный адрес за сессию
+/// не менялся ни разу (все раунды вернули тот же ответ). Смена сети по-прежнему
+/// обновляет отражение немедленно (`note_network_reset`), поэтому редкий
+/// плановый опрос ничего не теряет: пять минут — это всё ещё много чаще, чем
+/// меняется NAT-привязка.
+pub const PIGGYBACK_STUN_MIN_AGE_MS: i64 = 5 * 60 * 1_000;
 
 /// Quiet mDNS browse/re-publish interval when completely idle (20 minutes).
 pub const IDLE_MDNS_REFRESH_SECS: u64 = 20 * 60;
@@ -237,7 +247,8 @@ impl OutgoingActivityGate {
     }
 
     /// Whether STUN has never succeeded in this network epoch or is stale enough
-    /// (`>= 2 min`) to warrant a refresh inside an outgoing piggyback window.
+    /// (`>= PIGGYBACK_STUN_MIN_AGE_MS`) to warrant a refresh inside an outgoing
+/// piggyback window.
     pub fn stun_needs_piggyback_refresh(&self, now_ms: i64) -> bool {
         let last = self.last_stun_ok_ms.load(Ordering::Acquire);
         last <= 0 || now_ms.saturating_sub(last) >= PIGGYBACK_STUN_MIN_AGE_MS
@@ -377,11 +388,13 @@ mod tests {
     }
 
     #[test]
-    fn stun_piggyback_refresh_respects_two_minute_freshness_and_network_reset() {
+    fn stun_piggyback_refresh_respects_freshness_window_and_network_reset() {
         let gate = OutgoingActivityGate::new();
         assert!(gate.stun_needs_piggyback_refresh(100_000));
         gate.note_stun_reflected(100_000);
+        // Минута — ещё свежо: плановый опрос не нужен (см. константу: 5 минут).
         assert!(!gate.stun_needs_piggyback_refresh(100_000 + 60_000));
+        assert!(!gate.stun_needs_piggyback_refresh(100_000 + PIGGYBACK_STUN_MIN_AGE_MS / 2));
         assert!(gate.stun_needs_piggyback_refresh(100_000 + PIGGYBACK_STUN_MIN_AGE_MS));
         gate.note_stun_reflected(300_000);
         assert!(!gate.stun_needs_piggyback_refresh(310_000));

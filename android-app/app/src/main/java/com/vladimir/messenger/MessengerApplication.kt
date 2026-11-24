@@ -179,6 +179,9 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         // если телефон занят больше позволенного, уступаем посредничество.
         // Решение уходит тем же флагом, что уже знает ядро, — новых путей нет.
         com.vladimir.messenger.data.swarm.ForeignTransitGovernor.install(applicationContext)
+        // Замер «чем заняты самые горячие потоки» — раз в минуту, чтобы в отчёте
+        // было не случайное состояние, а то, что повторялось всю сессию.
+        com.vladimir.messenger.data.diagnostics.HotspotSampler.install()
         runCatching { com.vladimir.messenger.data.maintenance.AutomaticMaintenance.schedule(this) }
             .onFailure { Log.w("MessengerApp", "Maintenance scheduling deferred", it) }
         // Restore work after a crash between committing a hidden letter and enqueueing its timer.
