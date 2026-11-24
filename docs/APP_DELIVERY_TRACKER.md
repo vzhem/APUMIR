@@ -3,7 +3,7 @@
 > Этот файл ведёт ИИ-агент. Владелец проекта в ветках не разбирается и ожидает,
 > что всё сделанное работает в приложении. Обновляй статусы после каждого изменения.
 >
-> **Текущий выпуск:** [v11.74.564](https://github.com/vzhem/APUMIR/releases/tag/v11.74.564) (Latest, тег на `main` = `564bf7f`) — обновления и черновики ведут себя предсказуемо. Сборка `45298603407` — success, APK 79 091 749 Б, `app-full.apk` 235 400 391 Б, 13 файлов. **Публикация сайта `45302336864` — failure** («Upload release files to apu.clan.su»): сайт отдаёт v11.74.563, нужен ручной перезапуск из UI Actions.
+> **Текущий выпуск:** [v11.74.564](https://github.com/vzhem/APUMIR/releases/tag/v11.74.564) (Latest, тег на `main` = `564bf7f`) — обновления и черновики ведут себя предсказуемо. Сборка `45298603407` — success, APK 79 091 749 Б, `app-full.apk` 235 400 391 Б, 13 файлов. **Сайт всё ещё на v11.74.563:** `45302336864` упал на «Upload release files to apu.clan.su», а `45316735115` завершился успешно, но ВСЕ шаги загрузки в нём пропущены (workflow_run от сборки ветки — no-op). Нужен ручной запуск «Publish release to official site» с тегом из UI Actions.
 >
 > **Предыдущий выпуск:** [v11.74.563](https://github.com/vzhem/APUMIR/releases/tag/v11.74.563) — делиться стало удобнее: приглашения уходят внутрь APU, пересылка сразу нескольким друзьям.
 
@@ -31,7 +31,17 @@ Kotlin дешёвые (`file_pump` 2.8 с, `apk_pump` 5.1 с). Полный ра
 - новый чистый `data/avatavideo/AvatarGossipPolicy.kt`: обход контактов не чаще
   5 мин, запрос привязки не чаще 10 мин на собеседника, перезапись объявления
   при том же ролике не чаще раза в минуту, счётчики «Логов» — пачкой раз в 30 с;
-- JVM-тесты `AvatarGossipPolicyTest` (6) и новый случай в `PresenceRecoveryTest`.
+- в отчёт «[температура и CPU]» добавлены источник часов
+  (`cpu_clock_source=CLOCK_PROCESS_CPUTIME_ID`: проверено по AOSP, это настоящее
+  время CPU процесса, а не настенное) и **топ потоков по CPU**
+  (`ProcessThreadCpu`), чтобы следующий отчёт назвал виновника 105 %;
+- JVM-тесты `AvatarGossipPolicyTest` (6), `ProcessThreadCpuTest` (5) и новый
+  случай в `PresenceRecoveryTest`; CI ветки на `979ffa8`:
+  [сборка APK](https://github.com/vzhem/APUMIR/actions/runs/45318013278),
+  [JVM](https://github.com/vzhem/APUMIR/actions/runs/45318013067) — 319 классов,
+  2352 теста, 0 падений,
+  [storage/navigation](https://github.com/vzhem/APUMIR/actions/runs/45318013304),
+  [prototype](https://github.com/vzhem/APUMIR/actions/runs/45318013112).
 
 Не сделано и требует «да» владельца: ограничение транзита (слабый телефон не
 держит чужие сообщения для 12 получателей) — это меняет поведение сети; и
