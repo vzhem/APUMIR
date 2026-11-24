@@ -96,6 +96,15 @@ DEGRADED`, пробуждений push 2 594, «видеоаватары: при
 Следствие, о котором сказано владельцу: если телефон был единственным
 посредником, чужая переписка на батарее/мобильной пойдёт медленнее.
 
+CI ветки на `2072b3f` (все зелёные):
+[Build APK](https://github.com/vzhem/APUMIR/actions/runs/45361540429),
+[JVM](https://github.com/vzhem/APUMIR/actions/runs/45361540518),
+[storage/navigation](https://github.com/vzhem/APUMIR/actions/runs/45361540427),
+[prototype](https://github.com/vzhem/APUMIR/actions/runs/45361540492),
+[Firebase preflight](https://github.com/vzhem/APUMIR/actions/runs/45361540437).
+В выпуск v11.74.565 эти три правки (уплотнение базы, ступенчатое окно эпохи,
+транзит) НЕ входят — они после тега и уйдут следующим выпуском.
+
 CI ветки на `005f353`:
 [Build APK](https://github.com/vzhem/APUMIR/actions/runs/45346784582),
 [JVM](https://github.com/vzhem/APUMIR/actions/runs/45346784650),
