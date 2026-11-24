@@ -145,6 +145,13 @@ internal class PresenceRecovery(
             if (contactId != null && becameOnline) peer.chatsDirty = true
             publishGauges(now)
             TransferDiagnostics.count(PresenceReportStrings.PRESENCE_OBSERVED)
+            TransferDiagnostics.count(
+                if (heavy) {
+                    PresenceReportStrings.PRESENCE_HEAVY_TOUCH
+                } else {
+                    PresenceReportStrings.PRESENCE_LIGHT_TOUCH
+                },
+            )
             if (becameOnline) TransferDiagnostics.count(PresenceReportStrings.PRESENCE_BECAME_ONLINE)
             sync(peerId, peer)
             try {
@@ -253,7 +260,22 @@ internal class PresenceRecovery(
     companion object {
         const val TTL_MS = 200_000L
         const val SWEEP_MS = 60_000L
-        const val DEDUP_MS = 30_000L
+        /**
+         * Как часто один и тот же живой сосед снова считается «тяжёлым».
+         *
+         * Пульс присутствия в малой сети идёт раз в 60 с (`APU_POWER`:
+         * `MQTT_маяк` ~1/мин). Порог 30 с был МЕНЬШЕ периода пульса, поэтому
+         * каждый рутинный пульс оказывался «тяжёлым»: он снова дёргал
+         * `peer_discovered` → `DeliveryCadence.touch()`, досылку групп,
+         * раздачу APK и полный файловый насос. Отчёт `apu-diag/6` (2026-11-24)
+         * при простое показал 105 % одного ядра и `file_pump` 554 круга за
+         * 1 ч 23 мин — это и есть цена «тяжести» на каждом пульсе.
+         *
+         * 90 с — больше периода пульса: рутинное «я тут» остаётся лёгким
+         * (обновляется только `lastSeen`), а настоящие события — новый сосед,
+         * возврат после пропажи, смена привязки — по-прежнему тяжёлые сразу.
+         */
+        const val DEDUP_MS = 90_000L
         const val MAX_CLOCK_SKEW_MS = 60_000L
         const val MAX_TRACKED_PEERS = 4_096
     }

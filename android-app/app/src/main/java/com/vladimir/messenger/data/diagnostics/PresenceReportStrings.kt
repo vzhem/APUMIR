@@ -90,6 +90,22 @@ object PresenceReportStrings {
      */
     const val PRESENCE_ONLINE_NOW = "presence_online_now"
 
+    /**
+     * Пульс, который считается «тяжёлым»: он дёргает досылку групп, раздачу
+     * APK и полный файловый насос (см. `PresenceRecovery.DEDUP_MS`).
+     *
+     * Зачем в отчёте. Владелец 2026-11-24 прислал снимок, где телефон в
+     * простое держал 105 % одного ядра. Отличить «много событий» от «каждое
+     * событие тяжёлое» по одним наблюдениям нельзя, а лечение разное: во
+     * втором случае порог дедупликации был меньше периода пульса (60 с) и
+     * тяжёлым оказывался КАЖДЫЙ пульс. Тяжёлых должно быть в разы меньше
+     * лёгких.
+     */
+    const val PRESENCE_HEAVY_TOUCH = "presence_heavy_touch"
+
+    /** Пульс, который учли как «я тут»: обновился только `lastSeen`. */
+    const val PRESENCE_LIGHT_TOUCH = "presence_light_touch"
+
     /** Сколько соседей телефон вообще отслеживает (память PresenceRecovery). */
     const val PRESENCE_TRACKED_PEERS = "presence_tracked_peers"
 
@@ -108,6 +124,8 @@ object PresenceReportStrings {
         PRESENCE_RETIRED_EXPIRED,
         PRESENCE_LOST,
         PRESENCE_UNKNOWN_CONTACT,
+        PRESENCE_HEAVY_TOUCH,
+        PRESENCE_LIGHT_TOUCH,
         PRESENCE_ONLINE_NOW,
         PRESENCE_TRACKED_PEERS,
         PRESENCE_LAST_SWEEP_AT_MS,
@@ -134,6 +152,10 @@ object PresenceReportStrings {
             }
             append("\n  наблюдений принято: ${counters.value(PRESENCE_OBSERVED)}")
             append(" (впервые вышли в сеть: ${counters.value(PRESENCE_BECAME_ONLINE)})")
+            append(
+                " · тяжёлых ${counters.value(PRESENCE_HEAVY_TOUCH)}" +
+                    " · лёгких ${counters.value(PRESENCE_LIGHT_TOUCH)}",
+            )
             val discarded = counters.value(PRESENCE_DISCARDED_NO_TIMESTAMP) +
                 counters.value(PRESENCE_DISCARDED_STALE) +
                 counters.value(PRESENCE_DISCARDED_CLOCK_SKEW) +

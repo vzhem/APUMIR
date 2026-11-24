@@ -49,6 +49,10 @@ object PeerVideoAvatarStore {
     private val _changed = MutableStateFlow(0L)
     val changed = _changed.asStateFlow()
 
+    /** Накопленные, но ещё не записанные счётчики отчёта (см. [bump]). */
+    private val pendingCounters = HashMap<String, Long>()
+    private var countersFlushedAtMs = 0L
+
     fun metaFor(context: Context, ownerId: String): Meta? {
         if (ownerId.isBlank()) return null
         val raw = prefs(context).getString(ownerId, null) ?: return null
@@ -93,11 +97,19 @@ object PeerVideoAvatarStore {
             current.bytes != bytes || current.circle != circle
         // Сначала сохраняем объявление, затем уведомляем Compose. Иначе уже
         // открытый список запомнит «видео нет» и не покажет кольцо до установки.
-        writeMeta(
-            context, ownerId, sha256, bytes, circle,
-            maxOf(current?.updatedAtMs ?: 0L, updatedAtMs),
-            System.currentTimeMillis(),
-        )
+        val nowMs = System.currentTimeMillis()
+        val sameVideo = current != null && current.sha256 == sha256 &&
+            current.bytes == bytes && current.circle == circle
+        // Повторное объявление того же ролика — не повод переписывать файл
+        // настроек: интересен только `lastSeen`, а он нужен с точностью до
+        // минуты (см. [AvatarGossipPolicy.metaRewriteNeeded]).
+        if (AvatarGossipPolicy.metaRewriteNeeded(nowMs, sameVideo, current?.lastSeenMs ?: 0L)) {
+            writeMeta(
+                context, ownerId, sha256, bytes, circle,
+                maxOf(current?.updatedAtMs ?: 0L, updatedAtMs),
+                nowMs,
+            )
+        }
         if (visibleChange) _changed.update { it + 1 }
         return fileFor(context, ownerId) == null
     }
@@ -243,12 +255,37 @@ object PeerVideoAvatarStore {
      */
     @Synchronized
     fun bump(context: Context, key: String) {
+        pendingCounters[key] = (pendingCounters[key] ?: 0L) + 1L
+        val now = System.currentTimeMillis()
+        if (AvatarGossipPolicy.counterFlushDue(now, countersFlushedAtMs)) {
+            flushCounters(context, now)
+        }
+    }
+
+    /**
+     * Сбросить накопленные счётчики в настройки одной записью.
+     *
+     * Раньше каждое служебное событие писало файл настроек целиком: в отчёте
+     * `apu-diag/6` (2026-11-24) при 35300 «не ушло сразу» и 13083 принятых
+     * объявлениях это десятки записей в секунду на ровном месте. Числа в
+     * «Логах» те же — меняется только цена записи.
+     */
+    @Synchronized
+    private fun flushCounters(context: Context, nowMs: Long) {
+        countersFlushedAtMs = nowMs
+        if (pendingCounters.isEmpty()) return
         val prefs = context.getSharedPreferences(COUNTS, Context.MODE_PRIVATE)
-        prefs.edit().putLong(key, prefs.getLong(key, 0L) + 1L).apply()
+        val editor = prefs.edit()
+        for ((key, add) in pendingCounters) {
+            editor.putLong(key, prefs.getLong(key, 0L) + add)
+        }
+        editor.apply()
+        pendingCounters.clear()
     }
 
     /** Раздел «[видеоаватары]» в «Логах»: где сейчас цепочка обмена с друзьями. */
     fun report(context: Context): String {
+        flushCounters(context, System.currentTimeMillis())
         val all = metas(context)
         val have = all.count { fileFor(context, it.ownerId) != null }
         val going = downloads.value.size

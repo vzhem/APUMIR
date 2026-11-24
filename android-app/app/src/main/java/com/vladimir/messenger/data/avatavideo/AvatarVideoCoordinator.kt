@@ -64,6 +64,11 @@ class AvatarVideoCoordinator @Inject constructor(
     private val requestMutex = Mutex()
     private val announceMutex = Mutex()
     private val sendMutex = Mutex()
+    /** Когда обход контактов ради своего объявления шёл в прошлый раз. */
+    @Volatile
+    private var lastSweepAtMs = 0L
+    /** Последний запрос привязки на собеседника (в памяти: это троттлинг, не данные). */
+    private val bindingAskedAt = HashMap<String, Long>()
 
     /** Первый запуск приложения: восстановление, анонсы и ограниченные повторы. */
     fun start() {
@@ -163,7 +168,18 @@ class AvatarVideoCoordinator @Inject constructor(
         )
         if (need) requestVideo(senderId, packet.sha256)
         // Собеседник жив и говорит о видео — заодно освежить своё, если просрочено.
-        announceAll(force = false)
+        //
+        // Но НЕ на каждый входящий кадр. Отчёт `apu-diag/6` (2026-11-24):
+        // «объявления: принято 13083, не ушло сразу 35300» при 105 % одного
+        // ядра — это как раз обход всех контактов на каждое чужое объявление,
+        // с запросом базы, проверкой ключа и записью настроек на каждую
+        // отложенную попытку. Обход не приносит нового, пока не истёк срок
+        // повтора на контакте, поэтому он ограничен [AvatarGossipPolicy].
+        val now = System.currentTimeMillis()
+        if (AvatarGossipPolicy.sweepDue(now, lastSweepAtMs)) {
+            lastSweepAtMs = now
+            announceAll(force = false)
+        }
     }
 
     private suspend fun onReady(senderId: String, packet: AvatarVideoWire.Packet.Ready) {
@@ -291,6 +307,7 @@ class AvatarVideoCoordinator @Inject constructor(
             circle = mine?.circle ?: true,
             updatedAtMs = mine?.updatedAtMs ?: now,
         )
+        lastSweepAtMs = now
         val ids = contactDao.allIds()
         for (peer in ids) {
             if (peer.isBlank() || peer == myId) continue
@@ -328,6 +345,7 @@ class AvatarVideoCoordinator @Inject constructor(
     /** Нельзя даже отправить анонс/просьбу без ключа шифрования сообщения. */
     private suspend fun requestMissingMessageBinding(peerId: String) {
         if (MessageSealer.canSeal(context, peerId)) return
+        if (!bindingAskAllowed(peerId)) return
         try {
             fileRouter.get().requestExchangeBinding(peerId)
         } catch (cancelled: CancellationException) {
@@ -335,6 +353,23 @@ class AvatarVideoCoordinator @Inject constructor(
         } catch (failure: Exception) {
             Log.w(TAG, "video avatar message key request failed", failure)
         }
+    }
+
+    /**
+     * Один запрос привязки на собеседника за [AvatarGossipPolicy.BINDING_ASK_MIN_INTERVAL_MS].
+     *
+     * Без этого ограничения каждое отложенное объявление и каждая отложенная
+     * просьба слали новый HELLO: в отчёте 2026-11-24 при двух собеседниках с
+     * видео это дало 35300 «не ушло сразу». Ключ от частоты не появляется.
+     */
+    private fun bindingAskAllowed(peerId: String): Boolean = synchronized(bindingAskedAt) {
+        val now = System.currentTimeMillis()
+        if (!AvatarGossipPolicy.bindingAskDue(now, bindingAskedAt[peerId] ?: 0L)) {
+            return@synchronized false
+        }
+        if (bindingAskedAt.size >= 512) bindingAskedAt.clear()
+        bindingAskedAt[peerId] = now
+        true
     }
 
     /** Ролики, до которых руки не дошли: повторить просьбы владельцам. */
