@@ -204,6 +204,7 @@ fn local_transport(node: &str, primary: SocketAddr, secondary: SocketAddr) -> Mq
         primary_connection: Arc::new(BrokerConnection::new()),
         primary_rebuild_requested: Arc::new(AtomicBool::new(false)),
         secondary_client,
+        secondary_duplicates_primary: false,
         secondary_eventloop: Some(secondary_eventloop),
         secondary_eventloop_task: None,
         secondary_liveness: Arc::new(MqttLivenessProbe::new()),

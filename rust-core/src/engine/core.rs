@@ -5245,8 +5245,15 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     backoff_secs = super::outgoing_activity::IDLE_STUN_REFRESH_SECS;
                 }
                 None => {
+                    // Отчёт 2026-11-25 13:42: при обрыве сети STUN уходил в
+                    // круг «5 серверов не разрешились — all servers failed»
+                    // каждые две минуты (19 кругов за сессию), хотя причина
+                    // одна — нет DNS. Потолок паузы поднят до 10 минут:
+                    // смена сети и живое окно будят ожидание раньше
+                    // (`sleep_or_wake`), так что восстановление не
+                    // задерживается, а впустую радио больше не будится.
                     tracing::warn!("STUN: all servers failed");
-                    backoff_secs = std::cmp::min(backoff_secs.saturating_mul(2), 120);
+                    backoff_secs = std::cmp::min(backoff_secs.saturating_mul(2), 600);
                 }
             }
 

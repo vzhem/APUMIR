@@ -103,7 +103,10 @@ pub async fn probe_broker(host: &str, port: u16) -> bool {
         Ok(Ok(())) => true,
         Ok(Err(error)) => {
             tracing::info!(
-                "MQTT OWN BROKER: {}:{} не брокер ({}) - дальше по списку",
+                // «OWN BROKER» здесь было неправдой: пробуем и публичные.
+                // Отчёт 2026-11-25 13:42 читается как «наш брокер сломался»,
+                // хотя это отказ DNS у `broker.emqx.io`.
+                "MQTT BROKER PROBE: {}:{} не ответил ({}) - дальше по списку",
                 host,
                 port,
                 error
@@ -112,7 +115,7 @@ pub async fn probe_broker(host: &str, port: u16) -> bool {
         }
         Err(_) => {
             tracing::info!(
-                "MQTT OWN BROKER: {}:{} молчит дольше {} с (нет TCP или нет CONNACK) - дальше по списку",
+                "MQTT BROKER PROBE: {}:{} молчит дольше {} с (нет TCP или нет CONNACK) - дальше по списку",
                 host,
                 port,
                 BROKER_PROBE_TIMEOUT.as_secs()
