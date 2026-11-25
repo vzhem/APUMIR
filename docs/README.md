@@ -80,6 +80,7 @@
 | [`RESTORE_ON_NEW_PC.md`](RESTORE_ON_NEW_PC.md) | Продолжение работы на новом ПК |
 | [`IDLE_POWER.md`](IDLE_POWER.md) | Лёгкий простой: нагрев/батарея без действий |
 | [`DEVICE_LOAD_AUDIT.md`](DEVICE_LOAD_AUDIT.md) | Разбор нагрузки на телефон по отчёту v11.74.564: доказанное, гипотезы и что изменено |
+| [`DIAG_2026-11-25_three_devices.md`](DIAG_2026-11-25_three_devices.md) | Три отчёта 2026-11-25: почему сообщения не доходят (разные брокеры, суточный хвост очереди) и порядок правок |
 | [`CHAT_IDLE_RESOURCE_AUDIT.md`](CHAT_IDLE_RESOURCE_AUDIT.md) | Статический аудит нагрузки/нагрева, роли server/helper и план контролируемого A/B |
 | [`THERMAL_CHECK.md`](THERMAL_CHECK.md) | Методика замера нагрева и CPU на физическом Android-телефоне |
 | [`RUNTIME_DIAGNOSTICS.md`](RUNTIME_DIAGNOSTICS.md) | Расширенная диагностика |
