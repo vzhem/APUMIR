@@ -723,7 +723,10 @@ impl P2PCore {
             peer_addrs: Arc::new(Mutex::new(HashMap::new())),
             own_broker_shared: Arc::new(Mutex::new(None)),
             network_path_relay_only: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            foreign_transit_allowed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            // Владелец 2026-11-25: чужое берём только при включённом «Я сервер».
+            // До первого применения политики флаг значит «не берём»: иначе
+            // телефон успевает принять чужой кадр и положить его в очередь.
+            foreign_transit_allowed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             public_addr: Arc::new(Mutex::new(None)),
             public_addr_alt: Arc::new(Mutex::new(None)),
             direct: Arc::new(Mutex::new(None)),
@@ -3231,6 +3234,14 @@ impl P2PCore {
 /// «телефон перестал быть посредником» читалось одной строкой, а не потоком.
 static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Сколько входящих кадров из ЧУЖИХ тем (`p2pm2/msg/<не мы>`) отброшено до
+/// разбора, потому что посредничество выключено.
+///
+/// Счётчик для журнала, как и [`FOREIGN_TRANSIT_SKIPPED`]: первый случай и
+/// дальше степени двойки.
+static FOREIGN_TOPIC_FRAMES_SKIPPED: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
         // M3(c.2-r3): bounded tombstones не дают позднему/повторному relay
         // снова попасть в очередь после receipt cleanup или повторно появиться в UI.
         const MAX_SEEN_MESH_RELAY_IDS: usize = 10_000;
@@ -4049,6 +4060,35 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                         _ => tracing::trace!("MESH cleanup receipt: malformed envelope dropped"),
                     }
                 } else if evt.topic.starts_with("p2pm2/msg/") {
+                    // Ранний отсев чужой темы.
+                    //
+                    // Подписка идёт на `p2pm2/#`, то есть сюда приходят кадры
+                    // для ВСЕХ узлов брокера. Отчёт CUBOT KINGKONG X
+                    // (2026-11-25 07:25, 4 ч 02 мин): входящих кадров 199 128,
+                    // чужих записей 4 238 на 12 получателей, телефон держал
+                    // 116 % ядра почти без своей переписки. Кадр в чужой теме
+                    // нужен только посреднику: когда роль выключена
+                    // (`set_foreign_transit_allowed(false)` — следствие
+                    // выключателя «Я сервер»), дальше разбирать нечего.
+                    // Проверка стоит ДО разбора тела: разбор конверта,
+                    // шифротекста, дедупликации и хранилища — самая дорогая
+                    // часть обработчика, и именно она раньше выполнялась для
+                    // чужих кадров целиком.
+                    let topic_target = evt.topic.trim_start_matches("p2pm2/msg/");
+                    if topic_target != node_id
+                        && !foreign_transit_allowed.load(std::sync::atomic::Ordering::Acquire)
+                    {
+                        let skipped = FOREIGN_TOPIC_FRAMES_SKIPPED
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                            + 1;
+                        if crate::network::mqtt_overflow::should_log_bounded_counter(skipped) {
+                            tracing::info!(
+                                "MQTT: frame for another node skipped total={} (транзит выключен)",
+                                skipped
+                            );
+                        }
+                        continue;
+                    }
                     // ACK: "ack|messageId" — подтверждение обычной прямой доставки.
                     //
                     // Проверка адресата обязательна: подписка идёт на p2pm2/#,
@@ -8294,11 +8334,12 @@ mod tests {
 
     #[test]
     fn foreign_transit_can_be_closed_and_reopened_without_touching_own_mail() {
-        // Владелец 2026-11-24: чужие сообщения берём только на зарядке и в
-        // Wi-Fi. Флаг закрывает именно посредничество; своя переписка идёт
-        // своей дорогой (проверка `is_own_origin` в приёме кадра).
+        // Владелец 2026-11-25: чужие сообщения берём только при включённом
+        // «Я сервер» (зарядка и Wi-Fi роль больше не включают). Флаг закрывает
+        // именно посредничество; своя переписка идёт своей дорогой (проверка
+        // `is_own_origin` в приёме кадра).
         let core = make_engine();
-        assert!(core.foreign_transit_allowed(), "по умолчанию посредничество разрешено");
+        assert!(!core.foreign_transit_allowed(), "по умолчанию посредничество выключено");
         core.set_foreign_transit_allowed(false);
         assert!(!core.foreign_transit_allowed());
         core.set_foreign_transit_allowed(true);

@@ -149,12 +149,11 @@ object RustBridge {
     /**
      * Брать ли ЧУЖИЕ сообщения на хранение и пересылку.
      *
-     * Владелец 2026-11-24: «Экономный» по умолчанию на слабых телефонах —
-     * чужие сообщения берём только когда телефон на зарядке и в сети Wi-Fi.
-     * Отчёт CUBOT KINGKONG 9 (2026-11-23, 3 ч 23 мин, переписки ноль): чужих
-     * 4 433 записи на 12 получателей и процесс, занятый ядром круглосуточно.
-     * Своя переписка этим флагом не затрагивается — доставка своих сообщений
-     * не меняется ни на кадр, меняется только посредничество.
+     * Владелец 2026-11-25: чужое — только по выключателю «Я сервер» в настройках,
+     * поверх него — бюджет самоконтроля. Зарядка и Wi-Fi роль не включают:
+     * отчёт CUBOT KINGKONG X (07:25, 4 ч 02 мин, зарядка 100 %, Wi-Fi, роль
+     * выкл) показал 115,8 % ядра и 199 128 входящих кадров брокера без единой
+     * своей отправки. Своя переписка флагом не затрагивается.
      */
     fun setForeignTransitAllowed(allowed: Boolean) {
         val changed = foreignTransitAllowed != allowed
@@ -168,14 +167,16 @@ object RustBridge {
     /** Что ядру сказано про посредничество (для диагностики и тестов). */
     fun isForeignTransitAllowed(): Boolean = foreignTransitAllowed
 
+    /** По умолчанию НЕ берём: роль сервера выключена (`ServerModePolicy`). */
     @Volatile
-    private var foreignTransitAllowed: Boolean = true
+    private var foreignTransitAllowed: Boolean = false
 
     private fun applyForeignTransitPolicy(core: P2pCoreHandle) {
         val context = appContext
+        // Нет контекста — нет оснований брать чужое: роль по умолчанию выключена.
         val allowed = context?.let {
             com.vladimir.messenger.data.swarm.ForeignTransitSettings.allowedNow(it)
-        } ?: true
+        } ?: false
         foreignTransitAllowed = allowed
         runCatching { core.setForeignTransitAllowed(allowed) }
             .onFailure { Log.w(TAG, "setForeignTransitAllowed failed: ${it.message}") }

@@ -5,68 +5,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Посредничество для чужих сообщений — только на зарядке и в Wi-Fi.
+ * Чужие сообщения — только по выключателю «Я сервер».
  *
- * Отчёт владельца CUBOT KINGKONG 9 (2026-11-23, 3 ч 23 мин, переписки ноль):
- * чужих записей 4 433 на 12 получателей и ядро, занятое круглосуточно. Правило
- * проверяется арифметикой, без Android: спор «а точно ли оно работает» не
- * должен зависеть от телефона под рукой.
+ * Владелец 2026-11-25: «Телефон с хорошим зарядом на вайфай и на зарядке должен
+ * тоже спокойно работать. Дополнительную работу нужно сделать чтобы можно
+ * включить в настройках что я сервер». Отчёт того же дня (CUBOT KINGKONG X,
+ * 4 ч 02 мин, зарядка 100 %, Wi-Fi, «Я сервер» = выкл): 115,8 % одного ядра,
+ * 199 128 входящих кадров брокера, 4 238 чужих записей на 12 получателей и
+ * ноль своей переписки. Правило проверяется арифметикой, без Android.
  */
 class ForeignTransitPolicyTest {
 
+    /** Выключено — телефон работает абонентом, даже на зарядке в Wi-Fi. */
     @Test
-    fun foreignMessagesAreTakenOnlyOnChargerAndWifi() {
-        assertTrue(ForeignTransitPolicy.allowed(charging = true, metered = false))
+    fun aChargedPhoneOnWifiTakesNoForeignMessagesWithoutServerRole() {
+        assertFalse(ForeignTransitPolicy.allowed(serverMode = false))
+        assertFalse(ForeignTransitPolicy.allowed(serverMode = false, throttled = false))
     }
 
+    /** Включённое «Я сервер» — единственное условие для чужой работы. */
     @Test
-    fun aPhoneOnBatteryTakesNoForeignMessages() {
-        assertFalse(ForeignTransitPolicy.allowed(charging = false, metered = false))
-    }
-
-    @Test
-    fun aChargerOnMobileInternetTakesNoForeignMessages() {
-        assertFalse(ForeignTransitPolicy.allowed(charging = true, metered = true))
-    }
-
-    @Test
-    fun neitherConditionAloneIsEnough() {
-        assertFalse(ForeignTransitPolicy.allowed(charging = false, metered = true))
-    }
-
-    /**
-     * Владелец 2026-11-24: включённый «Я сервер» означает «выполняй весь
-     * процесс», а не «жди зарядку». Отчёт с того же телефона (21:04) показал,
-     * как дорого это стоит: 120 % ядра за сессию.
-     */
-    @Test
-    fun serverModeTakesForeignMessagesWithoutACharger() {
-        assertTrue(
-            ForeignTransitPolicy.allowed(charging = false, metered = false, serverMode = true),
-        )
-        assertTrue(
-            ForeignTransitPolicy.allowed(charging = false, metered = true, serverMode = true),
-        )
+    fun theServerRoleAloneEnablesForeignMessages() {
+        assertTrue(ForeignTransitPolicy.allowed(serverMode = true))
     }
 
     /** Самоконтроль нагрузки сильнее любого режима, включая серверный. */
     @Test
     fun aThrottledPhoneTakesNothingEvenWhenItIsTheServer() {
-        assertFalse(
-            ForeignTransitPolicy.allowed(
-                charging = true,
-                metered = false,
-                serverMode = true,
-                throttled = true,
-            ),
-        )
-        assertFalse(
-            ForeignTransitPolicy.allowed(
-                charging = true,
-                metered = false,
-                serverMode = false,
-                throttled = true,
-            ),
-        )
+        assertFalse(ForeignTransitPolicy.allowed(serverMode = true, throttled = true))
+        assertFalse(ForeignTransitPolicy.allowed(serverMode = false, throttled = true))
     }
 }

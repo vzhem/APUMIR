@@ -26,9 +26,11 @@ object ForeignTransitSettings {
     fun allowedNow(context: Context): Boolean {
         val serverMode = ServerMode.isEnabled(context)
         val throttled = ForeignTransitGovernor.throttled()
+        // Зарядка и Wi-Fi здесь больше не условия: отчёт 2026-11-25 07:25 снят
+        // на зарядке 100 % в Wi-Fi, где телефон держал 116 % ядра на чужой
+        // работе, а своей переписки не было. Чужое берём только по выключателю
+        // «Я сервер» в настройках.
         val allowed = ForeignTransitPolicy.allowed(
-            charging = SwarmSettings.isCharging(context),
-            metered = SwarmSettings.isMetered(context),
             serverMode = serverMode,
             throttled = throttled,
         )
@@ -39,10 +41,9 @@ object ForeignTransitSettings {
             com.vladimir.messenger.data.diagnostics.TransferDiagnostics.record(
                 "транзит",
                 when {
-                    allowed && serverMode -> "чужие сообщения берём: включён режим «Я сервер»"
-                    allowed -> "чужие сообщения снова берём: телефон на зарядке и в Wi-Fi"
+                    allowed -> "чужие сообщения берём: включён режим «Я сервер»"
                     throttled -> "чужие сообщения не берём: самоконтроль нагрузки уступил"
-                    else -> "чужие сообщения не берём: нужен заряд и Wi-Fi"
+                    else -> "чужие сообщения не берём: роль сервера выключена"
                 },
             )
         }
