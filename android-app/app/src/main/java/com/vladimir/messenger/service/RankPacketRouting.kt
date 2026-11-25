@@ -39,9 +39,14 @@ internal suspend fun routeRankOrHeartPacket(
  * Ответ на служебный конверт — квитанция доставки. Сбой квитанции не должен
  * отменять уже применённый разбор, поэтому ошибка только пишется в журнал.
  */
-internal fun acknowledgeRankPacket(messageId: String, senderId: String, why: String) {
+internal fun acknowledgeRankPacket(
+    messageId: String,
+    senderId: String,
+    why: String,
+    sendAck: (String, String) -> Boolean,
+) {
     try {
-        com.vladimir.messenger.data.RustBridge.sendDeliveryAck(messageId, senderId)
+        sendAck(messageId, senderId)
     } catch (e: Exception) {
         android.util.Log.w("CoreServerService", "$why ACK failed: " + e.message)
     }
