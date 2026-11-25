@@ -52,8 +52,30 @@ PREVIOUS="$(cat "$WORK/previous-tag")"
 VERSION_CODE="$(cat "$WORK/version-code")"
 git merge-base --is-ancestor "$PREVIOUS" "$TAG"
 git merge-base --is-ancestor "$TAG" HEAD
-gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$WORK/current" \
-  --pattern app-release.apk --pattern app-full.apk --pattern SHA256SUMS.txt --pattern feature-packs.json
+if [ "$(cat "$WORK/stage")" = draft ]; then
+  # GitHub deliberately hides drafts from `/releases/tags/<tag>`; the `gh
+  # release download <tag>` shortcut therefore cannot fetch draft assets. Read
+  # their IDs from the authenticated releases list and download each asset via
+  # the asset API, which works for owner-visible drafts.
+  python3 - "$WORK/candidate.json" > "$WORK/draft-assets.tsv" <<'PY'
+import json,re,sys
+from pathlib import Path
+release=json.loads(Path(sys.argv[1]).read_text())
+for asset in release['assets']:
+ name=asset['name']; asset_id=asset['id']
+ assert re.fullmatch(r'(?:app-release\.apk|app-full\.apk|SHA256SUMS\.txt|feature-packs\.json|feature-pack-[a-z0-9_-]+-[a-z0-9_-]+\.zip)',name), name
+ assert isinstance(asset_id,int) and asset_id>0, name
+ print(f'{name}\t{asset_id}')
+PY
+  while IFS=$'\t' read -r name asset_id; do
+    test -n "$name" && test -n "$asset_id"
+    gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
+      -H 'Accept: application/octet-stream' > "$WORK/current/$name"
+  done < "$WORK/draft-assets.tsv"
+else
+  gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$WORK/current" \
+    --pattern app-release.apk --pattern app-full.apk --pattern SHA256SUMS.txt --pattern feature-packs.json
+fi
 gh release download "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --dir "$WORK/previous" --pattern app-release.apk
 
 # A successful checksum match alone is not enough: validate the signed APK's
