@@ -1377,7 +1377,10 @@ class DiagnosticsContractsTest(unittest.TestCase):
         for marker in (
             "StunClient::get_external_address_from_any(DEFAULT_STUN_SERVERS)",
             "STUN: all servers failed",
-            "backoff_secs = std::cmp::min(backoff_secs.saturating_mul(2), 120)",
+            # Потолок паузы после полного отказа STUN поднят до 10 минут:
+            # отчёт 2026-11-25 13:42 — 19 кругов «all servers failed» за
+            # сессию при отказе DNS (docs/DIAG_2026-11-25_kingkong9_1342.md).
+            "backoff_secs = std::cmp::min(backoff_secs.saturating_mul(2), 600)",
         ):
             with self.subTest(source="core STUN", marker=marker):
                 self.assertIn(marker, core)
