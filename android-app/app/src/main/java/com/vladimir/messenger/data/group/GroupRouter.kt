@@ -59,6 +59,25 @@ class GroupRouter(
             return true
         }
 
+        // Повтор того же кадра не должен снова стоить секунду.
+        //
+        // Отчёт CUBOT KINGKONG X (2026-11-25 09:01, v11.74.569, 28 мин 52 с):
+        // `grp_handle` — 1 610 905 мс на 1 360 вызовов, то есть 1,2 с на кадр,
+        // при 14 новых сообщениях за сессию. Очередь событий ядра при этом
+        // стояла на 1 033 — настоящая переписка ждала в ней за повторами
+        // служебных кадров. Брокер и пересылка выдают один и тот же кадр
+        // повторно (подписка `p2pm2/#`, повтор публикации, досылка через
+        // несколько путей), и каждый повтор заново шёл в базу и будил push
+        // соседей. Ключ — отправитель плюс id кадра из конверта (он не меняется
+        // при повторе), кэш ограничен [MAX_HANDLED_KEYS] в памяти.
+        //
+        // Повтор по-прежнему считается «поглощённым» (true): вызывающий отправит
+        // подтверждение, и отправитель перестанет повторять.
+        val dedupeKey = senderId + '|' + packet.messageId.ifBlank { messageId }
+        synchronized(handledKeys) {
+            if (handledKeys.put(dedupeKey, Unit) != null) return true
+        }
+
         return try {
             ingressStageSuspend("grp_handle") {
                 repository.handleIncoming(senderId, packet, messageId)
@@ -71,7 +90,19 @@ class GroupRouter(
         }
     }
 
+    /**
+     * Недавно обработанные кадры: ограниченный набор с вытеснением самого
+     * старого. Память под него — доли килобайта, и он не переживает перезапуск
+     * процесса (после него первая копия просто разберётся обычным путём).
+     */
+    private val handledKeys = object : LinkedHashMap<String, Unit>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>): Boolean =
+            size > MAX_HANDLED_KEYS
+    }
+
     private companion object {
         const val TAG = "GroupRouter"
+        /** Сколько кадров помним как обработанные. 512 — это ~8 минут потока. */
+        const val MAX_HANDLED_KEYS = 512
     }
 }
