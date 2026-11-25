@@ -73,16 +73,20 @@ class GroupRouter(
         //
         // Повтор по-прежнему считается «поглощённым» (true): вызывающий отправит
         // подтверждение, и отправитель перестанет повторять.
-        val dedupeKey = senderId + '|' + packet.messageId.ifBlank { messageId }
-        synchronized(handledKeys) {
-            if (handledKeys.put(dedupeKey, Unit) != null) return true
-        }
+        // Id кадра из конверта есть только у сообщения; у служебных пакетов
+        // ключом служит транспортный id, он тоже не меняется при повторе.
+        val envelopeId = (packet as? GroupWire.Packet.Message)?.messageId.orEmpty()
+        val dedupeKey = senderId + '|' + envelopeId.ifBlank { messageId }
+        if (synchronized(handledKeys) { handledKeys.containsKey(dedupeKey) }) return true
 
         return try {
             ingressStageSuspend("grp_handle") {
                 repository.handleIncoming(senderId, packet, messageId)
                 repository.noteIncomingCorrespondent(senderId, packet)
             }
+            // Помним только УСПЕШНО обработанный кадр: если обработчик упал,
+            // повтор должен иметь право пройти заново, а не потеряться.
+            synchronized(handledKeys) { handledKeys[dedupeKey] = Unit }
             true
         } catch (e: Exception) {
             Log.w(TAG, "group packet handling failed from $senderId: ${e.message}")
