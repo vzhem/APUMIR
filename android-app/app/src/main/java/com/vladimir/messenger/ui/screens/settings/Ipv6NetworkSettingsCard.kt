@@ -74,6 +74,8 @@ private data class Ipv6StatusFeedback(
  */
 @Composable
 fun Ipv6NetworkSettingsSection(modifier: Modifier = Modifier) {
+    // Раздел скрыт до появления таких пользователей (владелец 2026-11-25).
+    if (!com.vladimir.messenger.data.settings.Ipv6Feature.AVAILABLE) return
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()

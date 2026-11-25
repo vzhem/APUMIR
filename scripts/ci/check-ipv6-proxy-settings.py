@@ -79,6 +79,20 @@ class Ipv6ProxySettingsContract(unittest.TestCase):
         self.assertIn("!has_proxy", mqtt_rs)
         self.assertIn("Ipv6Addr", socks_rs)
 
+    def test_section_is_hidden_and_activation_gated_by_the_feature_switch(self):
+        # Владелец 2026-11-25: «скроем из настроек пользование IPv6, так как
+        # пока нет таких пользователей». Раздел может вернуться одним значением,
+        # но пока он скрыт, сохранённые реквизиты не поднимают туннель — иначе
+        # телефон остался бы в прокси, который нельзя выключить из интерфейса.
+        feature = read(JAVA / "data/settings/Ipv6Feature.kt")
+        self.assertIn("const val AVAILABLE: Boolean = false", feature)
+        ui = read(JAVA / "ui/screens/settings/Ipv6NetworkSettingsCard.kt")
+        self.assertIn("if (!com.vladimir.messenger.data.settings.Ipv6Feature.AVAILABLE) return", ui)
+        settings = read(JAVA / "data/swarm/Ipv6NetworkSettings.kt")
+        self.assertGreaterEqual(
+            settings.count("com.vladimir.messenger.data.settings.Ipv6Feature.AVAILABLE"), 3
+        )
+
     def test_proxy_reapplication_does_not_masquerade_as_a_network_change(self):
         settings = read(JAVA / "data/swarm/Ipv6NetworkSettings.kt")
         runtime = read(JAVA / "data/swarm/Ipv6ProxyRuntime.kt")
