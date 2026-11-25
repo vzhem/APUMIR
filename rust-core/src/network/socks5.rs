@@ -26,6 +26,24 @@ pub struct Socks5ProxyConfig {
 
 static MQTT_SOCKS5_PROXY: RwLock<Option<Socks5ProxyConfig>> = RwLock::new(None);
 
+/// Пользуемся ли прокси-туннелем для MQTT вообще.
+///
+/// Владелец 2026-11-25: «давай пока в настройках скроем пункт „туннель через
+/// прокси“ и „настройки прокси“, так как пока не вижу смысла использования для
+/// нас». Выключатель в приложении скрыт (`ProxyFeature.AVAILABLE = false`), и
+/// здесь та же правда на стороне ядра: даже если в prefs остался старый выбор,
+/// конфиг прокси не читается.
+///
+/// Почему это ещё и про доставку. В отчётах трёх телефонов 2026-11-25 10:59–11:05
+/// CUBOT KINGKONG 9 оказался единственным на публичном `broker.emqx.io:1883`,
+/// тогда как два других были на нашем relay-домене: у него включён прокси-туннель,
+/// а при прокси перебор брокеров включается (`mqtt_transport.rs`,
+/// `skip_probes = (forced_wss || own_allowed) && !has_proxy`). Свой брокер через
+/// прокси не ответил, публичный ответил — и телефон остался в другой половине роя,
+/// где кадры наших собеседников не ходят вовсе. Его входящий поток был втрое
+/// меньше (10 941 против 30 445 и 42 474), а своя очередь не разгружалась.
+pub const PROXY_TUNNEL_AVAILABLE: bool = false;
+
 /// Установить прокси для MQTT-трафика. Пустой host или нулевой порт игнорируются
 /// вызывающими сторонами; здесь конфиг сохраняется как есть.
 pub fn set_mqtt_socks5_proxy_config(config: Socks5ProxyConfig) {
@@ -42,7 +60,13 @@ pub fn clear_mqtt_socks5_proxy_config() {
 }
 
 /// Текущий прокси (нет — MQTT напрямую).
+///
+/// Пока [PROXY_TUNNEL_AVAILABLE] выключен, всегда `None`: MQTT и перебор
+/// брокеров идут напрямую, как на телефонах без прокси.
 pub fn mqtt_socks5_proxy_config() -> Option<Socks5ProxyConfig> {
+    if !PROXY_TUNNEL_AVAILABLE {
+        return None;
+    }
     MQTT_SOCKS5_PROXY.read().ok().and_then(|guard| guard.clone())
 }
 
@@ -241,7 +265,11 @@ mod tests {
     }
 
     #[test]
-    fn config_round_trip_is_global() {
+    fn config_round_trip_respects_the_proxy_feature_switch() {
+        // При выключенном выключателе сохранённый выбор не попадает в MQTT:
+        // телефон идёт напрямую, как если бы прокси не задавали (владелец
+        // 2026-11-25: прокси пока не нужен). Проверка честна в обоих
+        // состояниях: включили выключатель — конфиг снова читается.
         clear_mqtt_socks5_proxy_config();
         assert!(mqtt_socks5_proxy_config().is_none());
         set_mqtt_socks5_proxy_config(Socks5ProxyConfig {
@@ -250,7 +278,8 @@ mod tests {
             username: "u".to_string(),
             password: "p".to_string(),
         });
-        assert_eq!(mqtt_socks5_proxy_config().unwrap().port, 1080);
+        let expected = PROXY_TUNNEL_AVAILABLE.then_some(1080);
+        assert_eq!(mqtt_socks5_proxy_config().map(|config| config.port), expected);
         clear_mqtt_socks5_proxy_config();
         assert!(mqtt_socks5_proxy_config().is_none());
     }

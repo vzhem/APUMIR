@@ -41,10 +41,22 @@ class ProxyAutopilot @Inject constructor(
     /**
      * @param forceCollect собрать свежие списки даже при полном пуле (шестичасовой обход).
      */
-    /** Пользовательский выключатель из настроек: выключено — туннель снят, циклы не ходят. */
+    /**
+     * Пользовательский выключатель из настроек: выключено — туннель снят, циклы
+     * не ходят.
+     *
+     * Пока пункт скрыт ([com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE]
+     * = false), считается выключенным всегда: старый выбор в prefs не должен
+     * оставлять телефон в туннеле и уводить его на публичный брокер (отчёт CUBOT
+     * KINGKONG 9, 2026-11-25 11:03).
+     */
     fun tunnelEnabledByUser(): Boolean =
-        appContext.getSharedPreferences("p2p_prefs", android.content.Context.MODE_PRIVATE)
-            .getBoolean("proxy_tunnel_enabled", true)
+        com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE &&
+            appContext.getSharedPreferences("p2p_prefs", android.content.Context.MODE_PRIVATE)
+                .getBoolean(
+                    "proxy_tunnel_enabled",
+                    com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE,
+                )
 
     suspend fun cycle(forceCollect: Boolean = false): CycleSummary {
         if (Ipv6NetworkSettings.isActive(appContext)) {

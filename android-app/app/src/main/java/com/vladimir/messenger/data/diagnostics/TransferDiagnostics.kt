@@ -638,8 +638,11 @@ object TransferDiagnostics {
             linkDownKbps = network.downKbps,
             linkUpKbps = network.upKbps,
             notificationsAllowed = notificationsAllowed(context),
-            proxyTunnel = context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
-                .getBoolean("proxy_tunnel_enabled", true),
+            // Пункт скрыт — в отчёте честно «выключен», даже если в prefs
+            // остался старый выбор: туннель в этом случае не поднимается.
+            proxyTunnel = com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE &&
+                context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
+                    .getBoolean("proxy_tunnel_enabled", true),
             swarmMode = runCatching {
                 SwarmSettings.init(context)
                 SwarmSettings.mode.value.title
