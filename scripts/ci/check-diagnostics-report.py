@@ -1187,7 +1187,10 @@ class DiagnosticsContractsTest(unittest.TestCase):
         # ломаться от разметки, смысл которой она не проверяет.
         group = service[service.rindex("groupRouter.routeIncoming(senderId, chatId, messageId, text)"):
                         service.rindex("// Реакции на сообщения:")]
-        self.assertIn("RustBridge.sendDeliveryAck(messageId, senderId)", group)
+        self.assertIn("IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)", group)
+        incoming_ack = source(MAIN / "service/IncomingAckDeduplicator.kt")
+        self.assertIn("com.vladimir.messenger.data.RustBridge.sendDeliveryAck(", incoming_ack)
+        self.assertIn("if (accepted) recordAcknowledged(senderId, messageId, wireText, roomCommitted)", incoming_ack)
         self.assertNotIn("roomCommitted = true", group)
         cf_start = service.index("is RelayEnvelope.Parsed.Message -> {")
         cf_duplicate = service.index("if (existingMsg != null && cfContent != null) {", cf_start)
