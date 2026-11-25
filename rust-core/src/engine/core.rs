@@ -2038,6 +2038,9 @@ impl P2PCore {
         // Device key id of this installation (P3): published so that devices of one account
         // can be told apart on the LAN. None until the app sets it.
         let local_device = crate::network::device_endpoints::local_device_id_hex();
+        // Порог повторного обхода LAN внутри окна переписки. Полный обход —
+        // пять секунд мультикаста; новый телефон появляется реже.
+        const MDNS_WINDOW_MIN_RESCAN: Duration = Duration::from_secs(120);
 
         let mdns = match MdnsService::new() {
             Ok(m) => m,
@@ -2079,14 +2082,25 @@ impl P2PCore {
         // networks (Wi-Fi/hotspot/mobile), leaving it invisible to LAN peers. Refresh the
         // service so LAN-direct delivery keeps working after network changes.
         let mut last_publish = std::time::Instant::now();
+        // Последний опубликованный внешний адрес: перепубликация нужна по
+        // существу только тогда, когда он сменился.
+        let mut published_addr = public_addr_str.clone();
+        // Время последнего полного обхода LAN внутри окна переписки.
+        let mut last_scan: Option<std::time::Instant> = None;
         loop {
-            if last_publish.elapsed() >= Duration::from_secs(60) {
+            // Адрес перечитываем каждый круг: он же нужен и для QR-подсказок.
+            let current_addr = public_addr.lock().unwrap().map(|a| a.to_string());
+            // Каждую минуту перепубликовывать нечего: в отчёте 2026-11-25 03:15
+            // адрес не менялся ни разу, а публикаций было 5 за 5 минут.
+            // Публикуем сразу, если адрес сменился (сеть), и планово — не чаще
+            // тихого интервала.
+            let addr_changed = current_addr != published_addr;
+            if addr_changed
+                || last_publish.elapsed() >= Duration::from_secs(super::outgoing_activity::IDLE_MDNS_REFRESH_SECS)
+            {
                 let _ = mdns.unpublish().await;
-                // Адрес перечитываем: STUN мог ответить позже старта или
-                // адрес сменился вместе с сетью.
-                let public_addr_str = public_addr.lock().unwrap().map(|a| a.to_string());
                 match mdns
-                    .publish_self_device(&node_id, port, &display_name, 1, public_addr_str.as_deref(), local_device.as_deref())
+                    .publish_self_device(&node_id, port, &display_name, 1, current_addr.as_deref(), local_device.as_deref())
                     .await
                 {
                     Ok(()) => {
@@ -2097,6 +2111,7 @@ impl P2PCore {
                     }
                     Err(e) => tracing::warn!("mDNS re-publish failed: {}", e),
                 }
+                published_addr = current_addr;
                 last_publish = std::time::Instant::now();
             }
             // QR-подсказки: свои адреса (LAN + публичный) для офферов пэйринга,
@@ -2114,6 +2129,23 @@ impl P2PCore {
                 }
                 crate::network::device_endpoints::set_local_contact_hints(hints);
             }
+            // Полный обход LAN стоит пяти секунд мультикаста. В отчёте
+            // 2026-11-25 03:15 их было 13 за 5 минут: каждое окно переписки
+            // будило цикл, а цикл сразу начинал обход. Новый телефон на LAN
+            // появляется не чаще, чем раз в пару минут, поэтому внутри окна
+            // держим этот порог (вне окна — прежние 20 минут).
+            if let Some(last) = last_scan {
+                let remaining = MDNS_WINDOW_MIN_RESCAN.saturating_sub(last.elapsed());
+                if !remaining.is_zero() {
+                    // Ждём остаток порога, но не дольше 30 с: закрытие окна
+                    // должно возвращать цикл к тихому шагу, а не к получасовому.
+                    outgoing_activity
+                        .sleep_or_wake(remaining.min(Duration::from_secs(30)))
+                        .await;
+                    continue;
+                }
+            }
+            last_scan = Some(std::time::Instant::now());
             super::outgoing_activity::POWER_COUNTERS
                 .mdns_scans
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -5135,9 +5167,24 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                 outgoing_activity.sleep_or_wake(std::time::Duration::from_secs(5)).await;
                 continue;
             }
-            if outgoing_activity.is_active(now) && !outgoing_activity.stun_needs_piggyback_refresh(now) {
-                let wait_ms = outgoing_activity.remaining_ms(now).max(1_000);
-                tokio::time::sleep(std::time::Duration::from_millis(wait_ms)).await;
+            // Свежий снимок не перепроверяем ни в окне, ни после его закрытия.
+            // Отчёт CUBOT KINGKONG 9 (2026-11-25 03:15, 5 мин 12 с): окон 10,
+            // STUN 9 — ровно по одному на закрытие окна, при неизменном
+            // публичном адресе. Старое условие требовало живости окна, поэтому
+            // «окно закрылось» равнялось «пора спрашивать сервер». Теперь ждём
+            // истечения свежести снимка (`PIGGYBACK_STUN_MIN_AGE_MS`), а смена
+            // сети по-прежнему обнуляет метку и пускает опрос сразу.
+            if !outgoing_activity.stun_needs_piggyback_refresh(now) {
+                let wait_ms = if outgoing_activity.is_active(now) {
+                    outgoing_activity.remaining_ms(now).max(1_000)
+                } else {
+                    // Вне окна спим до истечения свежести; живое окно или смена
+                    // сети разбудят ожидание раньше.
+                    outgoing_activity.stun_refresh_due_in_ms(now).max(1_000)
+                };
+                outgoing_activity
+                    .sleep_or_wake(std::time::Duration::from_millis(wait_ms))
+                    .await;
                 continue;
             }
             tracing::info!("STUN: fallback external address discovery...");
@@ -6721,6 +6768,20 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
         // Получателю нужна его подписанная identity, а прямых путей под VPN нет.
         // Просим её брокером ЗАРАНЕЕ, до сборки пакета: ответ придёт следующим
         // кадром (и тогда следующая попытка отправит сообщение), а не в этой.
+        // Если запрос уже ушёл и ответа ещё нет, повторять подготовку незачем:
+        // отчёт CUBOT KINGKONG 9 (2026-11-25 03:15) — 4 попытки за 5 минут с
+        // шагом 20-42 с, каждая перебирала 32 помощника, проверяла их живые
+        // соединения и слала пробы двум из них, а кончалась
+        // `route_unavailable reason=recipient_identity` за 0 мс и 0 ног.
+        {
+            let now = crate::storage::models::now_ms();
+            if self.peer_exchange.identity_ask_pending(recipient, now) {
+                if diagnostics {
+                    tracing::info!("ONLINE_HELPER event=attempt_skipped reason=identity_pending");
+                }
+                return false;
+            }
+        }
         self.request_recipient_identity(recipient, diagnostics);
         let transport = transport.clone();
         let directory = Arc::clone(&self.peer_exchange);

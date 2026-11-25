@@ -254,6 +254,24 @@ impl OutgoingActivityGate {
         last <= 0 || now_ms.saturating_sub(last) >= PIGGYBACK_STUN_MIN_AGE_MS
     }
 
+    /// Через сколько миллисекунд снимок STUN станет устаревшим.
+    ///
+    /// `0` — уже устарел (или не было ни одного ответа): тогда ждать нечего.
+    /// Нужно, чтобы вне окна переписки цикл STUN спал до истечения свежести, а
+    /// не опрашивал сервер просто потому, что окно закрылось.
+    pub fn stun_refresh_due_in_ms(&self, now_ms: i64) -> u64 {
+        let last = self.last_stun_ok_ms.load(Ordering::Acquire);
+        if last <= 0 {
+            return 0;
+        }
+        let age = now_ms.saturating_sub(last).max(0);
+        if age >= PIGGYBACK_STUN_MIN_AGE_MS {
+            0
+        } else {
+            (PIGGYBACK_STUN_MIN_AGE_MS - age) as u64
+        }
+    }
+
     /// Sleep up to `duration`, returning early (`true`) if outgoing activity or
     /// a network reset wakes the gate.
     pub async fn sleep_or_wake(&self, duration: Duration) -> bool {
@@ -400,5 +418,31 @@ mod tests {
         assert!(!gate.stun_needs_piggyback_refresh(310_000));
         gate.note_network_reset();
         assert!(gate.stun_needs_piggyback_refresh(310_000));
+    }
+
+    /// Свежий снимок не надо перепроверять из-за закрытия окна.
+    ///
+    /// Отчёт CUBOT KINGKONG 9 (2026-11-25 03:15): 10 окон за 5 минут и 9
+    /// STUN-запросов — по одному на каждое закрытие окна, при неизменном
+    /// публичном адресе. Ожидание считается до истечения свежести.
+    #[test]
+    fn stun_refresh_due_follows_snapshot_age() {
+        let gate = OutgoingActivityGate::new();
+        assert_eq!(gate.stun_refresh_due_in_ms(1_000), 0, "без ответа ждать нечего");
+        gate.note_stun_reflected(1_000);
+        assert_eq!(gate.stun_refresh_due_in_ms(1_000), PIGGYBACK_STUN_MIN_AGE_MS as u64);
+        assert_eq!(
+            gate.stun_refresh_due_in_ms(1_000 + PIGGYBACK_STUN_MIN_AGE_MS / 2),
+            (PIGGYBACK_STUN_MIN_AGE_MS / 2) as u64,
+        );
+        assert_eq!(
+            gate.stun_refresh_due_in_ms(1_000 + PIGGYBACK_STUN_MIN_AGE_MS),
+            0,
+            "устарел — опрос нужен сразу",
+        );
+        assert_eq!(
+            gate.stun_refresh_due_in_ms(1_000 + PIGGYBACK_STUN_MIN_AGE_MS + 60_000),
+            0,
+        );
     }
 }
