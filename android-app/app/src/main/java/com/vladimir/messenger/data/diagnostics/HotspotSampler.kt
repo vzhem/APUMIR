@@ -83,8 +83,10 @@ internal object HotspotSampler {
             return ""
         }
         val frames = stack.entries.firstOrNull { it.key.name == threadName }?.value ?: return ""
-        val frame = frames.firstOrNull() ?: return ""
-        return ThreadHotspot.cleanFrame(frame)
+        // Не самый внутренний кадр, а «чей это код»: в отчёте 25.11 03:15
+        // верхним кадром оказался `SQLiteConnection.nativeExecuteForCursorWindow`
+        // — он говорит «здесь SQL», но не говорит, кто его запустил.
+        return HotspotSummary.pickFrame(frames.toList())
     }
 
     /** Итог для отчёта: повторявшиеся кадры с числом замеров. */
@@ -115,6 +117,46 @@ internal object HotspotSummary {
 
     /** Потолок ключа «поток: кадр» — чтобы в счётчике не жили простыни. */
     const val MAX_KEY_CHARS = 120
+
+    /**
+     * Классы, которые ничего не объясняют: платформа, JDBC-обёртки и корутины.
+     *
+     * Отчёт CUBOT KINGKONG 9 (2026-11-25 03:15): верхним кадром горячего потока
+     * был `SQLiteConnection.nativeExecuteForCursorWindow`, снимок в момент
+     * отчёта — `LinkedBlockingQueue.take`. Оба кадра правдивы и бесполезны:
+     * первый говорит «здесь SQL», второй — «поток ждёт». Нужен кадр, который
+     * называет ЗАДАЧУ.
+     */
+    private val SKIP_PREFIXES = listOf(
+        "java.", "javax.", "jdk.", "sun.", "dalvik.", "libcore.",
+        "android.", "androidx.sqlite", "androidx.room", "com.android.",
+        "kotlin.", "kotlinx.", "org.sqlite", "org.jetbrains.",
+    )
+
+    /** Кто именно запустил работу: сначала свои и WorkManager, потом остальные. */
+    private val PREFERRED_PREFIXES = listOf("com.vladimir.messenger", "androidx.work")
+
+    /**
+     * Выбрать из стека кадр, который называет задачу.
+     *
+     * Порядок: сначала ищем ближайший к ВЕРШИНЕ (то есть к вызывающему) кадр из
+     * нашего кода или WorkManager — он называет работу; если такого нет, берём
+     * ближайший к вершине кадр вне платформы. Пусто — если стек целиком
+     * платформенный: тогда честнее промолчать.
+     */
+    fun pickFrame(frames: List<StackTraceElement>): String {
+        if (frames.isEmpty()) return ""
+        val outermostFirst = frames.asReversed()
+        for (prefix in PREFERRED_PREFIXES) {
+            outermostFirst
+                .firstOrNull { it.className.startsWith(prefix) }
+                ?.let { return ThreadHotspot.cleanFrame(it) }
+        }
+        return outermostFirst
+            .firstOrNull { frame -> SKIP_PREFIXES.none { frame.className.startsWith(it) } }
+            ?.let { ThreadHotspot.cleanFrame(it) }
+            ?: ""
+    }
 
     /**
      * Строка отчёта по счётчикам.

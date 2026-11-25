@@ -43,6 +43,51 @@ class HotspotSummaryTest {
         assertTrue(!rendered.contains("p3: f3"))
     }
 
+    /**
+     * Кадр называет задачу, а не механизм.
+     *
+     * Отчёт 2026-11-25 03:15: верхним кадром горячего потока был
+     * `SQLiteConnection.nativeExecuteForCursorWindow` («здесь SQL»), а в момент
+     * отчёта — `LinkedBlockingQueue.take` («поток ждёт»). Ни то, ни другое не
+     * отвечает на вопрос «кто».
+     */
+    @Test
+    fun `frame is our worker rather than the sqlite call inside it`() {
+        val stack = listOf(
+            frame("android.database.sqlite.SQLiteConnection", "nativeExecuteForCursorWindow"),
+            frame("androidx.room.RoomDatabase", "query"),
+            frame("androidx.work.impl.WorkerWrapper", "run"),
+            frame("com.vladimir.messenger.worker.PushWakeWorker", "doWork"),
+            frame("java.util.concurrent.ThreadPoolExecutor", "runWorker"),
+        )
+        assertEquals("PushWakeWorker.doWork", HotspotSummary.pickFrame(stack))
+    }
+
+    /** Если своего кода в стеке нет — называем WorkManager: это тоже ответ. */
+    @Test
+    fun `workmanager frame names the job when no app frame is present`() {
+        val stack = listOf(
+            frame("android.database.sqlite.SQLiteSession", "endTransaction"),
+            frame("androidx.work.impl.Schedulers", "schedule"),
+            frame("java.lang.Thread", "run"),
+        )
+        assertEquals("Schedulers.schedule", HotspotSummary.pickFrame(stack))
+    }
+
+    /** Платформенный стек ничего не называет — молчим, а не выдумываем. */
+    @Test
+    fun `platform only stack yields nothing`() {
+        val stack = listOf(
+            frame("java.lang.Object", "wait"),
+            frame("android.os.Handler", "handleMessage"),
+        )
+        assertEquals("", HotspotSummary.pickFrame(stack))
+        assertEquals("", HotspotSummary.pickFrame(emptyList()))
+    }
+
+    private fun frame(className: String, method: String) =
+        StackTraceElement(className, method, "File.kt", 1)
+
     @Test
     fun `an absurdly long frame cannot flood the report`() {
         val rendered = HotspotSummary.render(
