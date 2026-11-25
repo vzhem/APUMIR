@@ -37,3 +37,29 @@ inline fun <T> ingressStage(name: String, block: () -> T): T {
         RuntimeDiagnostics.operations.finish(ticket, outcome)
     }
 }
+
+/**
+ * Та же метка для подшага, который приостанавливается.
+ *
+ * Отчёт CUBOT KINGKONG 9 (2026-11-25 03:15): `msg_group` — 60 204 мс на 255
+ * кадров, 236 мс на кадр и 43 % всего времени событий ядра, при одном
+ * отправленном сообщении. Что из этого разбор конверта, а что запись в базу,
+ * по общему таймеру не видно. Обработчик группового пакета пишет в Room,
+ * поэтому обычная [ingressStage] с ним не работает: лямбда должна уметь
+ * приостанавливаться.
+ *
+ * Не `inline`: вызовов немного (единицы в минуту), а инлайновая приостановка
+ * внутри `try`/`finally` компилируется хрупко.
+ */
+suspend fun <T> ingressStageSuspend(name: String, block: suspend () -> T): T {
+    val ticket = RuntimeDiagnostics.operations.begin(DiagnosticOperation.CORE_EVENTS, name)
+    var outcome = DiagnosticOutcome.OK
+    try {
+        return block()
+    } catch (error: Throwable) {
+        outcome = DiagnosticOutcome.FAILED
+        throw error
+    } finally {
+        RuntimeDiagnostics.operations.finish(ticket, outcome)
+    }
+}
