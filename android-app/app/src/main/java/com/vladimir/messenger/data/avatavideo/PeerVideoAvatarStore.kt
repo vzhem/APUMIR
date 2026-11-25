@@ -28,6 +28,29 @@ object PeerVideoAvatarStore {
     private const val TAG = "PeerVideoAvatarStore"
     private const val PREFS = "peer-video-avatars-v1"
     private const val COUNTS = "peer-video-avatars-counters-v1"
+
+    /** Метка снимка для прироста «с прошлого отчёта». */
+    private const val PREV_AT_KEY = "prev-at-ms"
+
+    /** Что сравниваем с прошлым отчётом: те же счётчики, что в строке отчёта. */
+    private val REPORTED_KEYS = listOf(
+        "announce-in", "announce-out", "announce-deferred",
+        "ready-out", "ready-deferred", "ready-in",
+        "file-in", "file-reject", "file-out",
+    )
+
+    /** Человеческие подписи для строки прироста; ключ без подписи печатается как есть. */
+    private val REPORT_LABELS = mapOf(
+        "announce-in" to "объявления принято",
+        "announce-out" to "объявления отправлено",
+        "announce-deferred" to "объявления не ушло сразу",
+        "ready-out" to "просьбы отправлено",
+        "ready-deferred" to "просьбы не ушло сразу",
+        "ready-in" to "просьбы принято",
+        "file-in" to "файлы получено",
+        "file-reject" to "файлы отклонено",
+        "file-out" to "файлы подготовлено",
+    )
     private const val DIR = "peer-video-avatars-v1"
     private const val MAX_FILES = 200
     private const val MAX_TOTAL_BYTES = 128L * 1024 * 1024
@@ -48,6 +71,10 @@ object PeerVideoAvatarStore {
     /** Поколение данных: Compose перечитывает файл/круг по этому счётчику. */
     private val _changed = MutableStateFlow(0L)
     val changed = _changed.asStateFlow()
+
+    /** Накопленные, но ещё не записанные счётчики отчёта (см. [bump]). */
+    private val pendingCounters = HashMap<String, Long>()
+    private var countersFlushedAtMs = 0L
 
     fun metaFor(context: Context, ownerId: String): Meta? {
         if (ownerId.isBlank()) return null
@@ -93,11 +120,19 @@ object PeerVideoAvatarStore {
             current.bytes != bytes || current.circle != circle
         // Сначала сохраняем объявление, затем уведомляем Compose. Иначе уже
         // открытый список запомнит «видео нет» и не покажет кольцо до установки.
-        writeMeta(
-            context, ownerId, sha256, bytes, circle,
-            maxOf(current?.updatedAtMs ?: 0L, updatedAtMs),
-            System.currentTimeMillis(),
-        )
+        val nowMs = System.currentTimeMillis()
+        val sameVideo = current != null && current.sha256 == sha256 &&
+            current.bytes == bytes && current.circle == circle
+        // Повторное объявление того же ролика — не повод переписывать файл
+        // настроек: интересен только `lastSeen`, а он нужен с точностью до
+        // минуты (см. [AvatarGossipPolicy.metaRewriteNeeded]).
+        if (AvatarGossipPolicy.metaRewriteNeeded(nowMs, sameVideo, current?.lastSeenMs ?: 0L)) {
+            writeMeta(
+                context, ownerId, sha256, bytes, circle,
+                maxOf(current?.updatedAtMs ?: 0L, updatedAtMs),
+                nowMs,
+            )
+        }
         if (visibleChange) _changed.update { it + 1 }
         return fileFor(context, ownerId) == null
     }
@@ -232,8 +267,16 @@ object PeerVideoAvatarStore {
     fun metas(context: Context): List<Meta> =
         prefs(context).all.mapNotNull { (owner, raw) -> (raw as? String)?.let { parseMeta(owner, it) } }
 
-    /** Шаг повтора для отчёта; совпадает с троттлингом координатора. */
-    private val READY_RETRY_MINUTES = 2L
+    /**
+     * Шаг повтора для отчёта; совпадает с троттлингом координатора.
+     *
+     * Здесь стояло 2 минуты, а координатор держит просьбу 15 минут
+     * (`AvatarVideoCoordinator.READY_THROTTLE_MS`) — отчёт обещал повторы в
+     * семь с половиной раз чаще, чем они есть, и в отчёте от 2026-11-24 рядом
+     * с накопленными числами это читалось как «почему так часто». Теперь
+     * строка отчёта называет настоящий шаг.
+     */
+    private val READY_RETRY_MINUTES = 15L
     private val ANNOUNCE_RETRY_MINUTES = 30L
 
     /**
@@ -243,17 +286,44 @@ object PeerVideoAvatarStore {
      */
     @Synchronized
     fun bump(context: Context, key: String) {
+        pendingCounters[key] = (pendingCounters[key] ?: 0L) + 1L
+        val now = System.currentTimeMillis()
+        if (AvatarGossipPolicy.counterFlushDue(now, countersFlushedAtMs)) {
+            flushCounters(context, now)
+        }
+    }
+
+    /**
+     * Сбросить накопленные счётчики в настройки одной записью.
+     *
+     * Раньше каждое служебное событие писало файл настроек целиком: в отчёте
+     * `apu-diag/6` (2026-11-24) при 35300 «не ушло сразу» и 13083 принятых
+     * объявлениях это десятки записей в секунду на ровном месте. Числа в
+     * «Логах» те же — меняется только цена записи.
+     */
+    @Synchronized
+    private fun flushCounters(context: Context, nowMs: Long) {
+        countersFlushedAtMs = nowMs
+        if (pendingCounters.isEmpty()) return
         val prefs = context.getSharedPreferences(COUNTS, Context.MODE_PRIVATE)
-        prefs.edit().putLong(key, prefs.getLong(key, 0L) + 1L).apply()
+        val editor = prefs.edit()
+        for ((key, add) in pendingCounters) {
+            editor.putLong(key, prefs.getLong(key, 0L) + add)
+        }
+        editor.apply()
+        pendingCounters.clear()
     }
 
     /** Раздел «[видеоаватары]» в «Логах»: где сейчас цепочка обмена с друзьями. */
     fun report(context: Context): String {
+        val now = System.currentTimeMillis()
+        flushCounters(context, now)
         val all = metas(context)
         val have = all.count { fileFor(context, it.ownerId) != null }
         val going = downloads.value.size
         val counts = context.getSharedPreferences(COUNTS, Context.MODE_PRIVATE)
         fun n(key: String): Long = counts.getLong(key, 0L)
+        val delta = reportDeltaLine(counts, now) { key -> n(key) }
         return "[видеоаватары]\n" +
             "собеседников с видео: ${all.size} · роликов на месте: $have · ждут файл: ${all.size - have} · есть передача: $going\n" +
             "объявления: принято ${n("announce-in")}, прямых отправок ${n("announce-out")}, " +
@@ -261,6 +331,7 @@ object PeerVideoAvatarStore {
             "просьбы: прямых отправок ${n("ready-out")}, не ушло сразу ${n("ready-deferred")}, " +
             "принято ${n("ready-in")} · " +
             "файлы: получено ${n("file-in")}, отклонено ${n("file-reject")}, подготовлено ${n("file-out")}\n" +
+            delta +
             // Владелец 2026-11-14: «отложено 3916» читается как гигантская
             // очередь сообщений. Это не переписка: объявление и просьба — служебные,
             // и после неудачной прямой отправки повтор идут через
@@ -271,6 +342,35 @@ object PeerVideoAvatarStore {
             "очереди сообщений тут нет, переписки не касается\n" +
             "Кольцо показывает принятые байты; полный круг — файл проверен, далее запуск видео. Транспортный успех не подтверждает показ.\n"
     }
+
+    /**
+     * Прирост счётчиков с прошлого отчёта и сохранение нового снимка.
+     *
+     * Числа выше — «за всё время на этом телефоне», и в отчёте `apu-diag/6`
+     * (2026-11-24) накопленные 49 356 «не ушло сразу» прочитались как 49 356
+     * новых повторов за 13 минут: за окно прибавилось два. Строка с приростом
+     * ставит рядом окно и дельту, а сам снимок обновляется здесь же, потому что
+     * другого места, где отчёт уже собран, нет.
+     */
+    @Synchronized
+    private fun reportDeltaLine(
+        counts: android.content.SharedPreferences,
+        nowMs: Long,
+        value: (String) -> Long,
+    ): String {
+        val previousAt = counts.getLong(PREV_AT_KEY, 0L)
+        val window = AvatarGossipPolicy.reportWindowMinutes(nowMs, previousAt)
+        val rows = REPORTED_KEYS.joinToString(", ") { key ->
+            "${REPORT_LABELS[key] ?: key} +${AvatarGossipPolicy.deltaSince(value(key), counts.getLong(prevKey(key), 0L))}"
+        }
+        val editor = counts.edit()
+        REPORTED_KEYS.forEach { key -> editor.putLong(prevKey(key), value(key)) }
+        editor.putLong(PREV_AT_KEY, nowMs).apply()
+        val where = if (previousAt <= 0L) "это первый отчёт на этом телефоне" else "${window} мин назад"
+        return "  ↳ прирост с прошлого отчёта ($where): $rows\n"
+    }
+
+    private fun prevKey(key: String): String = "prev-$key"
 
     private fun parseMeta(owner: String, raw: String): Meta? {
         val parts = raw.split("|")

@@ -304,12 +304,14 @@ fn restore_relay_custody(
                 }
                 // Владелец 2026-11-15: «нужно сделать так чтобы эти очереди не
                 // пладились и не копились». Своя запись, которой на складе
-                // больше суток, в RAM не грузится: её строка в телефоне почти
-                // наверняка уже закрыта, а грузить её значит занимать резерв
-                // переписки записью, которую никто не ждёт, и расшифровывать её
-                // на каждом старте. На диске она остаётся и снимается обычным
-                // абсолютным TTL; если телефон всё ещё хочет её отправить,
-                // досылка заново поставит её в RAM через `enqueue_own`.
+                // больше окна восстановления (два часа, см.
+                // `MAX_OWN_RESTORE_AGE`), в RAM не грузится: её строка в
+                // телефоне почти наверняка уже закрыта, а грузить её значит
+                // занимать резерв переписки записью, которую никто не ждёт, и
+                // расшифровывать её на каждом старте. На диске она остаётся и
+                // снимается обычным абсолютным TTL; если телефон всё ещё хочет
+                // её отправить, досылка заново поставит её в RAM через
+                // `enqueue_own`.
                 if !own_origin.is_empty()
                     && record.origin_sender == own_origin
                     && !crate::network::relay_queue::own_restore_admitted(
@@ -635,6 +637,10 @@ pub struct P2PCore {
     /// Настройка «только через relay» с учётом экономии трафика на мобильной
     /// (`set_network_path_policy`). `true` — прямой канал не используется.
     network_path_relay_only: Arc<std::sync::atomic::AtomicBool>,
+    /// Брать ли ЧУЖИЕ сообщения на хранение и пересылку прямо сейчас
+    /// (`set_foreign_transit_allowed`). `false` — телефон остаётся связным для
+    /// своей переписки, но не работает посредником для остальных.
+    foreign_transit_allowed: Arc<std::sync::atomic::AtomicBool>,
     /// F4 sender owns a separate reusable endpoint so legacy direct transport keeps its exact
     /// listener/pool semantics. It is present only with a real signing sidecar and durable ingress.
     file_session_owner: Option<Arc<FileSessionOwner>>,
@@ -719,6 +725,10 @@ impl P2PCore {
             peer_addrs: Arc::new(Mutex::new(HashMap::new())),
             own_broker_shared: Arc::new(Mutex::new(None)),
             network_path_relay_only: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            // Владелец 2026-11-25: чужое берём только при включённом «Я сервер».
+            // До первого применения политики флаг значит «не берём»: иначе
+            // телефон успевает принять чужой кадр и положить его в очередь.
+            foreign_transit_allowed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             public_addr: Arc::new(Mutex::new(None)),
             public_addr_alt: Arc::new(Mutex::new(None)),
             direct: Arc::new(Mutex::new(None)),
@@ -1307,6 +1317,9 @@ impl P2PCore {
                 let policy_mqtt = Arc::clone(&self.swarm_first);
                 let activity_mqtt = Arc::clone(&self.outgoing_activity);
                 let custody_hold_mqtt = Arc::clone(&self.custody_hold);
+                // Посредничество для чужих сообщений решается приложением
+                // (зарядка + Wi-Fi): цикл MQTT читает флаг на каждом чужом кадре.
+                let foreign_transit_mqtt = Arc::clone(&self.foreign_transit_allowed);
                 let activity_mdns = Arc::clone(&self.outgoing_activity);
                 std::thread::spawn(move || {
                     let rt = tokio::runtime::Builder::new_current_thread()
@@ -1332,6 +1345,7 @@ impl P2PCore {
                             policy_mqtt,
                             activity_mqtt,
                             custody_hold_mqtt,
+                            foreign_transit_mqtt,
                         ).await;
                     });
                 });
@@ -2029,6 +2043,9 @@ impl P2PCore {
         // Device key id of this installation (P3): published so that devices of one account
         // can be told apart on the LAN. None until the app sets it.
         let local_device = crate::network::device_endpoints::local_device_id_hex();
+        // Порог повторного обхода LAN внутри окна переписки. Полный обход —
+        // пять секунд мультикаста; новый телефон появляется реже.
+        const MDNS_WINDOW_MIN_RESCAN: Duration = Duration::from_secs(120);
 
         let mdns = match MdnsService::new() {
             Ok(m) => m,
@@ -2070,14 +2087,25 @@ impl P2PCore {
         // networks (Wi-Fi/hotspot/mobile), leaving it invisible to LAN peers. Refresh the
         // service so LAN-direct delivery keeps working after network changes.
         let mut last_publish = std::time::Instant::now();
+        // Последний опубликованный внешний адрес: перепубликация нужна по
+        // существу только тогда, когда он сменился.
+        let mut published_addr = public_addr_str.clone();
+        // Время последнего полного обхода LAN внутри окна переписки.
+        let mut last_scan: Option<std::time::Instant> = None;
         loop {
-            if last_publish.elapsed() >= Duration::from_secs(60) {
+            // Адрес перечитываем каждый круг: он же нужен и для QR-подсказок.
+            let current_addr = public_addr.lock().unwrap().map(|a| a.to_string());
+            // Каждую минуту перепубликовывать нечего: в отчёте 2026-11-25 03:15
+            // адрес не менялся ни разу, а публикаций было 5 за 5 минут.
+            // Публикуем сразу, если адрес сменился (сеть), и планово — не чаще
+            // тихого интервала.
+            let addr_changed = current_addr != published_addr;
+            if addr_changed
+                || last_publish.elapsed() >= Duration::from_secs(super::outgoing_activity::IDLE_MDNS_REFRESH_SECS)
+            {
                 let _ = mdns.unpublish().await;
-                // Адрес перечитываем: STUN мог ответить позже старта или
-                // адрес сменился вместе с сетью.
-                let public_addr_str = public_addr.lock().unwrap().map(|a| a.to_string());
                 match mdns
-                    .publish_self_device(&node_id, port, &display_name, 1, public_addr_str.as_deref(), local_device.as_deref())
+                    .publish_self_device(&node_id, port, &display_name, 1, current_addr.as_deref(), local_device.as_deref())
                     .await
                 {
                     Ok(()) => {
@@ -2088,6 +2116,7 @@ impl P2PCore {
                     }
                     Err(e) => tracing::warn!("mDNS re-publish failed: {}", e),
                 }
+                published_addr = current_addr;
                 last_publish = std::time::Instant::now();
             }
             // QR-подсказки: свои адреса (LAN + публичный) для офферов пэйринга,
@@ -2105,6 +2134,23 @@ impl P2PCore {
                 }
                 crate::network::device_endpoints::set_local_contact_hints(hints);
             }
+            // Полный обход LAN стоит пяти секунд мультикаста. В отчёте
+            // 2026-11-25 03:15 их было 13 за 5 минут: каждое окно переписки
+            // будило цикл, а цикл сразу начинал обход. Новый телефон на LAN
+            // появляется не чаще, чем раз в пару минут, поэтому внутри окна
+            // держим этот порог (вне окна — прежние 20 минут).
+            if let Some(last) = last_scan {
+                let remaining = MDNS_WINDOW_MIN_RESCAN.saturating_sub(last.elapsed());
+                if !remaining.is_zero() {
+                    // Ждём остаток порога, но не дольше 30 с: закрытие окна
+                    // должно возвращать цикл к тихому шагу, а не к получасовому.
+                    outgoing_activity
+                        .sleep_or_wake(remaining.min(Duration::from_secs(30)))
+                        .await;
+                    continue;
+                }
+            }
+            last_scan = Some(std::time::Instant::now());
             super::outgoing_activity::POWER_COUNTERS
                 .mdns_scans
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -3013,6 +3059,7 @@ impl P2PCore {
         policy: Arc<SwarmFirstPolicy>,
         outgoing_activity: Arc<super::outgoing_activity::OutgoingActivityGate>,
         custody_hold: Arc<CustodyHold>,
+        foreign_transit_allowed: Arc<std::sync::atomic::AtomicBool>,
     ) {
         use crate::network::mqtt_liveness::next_mqtt_restart_backoff_secs;
         use crate::network::mqtt_overflow::MQTT_LOSS_INTOLERANT_INBOX_CAPACITY;
@@ -3182,6 +3229,13 @@ impl P2PCore {
         let mut mesh_relay_bytes_sent_in_window: usize = 0;
         let mut mesh_relay_cursor: usize = 0;
 
+/// Сколько чужих сообщений не взято на хранение, потому что телефон сейчас
+/// не на зарядке или в мобильной сети (`set_foreign_transit_allowed`).
+///
+/// Счётчик только для журнала: первый случай и дальше степени двойки, чтобы
+/// «телефон перестал быть посредником» читалось одной строкой, а не потоком.
+static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
         // M3(c.2-r3): bounded tombstones не дают позднему/повторному relay
         // снова попасть в очередь после receipt cleanup или повторно появиться в UI.
         const MAX_SEEN_MESH_RELAY_IDS: usize = 10_000;
@@ -3201,6 +3255,13 @@ impl P2PCore {
         let mut last_own_reoffer_at = std::time::Instant::now()
             .checked_sub(std::time::Duration::from_secs(60))
             .unwrap_or_else(std::time::Instant::now);
+        // Сколько кругов переоффера подряд закончились отказом публикации.
+        // Отчёт CUBOT KINGKONG 9 (2026-11-23, 3 ч 23 мин): `MQTT REQUEST TIMEOUT`
+        // шёл потоком («after 5000 ms»), `MQTT FANOUT DEGRADED`, канал не
+        // разгребался, а круг из 32 записей продолжал долбить его каждые 10 с —
+        // каждая попытка стоила до 5 секунд ожидания. Пока канал стоит, пауза
+        // между кругами удваивается; сбрасывается первой удачной публикацией.
+        let mut own_reoffer_fail_streak: u32 = 0;
 
         // M8-D: после restart восстанавливаем durable tombstones в RAM seen-set,
         // чтобы уже доставленные/очищенные relay ID не были повторно поставлены
@@ -3261,6 +3322,7 @@ impl P2PCore {
                 cadence.reset_presence(std::time::Instant::now());
                 published_own_in_generation.clear();
                 own_reoffer_cursor = 0;
+                own_reoffer_fail_streak = 0;
                 last_own_reoffer_at = std::time::Instant::now()
                     .checked_sub(std::time::Duration::from_secs(60))
                     .unwrap_or_else(std::time::Instant::now);
@@ -3445,7 +3507,11 @@ impl P2PCore {
             // очереди». Своё недоставленное предлагается каждые 10 секунд
             // страницей из 32 записей: раньше было 30 и окно делили чужие, из-за
             // чего своя очередь из сотни записей не разбиралась часами.
-            if last_own_reoffer_at.elapsed() >= std::time::Duration::from_secs(10) {
+            let own_reoffer_interval_secs =
+                super::mqtt_cadence::own_reoffer_interval_secs(own_reoffer_fail_streak);
+            if last_own_reoffer_at.elapsed()
+                >= std::time::Duration::from_secs(own_reoffer_interval_secs)
+            {
                 last_own_reoffer_at = std::time::Instant::now();
                 if let Some(q) = relay_queue.as_ref() {
                     let (owned, next) = Self::pending_own_fallback(
@@ -3486,7 +3552,20 @@ impl P2PCore {
                                 continue;
                             }
                         }
-                        if transport.send_mesh_relay(&recipient, &envelope).await.is_ok() {
+                        let published = transport
+                            .send_mesh_relay(&recipient, &envelope)
+                            .await
+                            .is_ok();
+                        if !published {
+                            // Первый же отказ публикации означает, что упрётся и
+                            // следующая запись: канал один на всех. Круг заканчиваем,
+                            // а паузу до следующего удваиваем — сообщения лежат в
+                            // durable-очереди и уйдут при presence или оживлении канала.
+                            own_reoffer_fail_streak = own_reoffer_fail_streak.saturating_add(1);
+                            break;
+                        }
+                        own_reoffer_fail_streak = 0;
+                        {
                             super::outgoing_activity::POWER_COUNTERS
                                 .mqtt_relay_publishes
                                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -3574,6 +3653,7 @@ impl P2PCore {
                     cadence.reset_presence(std::time::Instant::now());
                     published_own_in_generation.clear();
                     own_reoffer_cursor = 0;
+                    own_reoffer_fail_streak = 0;
                     last_own_reoffer_at = std::time::Instant::now()
                         .checked_sub(std::time::Duration::from_secs(60))
                         .unwrap_or_else(std::time::Instant::now);
@@ -3778,6 +3858,9 @@ impl P2PCore {
                                     last_presence_own_reset.clear();
                                 }
                                 last_presence_own_reset.insert(peer_id.to_string(), now_instant);
+                                // Собеседник появился — канал, скорее всего, живой:
+                                // снимаем накопленную паузу и пробуем сразу.
+                                own_reoffer_fail_streak = 0;
                                 last_own_reoffer_at = now_instant
                                     .checked_sub(std::time::Duration::from_secs(60))
                                     .unwrap_or(now_instant);
@@ -4130,41 +4213,67 @@ impl P2PCore {
                                                 // (зашифрованным конвертом). Если store отклоняет
                                                 // (tombstone/валидация/IO/at-rest) — в RAM не ставим:
                                                 // custody не подтверждена durable.
-                                                let durable_admitted = match relay_custody.as_ref() {
-                                                    Some(custody) => {
-                                                        let now_durable =
-                                                            crate::network::relay_queue::utc_now_ms();
-                                                        if crate::network::relay_queue::message_kind(&next_hop_message.msg_id, &next_hop_message.chat_scope, &next_hop_message.e2e_payload).is_transient() {
-                                                            true
-                                                        } else if custody
-                                                            .store
-                                                            .has_tombstone(&next_hop_message.msg_id)
-                                                            .unwrap_or(false)
-                                                        {
-                                                            tracing::info!(
-                                                                "MESH relay: {} already tombstoned, not stored",
-                                                                msg_id
-                                                            );
-                                                            false
-                                                        } else {
-                                                            // All NEW inbound copies use admission control:
-                                                            // claimed origin alone cannot bypass a disk budget.
-                                                            // Existing own IDs pass first-wins dedup; local
-                                                            // outgoing sends retain their protected store path.
-                                                            match custody.store.store_foreign_encrypted(&*custody.keys, &next_hop_message, now_durable) {
-                                                                Ok(_) => true,
-                                                                Err(e) => {
-                                                                    tracing::warn!(
-                                                                        "MESH relay: durable store failed for {}: {}",
-                                                                        msg_id,
-                                                                        e
-                                                                    );
-                                                                    false
+                                                // Посредничество можно закрыть целиком
+                                                // (`set_foreign_transit_allowed`): чужая
+                                                // копия тогда не попадает ни на диск, ни в
+                                                // очередь, то есть и пересылаться не будет.
+                                                // Своё (origin — наш узел) идёт прежней
+                                                // дорогой: доставка своей переписки не
+                                                // зависит от того, работает ли телефон
+                                                // посредником.
+                                                let transit_allowed = is_own_origin
+                                                    || foreign_transit_allowed
+                                                        .load(std::sync::atomic::Ordering::Acquire);
+                                                if !transit_allowed {
+                                                    let seen = FOREIGN_TRANSIT_SKIPPED
+                                                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                                                        + 1;
+                                                    if crate::network::mqtt_overflow::should_log_bounded_counter(seen) {
+                                                        tracing::info!(
+                                                            "MESH transit: foreign custody paused, record not taken total={}",
+                                                            seen
+                                                        );
+                                                    }
+                                                }
+                                                let durable_admitted = if !transit_allowed {
+                                                    false
+                                                } else {
+                                                    match relay_custody.as_ref() {
+                                                        Some(custody) => {
+                                                            let now_durable =
+                                                                crate::network::relay_queue::utc_now_ms();
+                                                            if crate::network::relay_queue::message_kind(&next_hop_message.msg_id, &next_hop_message.chat_scope, &next_hop_message.e2e_payload).is_transient() {
+                                                                true
+                                                            } else if custody
+                                                                .store
+                                                                .has_tombstone(&next_hop_message.msg_id)
+                                                                .unwrap_or(false)
+                                                            {
+                                                                tracing::info!(
+                                                                    "MESH relay: {} already tombstoned, not stored",
+                                                                    msg_id
+                                                                );
+                                                                false
+                                                            } else {
+                                                                // All NEW inbound copies use admission control:
+                                                                // claimed origin alone cannot bypass a disk budget.
+                                                                // Existing own IDs pass first-wins dedup; local
+                                                                // outgoing sends retain their protected store path.
+                                                                match custody.store.store_foreign_encrypted(&*custody.keys, &next_hop_message, now_durable) {
+                                                                    Ok(_) => true,
+                                                                    Err(e) => {
+                                                                        tracing::warn!(
+                                                                            "MESH relay: durable store failed for {}: {}",
+                                                                            msg_id,
+                                                                            e
+                                                                        );
+                                                                        false
+                                                                    }
                                                                 }
                                                             }
                                                         }
-                                                    }
                                                     None => true, // RAM-only режим: legacy поведение
+                                                    }
                                                 };
 
                                                 if durable_admitted {
@@ -5063,9 +5172,24 @@ impl P2PCore {
                 outgoing_activity.sleep_or_wake(std::time::Duration::from_secs(5)).await;
                 continue;
             }
-            if outgoing_activity.is_active(now) && !outgoing_activity.stun_needs_piggyback_refresh(now) {
-                let wait_ms = outgoing_activity.remaining_ms(now).max(1_000);
-                tokio::time::sleep(std::time::Duration::from_millis(wait_ms)).await;
+            // Свежий снимок не перепроверяем ни в окне, ни после его закрытия.
+            // Отчёт CUBOT KINGKONG 9 (2026-11-25 03:15, 5 мин 12 с): окон 10,
+            // STUN 9 — ровно по одному на закрытие окна, при неизменном
+            // публичном адресе. Старое условие требовало живости окна, поэтому
+            // «окно закрылось» равнялось «пора спрашивать сервер». Теперь ждём
+            // истечения свежести снимка (`PIGGYBACK_STUN_MIN_AGE_MS`), а смена
+            // сети по-прежнему обнуляет метку и пускает опрос сразу.
+            if !outgoing_activity.stun_needs_piggyback_refresh(now) {
+                let wait_ms = if outgoing_activity.is_active(now) {
+                    outgoing_activity.remaining_ms(now).max(1_000)
+                } else {
+                    // Вне окна спим до истечения свежести; живое окно или смена
+                    // сети разбудят ожидание раньше.
+                    outgoing_activity.stun_refresh_due_in_ms(now).max(1_000)
+                };
+                outgoing_activity
+                    .sleep_or_wake(std::time::Duration::from_millis(wait_ms))
+                    .await;
                 continue;
             }
             tracing::info!("STUN: fallback external address discovery...");
@@ -5121,8 +5245,15 @@ impl P2PCore {
                     backoff_secs = super::outgoing_activity::IDLE_STUN_REFRESH_SECS;
                 }
                 None => {
+                    // Отчёт 2026-11-25 13:42: при обрыве сети STUN уходил в
+                    // круг «5 серверов не разрешились — all servers failed»
+                    // каждые две минуты (19 кругов за сессию), хотя причина
+                    // одна — нет DNS. Потолок паузы поднят до 10 минут:
+                    // смена сети и живое окно будят ожидание раньше
+                    // (`sleep_or_wake`), так что восстановление не
+                    // задерживается, а впустую радио больше не будится.
                     tracing::warn!("STUN: all servers failed");
-                    backoff_secs = std::cmp::min(backoff_secs.saturating_mul(2), 120);
+                    backoff_secs = std::cmp::min(backoff_secs.saturating_mul(2), 600);
                 }
             }
 
@@ -5469,6 +5600,27 @@ impl P2PCore {
             suppress_direct = suppress,
             "NETWORK PATH: policy applied"
         );
+    }
+
+    /// Братьли ЧУЖИЕ сообщения на хранение и пересылку прямо сейчас.
+    ///
+    /// Владелец 2026-11-24 («Экономный» по умолчанию на слабых телефонах):
+    /// чужие сообщения берём только когда телефон на зарядке и в сети Wi-Fi.
+    /// Отчёт CUBOT KINGKONG 9 (2026-11-23, 3 ч 23 мин, переписки ноль): чужих
+    /// 4 433 записи на 12 получателей и ядро, занятое круглосуточно. Флаг
+    /// закрывает именно ПОСРЕДНИЧЕСТВО: своя переписка (origin — наш узел) и
+    /// своя очередь на него не опираются, поэтому доставка своих сообщений
+    /// не меняется ни на кадр.
+    pub fn set_foreign_transit_allowed(&self, allowed: bool) {
+        self.foreign_transit_allowed
+            .store(allowed, std::sync::atomic::Ordering::Release);
+        tracing::info!(allowed, "MESH transit: foreign custody policy applied");
+    }
+
+    /// Разрешён ли сейчас приём чужих сообщений (для диагностики и тестов).
+    pub fn foreign_transit_allowed(&self) -> bool {
+        self.foreign_transit_allowed
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Действует ли сейчас «только через relay» (с учётом экономии трафика).
@@ -6628,6 +6780,20 @@ impl P2PCore {
         // Получателю нужна его подписанная identity, а прямых путей под VPN нет.
         // Просим её брокером ЗАРАНЕЕ, до сборки пакета: ответ придёт следующим
         // кадром (и тогда следующая попытка отправит сообщение), а не в этой.
+        // Если запрос уже ушёл и ответа ещё нет, повторять подготовку незачем:
+        // отчёт CUBOT KINGKONG 9 (2026-11-25 03:15) — 4 попытки за 5 минут с
+        // шагом 20-42 с, каждая перебирала 32 помощника, проверяла их живые
+        // соединения и слала пробы двум из них, а кончалась
+        // `route_unavailable reason=recipient_identity` за 0 мс и 0 ног.
+        {
+            let now = crate::storage::models::now_ms();
+            if self.peer_exchange.identity_ask_pending(recipient, now) {
+                if diagnostics {
+                    tracing::info!("ONLINE_HELPER event=attempt_skipped reason=identity_pending");
+                }
+                return false;
+            }
+        }
         self.request_recipient_identity(recipient, diagnostics);
         let transport = transport.clone();
         let directory = Arc::clone(&self.peer_exchange);
@@ -8138,6 +8304,18 @@ mod tests {
         .is_none());
     }
 
+    #[test]
+    fn foreign_transit_can_be_closed_and_reopened_without_touching_own_mail() {
+        // Владелец 2026-11-25: чужие сообщения берём только при включённом
+        // «Я сервер» (зарядка и Wi-Fi роль больше не включают). Флаг закрывает
+        // именно посредничество; своя переписка идёт своей дорогой (проверка
+        // `is_own_origin` в приёме кадра).
+        let core = make_engine();
+        assert!(!core.foreign_transit_allowed(), "по умолчанию посредничество выключено");
+        core.set_foreign_transit_allowed(false);
+        assert!(!core.foreign_transit_allowed());
+        core.set_foreign_transit_allowed(true);
+        assert!(core.foreign_transit_allowed());
+    }
+
 }
-
-

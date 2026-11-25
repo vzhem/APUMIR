@@ -77,7 +77,14 @@ pub const MAX_OWN_TOTAL: usize = 1_000;
 /// своим строкам (`getRetryableOutgoingMessages`), и любое сообщение, которое
 /// телефон всё ещё хочет отправить, заново попадает в RAM через `enqueue_own`
 /// при своей попытке. Возвращать ему нечего — значит оно и не нужно.
-pub const MAX_OWN_RESTORE_AGE: Duration = Duration::from_secs(24 * 3600);
+///
+/// Окно сужено с суток до двух часов по трём отчётам 2026-11-25 10:59–11:05.
+/// У CUBOT KINGKONG X при `MAX_OWN_PER_RECIPIENT = 500` в RAM поднималось 496
+/// своих записей (личное 492), старейшее 23 ч 09 мин, и ни одна не получила
+/// квитанции за сессию: телефон 41 минуту повторял в общий топик то, что уже
+/// никто не ждёт, а сам грелся на 112,8 % ядра. Час-два — это ещё живая
+/// переписка; сутки — уже склад. Кому запись нужна, тот ставит её обратно сам.
+pub const MAX_OWN_RESTORE_AGE: Duration = Duration::from_secs(2 * 3600);
 
 /// Возвращать ли СВОЮ запись этого возраста из склада в RAM при старте.
 ///
@@ -2019,19 +2026,21 @@ mod tests {
     }
 
     #[test]
-    fn an_own_record_older_than_a_day_is_not_restored_into_ram() {
+    fn an_own_record_older_than_the_restore_window_is_not_restored_into_ram() {
         // Владелец 2026-11-15: «своё ждёт получателя=1000» при шести ожидающих
         // в телефоне. Резерв переписки занимали записи, чьи строки закрыты.
+        // 2026-11-25: окно сужено до двух часов — сутки в RAM держали 496
+        // записей без единой квитанции (отчёт CUBOT KINGKONG X).
         let now = 10_000_000_000i64;
-        let day = crate::network::relay_queue::ttl_to_ms(MAX_OWN_RESTORE_AGE);
+        let window = crate::network::relay_queue::ttl_to_ms(MAX_OWN_RESTORE_AGE);
         // Свежая и ровно на границе — грузим: сообщение ещё ждёт получателя.
         assert!(own_restore_admitted(now, now));
-        assert!(own_restore_admitted(now - day, now));
-        // Суточное и старше — нет: телефон о такой записи ничего не просил.
-        assert!(!own_restore_admitted(now - day - 1, now));
-        assert!(!own_restore_admitted(now - 3 * day, now));
+        assert!(own_restore_admitted(now - window, now));
+        // Старше окна — нет: телефон о такой записи ничего не просил.
+        assert!(!own_restore_admitted(now - window - 1, now));
+        assert!(!own_restore_admitted(now - 3 * window, now));
         // Часы, ушедшие назад, не могут отбросить свежее: возраст 0.
-        assert!(own_restore_admitted(now + 5 * day, now));
+        assert!(own_restore_admitted(now + 5 * window, now));
     }
 
     #[test]

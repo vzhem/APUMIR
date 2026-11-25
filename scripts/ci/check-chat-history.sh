@@ -294,6 +294,10 @@ DEVICE_ANCHOR_TEST="$BASE/test/java/com/vladimir/messenger/data/security/Profile
 OUTGOING_PIGGYBACK_POLICY="$BASE/main/java/com/vladimir/messenger/service/OutgoingPiggybackPolicy.kt"
 OUTGOING_PIGGYBACK_TEST="$BASE/test/java/com/vladimir/messenger/service/OutgoingPiggybackPolicyTest.kt"
 POWER_ACTIVITY_REPORT="$BASE/main/java/com/vladimir/messenger/data/diagnostics/PowerActivityReport.kt"
+# PowerActivityReport печатает строку «фоновые задачи по именам» через
+# WorkLoadLabels. Файл чистый (только Kotlin), поэтому едет в том же списке:
+# без него изолированная компиляция отчёта падала на «unresolved reference».
+WORK_LOAD_LABELS="$BASE/main/java/com/vladimir/messenger/data/diagnostics/WorkLoadLabels.kt"
 POWER_ACTIVITY_REPORT_TEST="$BASE/test/java/com/vladimir/messenger/data/diagnostics/PowerActivityReportTest.kt"
 # TextColorPalette в этом окружении не компилируется: ему нужны Compose Color и
 # сгенерированный R.string. Поэтому TextColorWire (он здесь настоящий, его
@@ -348,7 +352,7 @@ PYGEN
     "$IPV6_PROXY_CONFIG" "$IPV6_PROXY_RUNTIME" "$IPV6_PROXY_TEST" \
     "$PROFILE_CALLSIGN" "$DEVICE_ANCHOR" "$DEVICE_ANCHOR_TEST" \
     "$OUTGOING_PIGGYBACK_POLICY" "$OUTGOING_PIGGYBACK_TEST" \
-    "$POWER_ACTIVITY_REPORT" "$POWER_ACTIVITY_REPORT_TEST"
+    "$POWER_ACTIVITY_REPORT" "$WORK_LOAD_LABELS" "$POWER_ACTIVITY_REPORT_TEST"
 "$JAVA" -cp "$OUT/classes:$CP" org.junit.runner.JUnitCore \
     com.vladimir.messenger.data.group.GroupWallpaperTest \
     com.vladimir.messenger.ui.screens.chat.ChatHistoryObserverTest \

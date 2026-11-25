@@ -2,16 +2,10 @@ package com.vladimir.messenger.worker
 
 import android.content.Context
 import android.util.Log
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequest
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.vladimir.messenger.data.push.PushServiceLocator
 import com.vladimir.messenger.data.push.PushWakeEngine
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -29,7 +23,8 @@ import kotlinx.coroutines.withContext
  * re-derive each route from the live pin and registration, run a bounded
  * mailbox window, commit authenticated messages to Room, and ACK only what was
  * durably committed. It never posts a notification and never claims delivery.
- * `RETRY` keeps the lease and schedules another independent one-off request.
+ * `RETRY` keeps the lease and lets WorkManager back off; it does not enqueue a
+ * second request of its own, so one failing pass can never double the chain.
  */
 class PushWakeWorker(
     context: Context,
@@ -42,12 +37,16 @@ class PushWakeWorker(
         val engine = PushWakeEngine.create(app) ?: return@withContext Result.success()
         try {
             when (engine.runWithOutcome()) {
-                PushWakeEngine.Outcome.RETRY, PushWakeEngine.Outcome.UNAVAILABLE -> {
-                    // Requeue independently: the new request must not inherit
-                    // this worker's eventual failure.
-                    enqueue(app)
-                    Result.retry()
-                }
+                // Повтор — только лестницей WorkManager'а (`Result.retry()` +
+                // backoff 15 с). Раньше здесь стоял ещё и `enqueue(app)`:
+                // каждая неудачная попытка ставила НОВЫЙ независимый запрос, и
+                // оба конца цепочки снова заканчивались этой же ветвью. Число
+                // запусков удваивалось на каждом круге, а держали его четыре
+                // потока `WM.task-1..4` — в отчёте `apu-diag/6` (2026-11-24)
+                // это ≈85 минут CPU. Сигнал провайдера по-прежнему ставит
+                // независимый запрос через `PushWakeWorkManager.enqueue`; здесь
+                // самоповтора нет.
+                PushWakeEngine.Outcome.RETRY, PushWakeEngine.Outcome.UNAVAILABLE -> Result.retry()
                 PushWakeEngine.Outcome.COMPLETED -> {
                     // Not "a message arrived": only "the window finished". The
                     // ordinary local sweep is a no-op unless a committed row is
@@ -66,21 +65,15 @@ class PushWakeWorker(
 
     companion object {
         private const val TAG = "PushWakeWorker"
-        internal const val WORK_NAME = "apu_push_wake_drain_v1"
 
-        /** Independent request: a new signal must never be lost behind a KEEP. */
-        fun enqueue(context: Context) {
-            try {
-                val request = OneTimeWorkRequest.Builder(PushWakeWorker::class.java)
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
-                    .addTag(WORK_NAME)
-                    .build()
-                WorkManager.getInstance(context.applicationContext).enqueue(request)
-            } catch (error: Exception) {
-                if (error is kotlinx.coroutines.CancellationException) throw error
-                Log.w(TAG, "wake request not scheduled")
-            }
-        }
+        /**
+         * Метка независимых запросов (её ставит `PushWakeWorkManager`).
+         *
+         * Своего `enqueue` здесь больше нет: единственным его вызывающим была
+         * ветка повтора ниже, то есть цепочка сама себя порождала. Сигнал
+         * провайдера ставит запрос через `PushWakeWorkManager.enqueue` — одна
+         * дорога вместо двух.
+         */
+        internal const val WORK_NAME = "apu_push_wake_drain_v1"
     }
 }

@@ -50,6 +50,13 @@ object KeyDesyncNotice {
      */
     const val LEFTOVER_MS = 60L * 1000
 
+    /**
+     * Как часто переписывать отметку «переписка идёт» при потоке открытых
+     * сообщений. Меньше минуты смысла нет: окно [WORKING_QUIET_MS] измеряется
+     * минутами, а запись настроек — файл на диске.
+     */
+    private const val OPEN_WRITE_MIN_INTERVAL_MS = 60L * 1000
+
     /** Запомнить: от этого собеседника сообщение не вскрылось. */
     fun note(context: Context, nodeId: String, nowMs: Long = System.currentTimeMillis()) {
         if (!nodeId.startsWith("pk_")) return
@@ -72,6 +79,17 @@ object KeyDesyncNotice {
         if (!nodeId.startsWith("pk_")) return
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val state = state(prefs, nodeId, nowMs)
+        // Уже записано «переписка идёт» несколько секунд назад — писать нечего.
+        // Раньше здесь шла запись настроек на КАЖДОЕ открытое сообщение: в
+        // отчёте от 2026-11-24 14:59 один `message_received` стоил ~519 мс, а
+        // разбор идёт по кадрам сети. Окно [WORKING_QUIET_MS] (3 минуты) от
+        // пропуска не страдает: свежая отметка обновляется не реже раза в
+        // [OPEN_WRITE_MIN_INTERVAL_MS].
+        if (state != null && state.failCount == 0 && state.lastOpenAt > 0L &&
+            nowMs >= state.lastOpenAt && nowMs - state.lastOpenAt <= OPEN_WRITE_MIN_INTERVAL_MS
+        ) {
+            return
+        }
         val updated = State(
             failCount = 0,
             lastFailAt = state?.lastFailAt ?: 0L,

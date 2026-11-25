@@ -519,10 +519,27 @@ object TransferDiagnostics {
         return power.render(
             piggyback = piggyback,
             operations = operations,
+            // 8, а не 5: рядом с типами событий теперь стоят подшаги
+            // `message_received` (`msg_open`, `msg_canseal`, `msg_bind`), и при
+            // прежнем потолке самый дорогой подшаг мог не попасть в отчёт.
+            coreEventDetails = RuntimeDiagnostics.operations.detailSnapshot(DiagnosticOperation.CORE_EVENTS, limit = 8),
+            workerDetails = RuntimeDiagnostics.operations.detailSnapshot(DiagnosticOperation.WORKER, limit = 8),
             chargeCounterUah = chargeUah,
             currentNowUa = currentNowUa,
             rxBytesUid = rxBytes,
             txBytesUid = txBytes,
+            loadGovernor = runCatching {
+                val governor = com.vladimir.messenger.data.swarm.ForeignTransitGovernor.snapshot()
+                PowerActivitySnapshot.LoadGovernorLine(
+                    serverMode = runCatching { com.vladimir.messenger.data.swarm.ServerMode.isEnabled(context) }
+                        .getOrDefault(false),
+                    budgetPercent = governor.budgetPercent,
+                    loadPercent = governor.loadPercent,
+                    throttled = governor.throttled,
+                    reason = governor.reason,
+                    yields = governor.yields,
+                )
+            }.getOrNull(),
         )
     }
 
@@ -621,8 +638,11 @@ object TransferDiagnostics {
             linkDownKbps = network.downKbps,
             linkUpKbps = network.upKbps,
             notificationsAllowed = notificationsAllowed(context),
-            proxyTunnel = context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
-                .getBoolean("proxy_tunnel_enabled", true),
+            // Пункт скрыт — в отчёте честно «выключен», даже если в prefs
+            // остался старый выбор: туннель в этом случае не поднимается.
+            proxyTunnel = com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE &&
+                context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
+                    .getBoolean("proxy_tunnel_enabled", true),
             swarmMode = runCatching {
                 SwarmSettings.init(context)
                 SwarmSettings.mode.value.title

@@ -44,9 +44,39 @@ internal object ThermalCpuDiagnostics {
             appendLine(cpuLine("foreground", usage.foreground))
             appendLine(cpuLine("background", usage.background))
             appendLine("CPU текущего процесса APU, включая Rust, в среднем за время без глубокого сна; 100% = одно ядро, выше 100% возможно. Не общая нагрузка телефона.")
+            appendLine("cpu_clock_source=CLOCK_PROCESS_CPUTIME_ID (настоящее время CPU процесса, сумма по потокам)")
+            appendLine(threadsLine())
         }
     }
 
     private fun cpuLine(label: String, usage: ProcessCpuAccounting.Usage) =
         "${label}_cpu_ms=${usage.cpuMs} · ${label}_awake_ms=${usage.awakeMs} · ${label}_cpu_percent_one_core=${usage.percentOfOneCore()}"
+
+    /**
+     * Кто именно держит ядро: верх потоков процесса по времени CPU.
+     *
+     * Владелец 2026-11-24: «телефон сильно нагружен приложением». Число
+     * `cpu_percent_one_core` отвечает «сколько», но не «кто», и по нему
+     * нельзя выбрать правку. Имена потоков дают ответ без профилировщика:
+     * `RenderThread` — отрисовка, `tokio-runtime-worker`/`p2p-core` — ядро,
+     * `apu-ui-health` — свои таймеры.
+     */
+    private fun threadsLine(): String {
+        val threads = ProcessThreadCpu.snapshot()
+        if (threads.isEmpty()) return "топ потоков по CPU: нет данных"
+        val top = threads.joinToString(" · ") { "${it.name}=${it.cpuMs} мс" }
+        val line = "топ потоков по CPU (с запуска процесса): $top"
+        // Имя потока — пул, а не работа: `WM.task-4` из отчёта 2026-11-24 21:04
+        // держал ядро, но что именно там крутится, по имени не видно. Снимок
+        // стека двух самых занятых потоков называет функцию.
+        val hotspot = ThreadHotspot.describe(threads.map { it.name })
+        val sampled = HotspotSampler.summary()
+        val parts = buildList {
+            if (hotspot.isNotEmpty()) add("горячий путь потоков: $hotspot")
+            // Момент отчёта может застать поток свободным: строка ниже — то,
+            // что повторялось в замерах раз в минуту за всю сессию.
+            if (sampled.isNotEmpty()) add("горячий путь за сессию: $sampled")
+        }
+        return if (parts.isEmpty()) line else line + "\n" + parts.joinToString("\n")
+    }
 }

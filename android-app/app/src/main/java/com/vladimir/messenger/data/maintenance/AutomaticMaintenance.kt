@@ -28,6 +28,14 @@ object AutomaticMaintenance {
                 .setInitialDelay(15, TimeUnit.MINUTES).build())
         manager.enqueueUniqueWork("apu-storage-maintenance-startup", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<MaintenanceWorker>().setInitialDelay(1, TimeUnit.MINUTES).build())
+        // История задач WorkManager. Каждое пробуждение push оставляет в её базе
+        // завершённую запись, и на телефоне с 2 741 пробуждением строк копятся
+        // тысячи. При каждом старте процесса WorkManager сверяет их все
+        // (`ForceStopRunnable`), и это единственная работа, которая в отчётах
+        // 24.11 23:39 и 25.11 03:15 занимала потоки `WM.task-1..4` почти
+        // целиком. `pruneWork` удаляет ТОЛЬКО завершённые записи старше недели:
+        // ожидающие, повторяемые и текущие задачи не трогаются.
+        runCatching { manager.pruneWork() }
     }
 
     suspend fun run(context: Context) = withContext(Dispatchers.IO) {

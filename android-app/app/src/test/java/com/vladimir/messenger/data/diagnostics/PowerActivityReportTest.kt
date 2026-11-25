@@ -78,6 +78,80 @@ class PowerActivityReportTest {
         // Сумма за всё время процесса не должна читаться как одна задержка
         // (отчёт `сервер7`: «файлы 69 889 411 мс»).
         assertTrue(rendered.contains("Сумма — не задержка"))
+        // Без разбивки по типам строка не выдумывается.
+        assertFalse(rendered.contains("события_ядра по типам"))
+    }
+
+    @Test
+    fun rendersCoreEventBreakdownSoTheNextFixUsesANumber() {
+        val ops = listOf(
+            OperationHealth(
+                operation = DiagnosticOperation.CORE_EVENTS,
+                completed = 26_927,
+                failed = 0,
+                cancelled = 0,
+                lastMs = 12,
+                maxMs = 13_634,
+                inFlight = 0,
+                oldestInFlightMs = null,
+                lastFinishedAgoMs = 7_005,
+                totalMs = 3_052_285,
+            ),
+        )
+        val details = listOf(
+            OperationDetailHealth(DiagnosticOperation.CORE_EVENTS, "message_received", 900, 1_800_000, 5_200),
+            OperationDetailHealth(DiagnosticOperation.CORE_EVENTS, "peer_discovered", 120, 40_000, 900),
+        )
+        val rendered = PowerActivitySnapshot().render(
+            piggyback = OutgoingPiggybackPolicy().snapshot(5_000L),
+            operations = ops,
+            coreEventDetails = details,
+        )
+        assertTrue(rendered.contains("события_ядра=3052285мс"))
+        assertTrue(
+            rendered.contains(
+                "события_ядра по типам (сумма за всё время процесса): " +
+                    "message_received=1800000мс (900 раз, макс 5200мс), " +
+                    "peer_discovered=40000мс (120 раз, макс 900мс)",
+            ),
+        )
+    }
+
+    /**
+     * Самоконтроль нагрузки обязан быть виден в отчёте.
+     *
+     * Владелец 2026-11-24: серверный телефон «выполняет весь процесс, но тоже
+     * себя контролирует». Проверить это можно только цифрами в отчёте: без
+     * строки контроль остался бы обещанием.
+     */
+    @Test
+    fun governorLineShowsBudgetDecisionAndReason() {
+        val rendered = PowerActivitySnapshot().render(
+            piggyback = OutgoingPiggybackPolicy().snapshot(5_000L),
+            operations = emptyList(),
+            loadGovernor = PowerActivitySnapshot.LoadGovernorLine(
+                serverMode = true,
+                budgetPercent = 60,
+                loadPercent = 74,
+                throttled = true,
+                reason = "нагрузка 74% выше бюджета 60%",
+                yields = 3,
+            ),
+        )
+        assertTrue(rendered.contains("самоконтроль нагрузки: сервер=true · бюджет=60%"))
+        assertTrue(rendered.contains("окно=74% · состояние=уступаем чужие копии"))
+        assertTrue(rendered.contains("(нагрузка 74% выше бюджета 60%)"))
+        assertTrue(rendered.contains("уступал раз=3"))
+    }
+
+    /** Нет замера — нет строки: выдумывать «0 % и всё хорошо» запрещено. */
+    @Test
+    fun governorLineIsAbsentUntilMeasured() {
+        val rendered = PowerActivitySnapshot().render(
+            piggyback = OutgoingPiggybackPolicy().snapshot(5_000L),
+            operations = emptyList(),
+        )
+        assertFalse(rendered.contains("самоконтроль нагрузки"))
     }
 
     @Test

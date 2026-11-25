@@ -126,7 +126,11 @@ object SettingsResetStore {
     /** Network behaviour defaults; no account or transport identity is removed. */
     fun resetNetwork(context: Context) {
         context.applicationContext.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
-            .edit().putBoolean("proxy_tunnel_enabled", true).apply()
+            // Пункт прокси скрыт: сброс не возвращает включённый туннель.
+            .edit().putBoolean(
+                "proxy_tunnel_enabled",
+                com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE,
+            ).apply()
         com.vladimir.messenger.data.swarm.Ipv6NetworkSettings.setEnabled(context, false)
     }
 

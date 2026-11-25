@@ -33,12 +33,44 @@ data class PowerActivitySnapshot(
     fun render(
         piggyback: OutgoingPiggybackPolicy.Stats,
         operations: List<OperationHealth>,
+        /**
+         * Разбивка `события_ядра` по типам событий (см. [OperationDetailHealth]).
+         *
+         * Отчёт CUBOT KINGKONG 9 (2026-11-23): 26 927 кругов на 3 052 285 мс —
+         * треть окна, а виновника по числу не видно. Тип события называет его
+         * прямо, поэтому следующая правка выбирается по метрике.
+         */
+        coreEventDetails: List<OperationDetailHealth> = emptyList(),
+        /**
+         * Разбивка фоновых задач WorkManager по именам (см. [WorkLoadLabels]).
+         *
+         * Нужна, потому что `WM.task-1..4` в отчёте `apu-diag/6` — пул потоков,
+         * а не задача: 85 минут CPU нельзя было никому приписать.
+         */
+        workerDetails: List<OperationDetailHealth> = emptyList(),
         chargeCounterUah: Long? = null,
         currentNowUa: Long? = null,
         rxBytesUid: Long? = null,
         txBytesUid: Long? = null,
+        /**
+         * Самоконтроль нагрузки ([com.vladimir.messenger.data.swarm.LoadGovernor]):
+         * режим «Я сервер», бюджет, нагрузка последнего окна и текущее решение.
+         *
+         * Владелец 2026-11-24: серверный телефон должен «выполнять весь процесс,
+         * но тоже себя контролировать». По этой строке видно, что контроль
+         * работает, а не обещан.
+         */
+        loadGovernor: LoadGovernorLine? = null,
     ): String = buildString {
         appendLine("[расход энергии по узлам]")
+        loadGovernor?.let { governor ->
+            appendLine(
+                "самоконтроль нагрузки: сервер=${governor.serverMode} · бюджет=${governor.budgetPercent}% · " +
+                    "окно=${governor.loadPercent}% · состояние=" +
+                    (if (governor.throttled) "уступаем чужие копии" else "работаем полностью") +
+                    " (${governor.reason}) · уступал раз=${governor.yields}",
+            )
+        }
         if (chargeCounterUah != null || currentNowUa != null || rxBytesUid != null || txBytesUid != null) {
             appendLine(
                 "battery_charge_uah=${chargeCounterUah ?: -1} · battery_current_now_ua=${currentNowUa ?: -1} · " +
@@ -84,6 +116,14 @@ data class PowerActivitySnapshot(
                 "Сумма — не задержка: это все круги вместе с запуска службы. " +
                     "Самый долгий один круг виден в макс, паузы процесса — в paused.",
             )
+            if (coreEventDetails.isNotEmpty()) {
+                appendLine(
+                    "события_ядра по типам (сумма за всё время процесса): " +
+                        coreEventDetails.joinToString(", ") { detail ->
+                            "${detail.detail}=${detail.totalMs}мс (${detail.completed} раз, макс ${detail.maxMs}мс)"
+                        },
+                )
+            }
             val paused = operations.filter { it.paused > 0 }.take(3)
             if (paused.isNotEmpty()) {
                 appendLine(
@@ -93,8 +133,26 @@ data class PowerActivitySnapshot(
                 )
             }
         }
+        // Своя строка вне блока «топ фоновых задач»: задача WorkManager может
+        // работать, пока остальные измерения молчат.
+        WorkLoadLabels.reportLine(workerDetails)?.let { line ->
+            appendLine("фоновые задачи по именам (сумма за всё время процесса): $line")
+        }
         appendLine("В тихом покое растут только MQTT_маяк (~1/мин в малой сети) и входящие кадры; STUN/PEX/прямой_пульс/слухи должны расти только при смене сети или в 15-секундном окне отправки.")
     }
+
+    /**
+     * Строка самоконтроля: всё уже посчитано [com.vladimir.messenger.data.swarm.ForeignTransitGovernor].
+     * Отдельный тип, чтобы форматирование проверялось JVM-тестом без Android.
+     */
+    data class LoadGovernorLine(
+        val serverMode: Boolean,
+        val budgetPercent: Int,
+        val loadPercent: Int,
+        val throttled: Boolean,
+        val reason: String,
+        val yields: Long,
+    )
 
     companion object {
         private const val MARKER = "APU_POWER:"
@@ -154,6 +212,8 @@ data class PowerActivitySnapshot(
             DiagnosticOperation.PIGGYBACK_FLUSH -> "попутное_окно_15с"
             DiagnosticOperation.PIGGYBACK_TASK -> "попутная_задача"
             DiagnosticOperation.FILE_PUMP_WAIT -> "ожидание_очереди_файлов"
+            // Своё имя у каждой задачи: общий счётчик называет пул, а не задачу.
+            DiagnosticOperation.WORKER -> "фоновые_задачи"
         }
     }
 }

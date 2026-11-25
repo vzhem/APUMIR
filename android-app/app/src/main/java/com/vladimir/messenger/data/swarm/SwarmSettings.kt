@@ -78,6 +78,22 @@ object SwarmSettings {
         }
     }
 
+    /**
+     * Телефон на зарядке.
+     *
+     * Нужно политике посредничества ([ForeignTransitPolicy]): чужие сообщения
+     * берём только на питании и в Wi-Fi. Отдельно от [isLowPower], потому что
+     * там важна именно нехватка заряда, а здесь — источник питания.
+     */
+    fun isCharging(context: Context): Boolean {
+        // Стандартная служба батареи есть на любом Android: отказ доступа к ней
+        // не обрабатываем отдельным catch — «нет службы» уже читается как
+        // «не на зарядке», то есть как самое осторожное решение.
+        val battery = context.applicationContext
+            .getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        return battery?.isCharging ?: false
+    }
+
     /** Заряд ниже порога и телефон не на зарядке. */
     fun isLowPower(context: Context): Boolean {
         return try {
@@ -89,6 +105,8 @@ object SwarmSettings {
             val percent = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             percent in 0 until SwarmPolicy.LOW_BATTERY_PERCENT
         } catch (_: Exception) {
+            // Свойство заряда иногда отвечает отказом на нестандартных прошивках;
+            // тогда предела не снижаем, а не выключаем сеть целиком.
             false
         }
     }

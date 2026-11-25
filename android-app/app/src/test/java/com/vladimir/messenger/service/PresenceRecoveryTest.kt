@@ -168,13 +168,33 @@ class PresenceRecoveryTest {
     fun `light touches do not postpone heavy updates forever`() = runBlocking {
         val s = Store()
         assertFalse(s.recovery.observe(peer, contact, s.now)!!.lightTouch)
+        // Внутри окна дедупликации пульсы лёгкие: их и шлёт телефон в простое.
         repeat(5) {
             s.now += 5_000
             assertTrue(s.recovery.observe(peer, contact, s.now)!!.lightTouch)
         }
-        s.now += 5_000
+        // Порог берём из кода, а не числом: он обязан быть больше периода
+        // пульса (60 с), иначе каждый рутинный пульс снова «тяжёлый».
+        s.now += PresenceRecovery.DEDUP_MS
         assertFalse(s.recovery.observe(peer, contact, s.now)!!.lightTouch)
         assertEquals(s.now, s.contacts[contact]?.second)
+    }
+
+    @Test
+    fun `recommended heartbeat interval stays below the heavy dedup window`() = runBlocking {
+        // Отчёт `apu-diag/6` (2026-11-24): `MQTT_маяк` ~1/мин, а порог был 30 с,
+        // поэтому КАЖДЫЙ пульс был тяжёлым и в простое крутил насосы.
+        assertTrue(
+            "пульс раз в 60 с должен оставаться лёгким",
+            PresenceRecovery.DEDUP_MS > 60_000L,
+        )
+        val s = Store()
+        val pulse = 60_000L
+        assertFalse(s.recovery.observe(peer, contact, s.now)!!.lightTouch)
+        s.now += pulse
+        assertTrue(s.recovery.observe(peer, contact, s.now)!!.lightTouch)
+        s.now += pulse
+        assertFalse(s.recovery.observe(peer, contact, s.now)!!.lightTouch)
     }
 
     @Test

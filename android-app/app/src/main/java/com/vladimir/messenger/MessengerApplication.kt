@@ -34,8 +34,20 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
     @javax.inject.Inject lateinit var deviceIdentities:
         com.vladimir.messenger.data.security.DeviceIdentityCoordinator
 
+    /**
+     * Задачи WorkManager идут через обёртку, которая называет каждый запуск.
+     *
+     * Отчёт `apu-diag/6` (2026-11-24) показал ≈85 минут CPU в четырёх потоках
+     * `WM.task-1..4` — это пул, а не задача, поэтому виновника по отчёту было не
+     * назвать. `MeasuredWorkerFactory` даёт измерению имя класса задачи
+     * (`pushwake`, `maintenance`, …), сама работа не меняется.
+     */
     override val workManagerConfiguration: androidx.work.Configuration
-        get() = androidx.work.Configuration.Builder().setWorkerFactory(workerFactory).build()
+        get() = androidx.work.Configuration.Builder()
+            .setWorkerFactory(
+                com.vladimir.messenger.data.diagnostics.MeasuredWorkerFactory(workerFactory),
+            )
+            .build()
 
     /**
      * Общий ImageLoader Coil С декодером GIF: без него AsyncImage рисует
@@ -163,6 +175,13 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
             .onFailure { Log.w("MessengerApp", "Local notification recovery scheduling deferred", it) }
         scheduleServiceWatchdog()
         scheduleGroupInfoResync()
+        // Самоконтроль нагрузки: раз в минуту сравниваем трату CPU с бюджетом и,
+        // если телефон занят больше позволенного, уступаем посредничество.
+        // Решение уходит тем же флагом, что уже знает ядро, — новых путей нет.
+        com.vladimir.messenger.data.swarm.ForeignTransitGovernor.install(applicationContext)
+        // Замер «чем заняты самые горячие потоки» — раз в минуту, чтобы в отчёте
+        // было не случайное состояние, а то, что повторялось всю сессию.
+        com.vladimir.messenger.data.diagnostics.HotspotSampler.install()
         runCatching { com.vladimir.messenger.data.maintenance.AutomaticMaintenance.schedule(this) }
             .onFailure { Log.w("MessengerApp", "Maintenance scheduling deferred", it) }
         // Restore work after a crash between committing a hidden letter and enqueueing its timer.

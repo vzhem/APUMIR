@@ -1182,7 +1182,10 @@ class DiagnosticsContractsTest(unittest.TestCase):
         # a durable personal message/sender match for mesh cleanup. CF must
         # open before deduplication: an unopenable copy cannot receive an ACK
         # based solely on another row that happens to have the same ID.
-        group = service[service.rindex("if (groupRouter.routeIncoming(senderId, chatId, messageId, text))"):
+        # Якорь — сам вызов, без «if (…»: замер этапов (2026-11-24) оборачивает
+        # вызов в `ingressStage("msg_group") { … }`, и проверка не должна
+        # ломаться от разметки, смысл которой она не проверяет.
+        group = service[service.rindex("groupRouter.routeIncoming(senderId, chatId, messageId, text)"):
                         service.rindex("// Реакции на сообщения:")]
         self.assertIn("RustBridge.sendDeliveryAck(messageId, senderId)", group)
         self.assertNotIn("roomCommitted = true", group)
@@ -1374,7 +1377,10 @@ class DiagnosticsContractsTest(unittest.TestCase):
         for marker in (
             "StunClient::get_external_address_from_any(DEFAULT_STUN_SERVERS)",
             "STUN: all servers failed",
-            "backoff_secs = std::cmp::min(backoff_secs.saturating_mul(2), 120)",
+            # Потолок паузы после полного отказа STUN поднят до 10 минут:
+            # отчёт 2026-11-25 13:42 — 19 кругов «all servers failed» за
+            # сессию при отказе DNS (docs/DIAG_2026-11-25_kingkong9_1342.md).
+            "backoff_secs = std::cmp::min(backoff_secs.saturating_mul(2), 600)",
         ):
             with self.subTest(source="core STUN", marker=marker):
                 self.assertIn(marker, core)

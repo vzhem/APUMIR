@@ -42,12 +42,51 @@ pub(crate) fn secondary_path(
     }
 }
 
+/// Совпадает ли вторичный адрес с основным.
+///
+/// Отчёт CUBOT KINGKONG 9 (2026-11-25 13:42, v11.74.571): при основном канале
+/// через мост нашего relay-домена вторая сессия поднималась на ТОТ ЖЕ
+/// `wss://…/mqtt:443` с пометкой `mode=dual_publish max_fanout=2`. Две подписки
+/// на одном брокере приносят каждый входящий кадр дважды, а каждая публикация
+/// уходит двумя копиями, при том что достижимость не меняется вовсе.
+/// Сравниваем имена без учёта регистра: адрес моста приходит из настроек.
+pub(crate) fn secondary_is_duplicate(
+    primary_host: &str,
+    primary_port: u16,
+    secondary_host: &str,
+    secondary_port: u16,
+) -> bool {
+    secondary_port == primary_port && secondary_host.eq_ignore_ascii_case(primary_host)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn candidates() -> Vec<(String, u16)> {
         vec![("first".into(), 1883), ("shared".into(), 1883), ("last".into(), 1883)]
+    }
+
+    #[test]
+    fn secondary_on_same_endpoint_is_not_a_reserve() {
+        assert!(secondary_is_duplicate(
+            "p2p-relay.apuchat.workers.dev",
+            443,
+            "P2P-Relay.apuchat.workers.dev",
+            443
+        ));
+        assert!(!secondary_is_duplicate(
+            "p2p-relay.apuchat.workers.dev",
+            443,
+            "broker.emqx.io",
+            1883
+        ));
+        assert!(!secondary_is_duplicate(
+            "p2p-relay.apuchat.workers.dev",
+            443,
+            "p2p-relay.apuchat.workers.dev",
+            8883
+        ));
     }
 
     #[test]

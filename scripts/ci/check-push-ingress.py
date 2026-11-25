@@ -33,11 +33,14 @@ class PushIngressContracts(unittest.TestCase):
         # Pairing and raw ACK branches cannot consume an encrypted envelope.
         self.assertIn("if (!SealedWire.isSealed(rawText) &&\n                    com.vladimir.messenger.data.pairing.DevicePairingWire.isPairingText(rawText)", core)
         self.assertIn("if (!SealedWire.isSealed(rawText) && DeliveryAckWire.isPacket(rawText))", core)
-        self.assert_order(core, "val preopened = if (sealed) MessageSealer.open",
+        # Вскрытие конверта размечено подшагом `msg_open` (измерение
+        # стоимости `message_received`, отчёт 2026-11-24): порядок тот же —
+        # конверт вскрывается ДО карантина по содержимому.
+        self.assert_order(core, 'val preopened = if (sealed) ingressStage("msg_open") { MessageSealer.open',
                           "if (PushControlIngress.reservedUnlessEpochAvailable(applicationContext, preopened, senderId, rawText.takeIf { sealed }) { acknowledgeEpochPacket(serviceScope, messageId, senderId) }) return",
                           "MirrorHub.nodeIdCached()", "MirrorHub.noteSelfPacket()",
                           ".opened(applicationContext, senderId)",
-                          "rememberOpenedMessageBinding(fileTransferRouter, senderId, rawText)",
+                          'ingressStage("msg_bind") { rememberOpenedMessageBinding(fileTransferRouter, senderId, rawText) }',
                           "deferredDelivery.routeIncoming")
         self.assertNotIn("event.text?.take", core)
 

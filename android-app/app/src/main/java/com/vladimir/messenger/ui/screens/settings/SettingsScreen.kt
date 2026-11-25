@@ -1424,25 +1424,12 @@ private fun SettingsTabContent(
                         subtitle = stringResource(R.string.settings_sync_diag_hint),
                         onClick  = { showMirrorDiag = true },
                     )
-                    ApuSettingsDivider()
-                    SettingsItem(
-                        icon     = Icons.Default.VpnKey,
-                        title    = stringResource(R.string.settings_proxy_tunnel),
-                        subtitle = stringResource(R.string.settings_proxy_tunnel_hint),
-                        trailingContent = {
-                            ApuPremiumSwitch(
-                                checked = uiState.proxyTunnelEnabled,
-                                onCheckedChange = viewModel::onProxyTunnelToggle,
-                            )
-                        },
-                    )
-                    ApuSettingsDivider()
-                    // Настройка пула прокси стоит рядом с его переключателем.
-                    SettingsItem(
-                        icon = Icons.Default.Dns,
-                        title = stringResource(R.string.settings_proxy_manual),
-                        subtitle = stringResource(R.string.settings_proxy_manual_hint),
-                        onClick = onMtProxyClick,
+                    // Строки прокси живут в ProxySettingsSection и скрыты
+                    // выключателем ProxyFeature (владелец 2026-11-25).
+                    ProxySettingsSection(
+                        enabled = uiState.proxyTunnelEnabled,
+                        onToggle = viewModel::onProxyTunnelToggle,
+                        onOpenProxyPool = onMtProxyClick,
                     )
                 }
             }

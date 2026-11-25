@@ -472,6 +472,34 @@ impl PeerExchange {
         true
     }
 
+    /// Мы только что спрашивали identity этого узла и ответа ещё нет.
+    ///
+    /// Отчёт CUBOT KINGKONG 9 (2026-11-25 03:15): помощная доставка
+    /// запускалась каждые 20–42 с, каждый раз перебирала до 32 помощников,
+    /// проверяла живые соединения и слала `connect_request` двум из них — и
+    /// заканчивалась `route_unavailable reason=recipient_identity` за 0 мс,
+    /// ни одной ногой. Если identity нет, а запрос ушёл меньше
+    /// [`IDENTITY_ASK_INTERVAL_MS`] назад, ответить может только транспорт:
+    /// до этого момента повторять дорогую подготовку незачем.
+    pub fn identity_ask_pending(&self, id: &str, now: i64) -> bool {
+        if !valid_node_id(id) {
+            return false;
+        }
+        let s = self.state.lock().unwrap();
+        let missing = s
+            .identities
+            .get(id)
+            .map(|i| i.claims.expires_at_ms <= now)
+            .unwrap_or(true);
+        if !missing {
+            return false;
+        }
+        s.identity_asked_at
+            .get(id)
+            .map(|(at, _)| now.saturating_sub(*at) <= IDENTITY_ASK_INTERVAL_MS)
+            .unwrap_or(false)
+    }
+
     /// Похож ли этот ответ на ответ тому узлу, у которого мы только что просили.
     ///
     /// Проверяет ровно две вещи: (а) именно ЭТОМУ узлу мы выдавали nonce и
@@ -1317,6 +1345,30 @@ mod tests {
         // Истекла аренда — снова надо просить.
         let after_lease = signed.claims.expires_at_ms + 1;
         assert!(d.needs_identity(&peer, after_lease));
+    }
+
+    /// Пока ответ на запрос identity не пришёл, дорогую подготовку не повторяем.
+    ///
+    /// Отчёт CUBOT KINGKONG 9 (2026-11-25 03:15): 4 попытки за 5 минут, каждая
+    /// перебирала 32 помощника и слала пробы двум, итог — 0 ног.
+    #[test]
+    fn identity_ask_pending_stops_repeated_helper_preparation() {
+        let b = identity(2);
+        let d = PeerExchange::open(None);
+        let peer = b.legacy_routing_node_id().to_string();
+        let nonce = "d".repeat(32);
+
+        // Ничего не знаем и не спрашивали — попытка имеет смысл.
+        assert!(!d.identity_ask_pending(&peer, NOW));
+        assert!(d.note_identity_asked(&peer, &nonce, NOW));
+        // Спросили, ответа нет: повторять перебор помощников незачем.
+        assert!(d.identity_ask_pending(&peer, NOW + 1));
+        // Интервал истёк — снова пробуем: ответ мог потеряться.
+        assert!(!d.identity_ask_pending(&peer, NOW + IDENTITY_ASK_INTERVAL_MS + 1));
+        // Ответили — identity есть, ожидание снимается.
+        let signed = HelperIdentity::create(&b, NOW).unwrap();
+        assert!(d.accept_identity_hint(&signed, NOW));
+        assert!(!d.identity_ask_pending(&peer, NOW));
     }
 
     #[test]

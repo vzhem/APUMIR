@@ -765,10 +765,20 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** «Любая сеть»: пользовательский выключатель прокси-туннеля (по умолчанию включён). */
+    /**
+     * «Любая сеть»: пользовательский выключатель прокси-туннеля.
+     *
+     * Пункт скрыт (владелец 2026-11-25), поэтому по умолчанию выключен: раньше
+     * значение по умолчанию было `true`, и туннель поднимался у всех, уводя
+     * телефон на публичный брокер (отчёт CUBOT KINGKONG 9, 2026-11-25 11:03).
+     */
     private fun proxyTunnelEnabled(): Boolean =
-        context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
-            .getBoolean("proxy_tunnel_enabled", true)
+        com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE &&
+            context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
+                .getBoolean(
+                    "proxy_tunnel_enabled",
+                    com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE,
+                )
 
     /** «Очистка зависших»: остановить все незавершённые отправки и убрать их очереди. */
     fun onCancelStalledTransfers() {
@@ -835,6 +845,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun onProxyTunnelToggle(enabled: Boolean) {
+        // Пункт скрыт — переключателя на экране нет. Оставленный вызов не должен
+        // включать туннель в обход интерфейса.
+        if (!com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE) return
         context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
             .edit().putBoolean("proxy_tunnel_enabled", enabled).apply()
         _uiState.update { it.copy(proxyTunnelEnabled = enabled) }

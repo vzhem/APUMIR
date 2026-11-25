@@ -26,7 +26,9 @@ use crate::network::mqtt_fanout::{
     MqttBrokerId, MqttBrokerSet, MqttFanoutOutcome, RetainedBrokerTargetLedger,
 };
 #[cfg(feature = "mqtt-dual-broker")]
-use crate::network::mqtt_topology::{prefer_shared_public, secondary_path, SecondaryPath};
+use crate::network::mqtt_topology::{
+    prefer_shared_public, secondary_is_duplicate, secondary_path, SecondaryPath,
+};
 use crate::network::mqtt_liveness::{
     assess_mqtt_liveness, mqtt_restart_reason, MqttLivenessAssessment, MqttLivenessProbe,
     MqttRestartReason,
@@ -201,6 +203,21 @@ static MQTT_SECONDARY_SERVER_FAILURES: AtomicU64 = AtomicU64::new(0);
 
 /// Сколько успешных постановок в очередь уже напечатано (см. `MQTT FANOUT QUEUED`).
 static MQTT_FANOUT_LOGGED: AtomicU64 = AtomicU64::new(0);
+
+/// Сколько отказов постановки в очередь уже напечатано (см. `MQTT FANOUT DEGRADED`).
+///
+/// Отчёт CUBOT KINGKONG 9 (2026-11-23): пока канал стоял, журнал забивался
+/// сотнями строк `MQTT FANOUT DEGRADED` и `MQTT REQUEST TIMEOUT`; каждая строка
+/// — работа и I/O на телефоне, который в этот момент и без того держал ядро.
+/// Печатаем первый отказ и дальше степени двойки, итог — в самой строке.
+static MQTT_FANOUT_FAILURES: AtomicU64 = AtomicU64::new(0);
+
+/// Сколько отказов/таймаутов запроса уже напечатано (`MQTT REQUEST TIMEOUT/ERROR`).
+static MQTT_REQUEST_FAIL_LOGGED: AtomicU64 = AtomicU64::new(0);
+
+/// Сколько таймаутов резервного канала уже напечатано
+/// (`MQTT SECONDARY REQUEST TIMEOUT`).
+static MQTT_SECONDARY_TIMEOUT_LOGGED: AtomicU64 = AtomicU64::new(0);
 
 /// Сколько пауз вторичного канала уже напечатано (см. `MQTT SECONDARY STATUS`).
 static MQTT_SECONDARY_BACKOFF_LOGGED: AtomicU64 = AtomicU64::new(0);
@@ -560,6 +577,20 @@ pub struct MqttTransport {
     primary_rebuild_requested: Arc<AtomicBool>,
     #[cfg(feature = "mqtt-dual-broker")]
     secondary_client: AsyncClient,
+    /// Вторичный брокер — тот же адрес, что и основной.
+    ///
+    /// Отчёт CUBOT KINGKONG 9 (2026-11-25 13:42, v11.74.571): основной шёл
+    /// через мост нашего relay-домена, а вторая сессия поднималась на ТОТ ЖЕ
+    /// `wss://p2p-relay.apuchat.workers.dev/mqtt:443` с пометкой
+    /// `mode=dual_publish max_fanout=2`. Два клиента с разными client id на
+    /// одном брокере — это две подписки на `p2pm2/#`, то есть КАЖДЫЙ входящий
+    /// кадр приходил дважды (27 344 входящих за 67 минут на телефоне, где
+    /// переписки не было), и каждая публикация уходила двумя копиями. Такой
+    /// «резерв» ничего не добавляет к достижимости: брокер один и тот же.
+    /// При совпадении адресов сессия остаётся в резерве и не публикует,
+    /// не подписывается и не считается живым путём.
+    #[cfg(feature = "mqtt-dual-broker")]
+    secondary_duplicates_primary: bool,
     #[cfg(feature = "mqtt-dual-broker")]
     secondary_eventloop: Option<EventLoop>,
     #[cfg(feature = "mqtt-dual-broker")]
@@ -1000,7 +1031,13 @@ impl MqttTransport {
         liveness.set_loss_intolerant_pending(shared_state.loss_intolerant_inbox.len());
 
         #[cfg(feature = "mqtt-dual-broker")]
-        let (secondary_client, secondary_eventloop, secondary_liveness, secondary_connection) = {
+        let (
+            secondary_client,
+            secondary_eventloop,
+            secondary_liveness,
+            secondary_connection,
+            secondary_duplicates_primary,
+        ) = {
             let suffix = &node_id[..16.min(node_id.len())];
             let secondary_client_id = if ephemeral_client_id {
                 client_id.clone()
@@ -1027,6 +1064,9 @@ impl MqttTransport {
                         SECONDARY_BROKER_PORT,
                     ))
             };
+            // Тот же адрес, что у основного канала, — не резерв, а дубль.
+            let secondary_duplicates_primary =
+                secondary_is_duplicate(broker_host, broker_port, &secondary_host, secondary_port);
             let mut secondary_options =
                 MqttOptions::new(secondary_client_id, &secondary_host, secondary_port);
             if secondary_wss {
@@ -1054,15 +1094,23 @@ impl MqttTransport {
             if secondary_wss {
                 secondary_eventloop.set_network_options(wss_bridge_network_options());
             }
-            tracing::info!(
-                "MQTT SECONDARY STATUS: broker=secondary transport={} state=starting mode=dual_publish max_fanout=2",
-                if secondary_wss { "wss" } else { "public_tcp" }
-            );
+            if secondary_duplicates_primary {
+                tracing::info!(
+                    "MQTT SECONDARY STATUS: broker=secondary transport={} state=standby mode=single_publish reason=duplicate_endpoint",
+                    if secondary_wss { "wss" } else { "public_tcp" }
+                );
+            } else {
+                tracing::info!(
+                    "MQTT SECONDARY STATUS: broker=secondary transport={} state=starting mode=dual_publish max_fanout=2",
+                    if secondary_wss { "wss" } else { "public_tcp" }
+                );
+            }
             (
                 secondary_client,
                 secondary_eventloop,
                 Arc::new(MqttLivenessProbe::new()),
                 Arc::new(BrokerConnection::new()),
+                secondary_duplicates_primary,
             )
         };
 
@@ -1086,7 +1134,16 @@ impl MqttTransport {
             #[cfg(feature = "mqtt-dual-broker")]
             secondary_client,
             #[cfg(feature = "mqtt-dual-broker")]
-            secondary_eventloop: Some(secondary_eventloop),
+            secondary_duplicates_primary,
+            // Дубль того же адреса не подключается: держать вторую сессию
+            // «на всякий случай» значит платить рукопожатием и keep-alive
+            // каждые 60 с за канал, который ничего не добавляет.
+            #[cfg(feature = "mqtt-dual-broker")]
+            secondary_eventloop: if secondary_duplicates_primary {
+                None
+            } else {
+                Some(secondary_eventloop)
+            },
             #[cfg(feature = "mqtt-dual-broker")]
             secondary_eventloop_task: None,
             #[cfg(feature = "mqtt-dual-broker")]
@@ -1157,7 +1214,8 @@ impl MqttTransport {
 
     #[cfg(feature = "mqtt-dual-broker")]
     fn secondary_active(&self) -> bool {
-        self.secondary_connection.is_ready()
+        !self.secondary_duplicates_primary
+            && self.secondary_connection.is_ready()
             && self.secondary_eventloop_task.as_ref().map(|task| !task.is_finished()).unwrap_or(false)
     }
 
@@ -1208,6 +1266,12 @@ impl MqttTransport {
             },
             async {
                 let payload = secondary_payload?;
+                // Дубль того же брокера не публикует: две копии кадра не
+                // помогают доставке, но удваивают трафик и квитанции
+                // (отчёт 2026-11-25 13:42).
+                if self.secondary_duplicates_primary {
+                    return None;
+                }
                 if !secondary_available && !allow_inactive_targets {
                     return None;
                 }
@@ -1261,13 +1325,17 @@ impl MqttTransport {
             ));
         }
         if !outcome.all_attempted_queued() {
-            tracing::warn!(
-                "MQTT FANOUT DEGRADED: operation={} attempted={} queued={} failures={}",
-                operation,
-                outcome.attempted.len(),
-                outcome.queued.len(),
-                failures.join(",")
-            );
+            let seen = MQTT_FANOUT_FAILURES.fetch_add(1, Ordering::Relaxed) + 1;
+            if should_log_bounded_counter(seen) {
+                tracing::warn!(
+                    "MQTT FANOUT DEGRADED: operation={} attempted={} queued={} failures={} total={}",
+                    operation,
+                    outcome.attempted.len(),
+                    outcome.queued.len(),
+                    failures.join(","),
+                    seen
+                );
+            }
         } else {
             // Успешная постановка в очередь — самый частый случай (18 282
             // пересылки за 1 ч 45 мин в отчёте `сервер7`, 2026-11-21), и она
@@ -1306,16 +1374,27 @@ impl MqttTransport {
         if let Err(error) = result {
             if error.is_timeout() {
                 self.liveness.mark_request_timeout();
-                tracing::warn!("MQTT REQUEST TIMEOUT: {}", error);
             } else {
                 self.liveness.mark_request_error();
-                tracing::warn!("MQTT REQUEST ERROR: {}", error);
+            }
+            // Счётчик отказов живёт в liveness, поэтому частота строки ни на что
+            // не влияет: подробный журнал — первый отказ и степени двойки.
+            let seen = MQTT_REQUEST_FAIL_LOGGED.fetch_add(1, Ordering::Relaxed) + 1;
+            if should_log_bounded_counter(seen) {
+                if error.is_timeout() {
+                    tracing::warn!("MQTT REQUEST TIMEOUT: {} total={}", error, seen);
+                } else {
+                    tracing::warn!("MQTT REQUEST ERROR: {} total={}", error, seen);
+                }
             }
         }
     }
 
     #[cfg(feature = "mqtt-dual-broker")]
     async fn enqueue_secondary_subscribe(&self) -> Result<(), String> {
+        if self.secondary_duplicates_primary {
+            return Ok(());
+        }
         let result = await_mqtt_request(
             "secondary wildcard subscribe",
             MQTT_REQUEST_ENQUEUE_TIMEOUT,
@@ -1350,7 +1429,14 @@ impl MqttTransport {
         if let Err(error) = result {
             if error.is_timeout() {
                 self.secondary_liveness.mark_request_timeout();
-                tracing::warn!("MQTT SECONDARY REQUEST TIMEOUT: broker=secondary {}", error);
+                let seen = MQTT_SECONDARY_TIMEOUT_LOGGED.fetch_add(1, Ordering::Relaxed) + 1;
+                if should_log_bounded_counter(seen) {
+                    tracing::warn!(
+                        "MQTT SECONDARY REQUEST TIMEOUT: broker=secondary {} total={}",
+                        error,
+                        seen
+                    );
+                }
             } else if error.is_channel_full() {
                 // Dropped duplicate on a lagging secondary: expected during an
                 // inflight wedge, so the warn is bounded to the first and the
@@ -1433,14 +1519,13 @@ impl MqttTransport {
         let secondary_connection = Arc::clone(&self.secondary_connection);
         #[cfg(feature = "mqtt-dual-broker")]
         let eventloop_primary_for_secondary = Arc::clone(&self.primary_connection);
+        // Второй цикл поднимается только для НАСТОЯЩЕГО резерва. Когда адрес
+        // совпадает с основным (`secondary_duplicates_primary`), eventloop не
+        // создаётся вовсе: иначе та же `p2pm2/presence` с тем же LWT жила бы
+        // во второй сессии, и её обрыв гасил бы retained-присутствие живой
+        // основной (см. `MQTT SECONDARY STATUS: state=standby`).
         #[cfg(feature = "mqtt-dual-broker")]
-        let mut secondary_eventloop = self
-            .secondary_eventloop
-            .take()
-            .ok_or_else(|| "MQTT secondary event loop already started".to_string())?;
-
-        #[cfg(feature = "mqtt-dual-broker")]
-        {
+        if let Some(mut secondary_eventloop) = self.secondary_eventloop.take() {
             self.secondary_eventloop_task = Some(tokio::spawn(async move {
                 let mut reconnect_backoff_secs = 1u64;
                 let mut reconnect_generation = RECONNECT_WAKE.generation();
@@ -2300,7 +2385,9 @@ impl MqttTransport {
             }
             #[cfg(feature = "mqtt-dual-broker")]
             Some(MqttNotification::SecondaryConnectionAcknowledged(token)) => {
-                if self.secondary_connection.is_current(token) {
+                // Дубль того же адреса резервом не считается: подписка на
+                // `p2pm2/#` второй раз приносила бы каждый кадр дважды.
+                if !self.secondary_duplicates_primary && self.secondary_connection.is_current(token) {
                     match self.enqueue_secondary_subscribe().await {
                         Ok(()) if self.secondary_connection.mark_ready(token) => {
                             tracing::info!("MQTT SECONDARY READY: ConnAck and subscription request queued");

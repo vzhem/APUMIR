@@ -125,7 +125,14 @@ object RustBridge {
 
     private val helperRefreshQueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    /** Coalesced on the lifecycle executor: never block UI on the native engine mutex. */
+    /**
+     * Политики, которые зависят от обстановки, а не от переписки: помощник
+     * роя и посредничество для чужих сообщений.
+     *
+     * Обе снимаются с телефона (работы, режим раздачи, зарядка, тариф), поэтому
+     * обновляются одним проходом в одном месте. Имя прежнее — `refreshOnlineHelperPolicy`
+     * — чтобы не ломать вызовы, но второй политики теперь тоже касается.
+     */
     fun refreshOnlineHelperPolicy() {
         if (!helperRefreshQueued.compareAndSet(false, true)) return
         enqueueLifecycle {
@@ -134,7 +141,45 @@ object RustBridge {
             val current = engine ?: return@enqueueLifecycle
             runCatching { applyOnlineHelperPolicy(current) }
                 .onFailure { Log.w(TAG, "Online helper policy update failed", it) }
+            runCatching { applyForeignTransitPolicy(current) }
+                .onFailure { Log.w(TAG, "Foreign transit policy update failed", it) }
         }
+    }
+
+    /**
+     * Брать ли ЧУЖИЕ сообщения на хранение и пересылку.
+     *
+     * Владелец 2026-11-25: чужое — только по выключателю «Я сервер» в настройках,
+     * поверх него — бюджет самоконтроля. Зарядка и Wi-Fi роль не включают:
+     * отчёт CUBOT KINGKONG X (07:25, 4 ч 02 мин, зарядка 100 %, Wi-Fi, роль
+     * выкл) показал 115,8 % ядра и 199 128 входящих кадров брокера без единой
+     * своей отправки. Своя переписка флагом не затрагивается.
+     */
+    fun setForeignTransitAllowed(allowed: Boolean) {
+        val changed = foreignTransitAllowed != allowed
+        foreignTransitAllowed = allowed
+        val core = engine ?: return
+        if (!changed) return
+        runCatching { core.setForeignTransitAllowed(allowed) }
+            .onFailure { Log.w(TAG, "setForeignTransitAllowed failed: ${it.message}") }
+    }
+
+    /** Что ядру сказано про посредничество (для диагностики и тестов). */
+    fun isForeignTransitAllowed(): Boolean = foreignTransitAllowed
+
+    /** По умолчанию НЕ берём: роль сервера выключена (`ServerModePolicy`). */
+    @Volatile
+    private var foreignTransitAllowed: Boolean = false
+
+    private fun applyForeignTransitPolicy(core: P2pCoreHandle) {
+        val context = appContext
+        // Нет контекста — нет оснований брать чужое: роль по умолчанию выключена.
+        val allowed = context?.let {
+            com.vladimir.messenger.data.swarm.ForeignTransitSettings.allowedNow(it)
+        } ?: false
+        foreignTransitAllowed = allowed
+        runCatching { core.setForeignTransitAllowed(allowed) }
+            .onFailure { Log.w(TAG, "setForeignTransitAllowed failed: ${it.message}") }
     }
 
     private fun applyOnlineHelperPolicy(current: P2pCoreHandle) {
@@ -608,6 +653,10 @@ object RustBridge {
                 metered = policy.metered,
             )
         }.onFailure { Log.w(TAG, "setNetworkPathPolicy failed: ${it.message}") }
+        // Посредничество для чужих сообщений — тоже до `start()`: иначе первые
+        // входящие кадры успели бы лечь на диск раньше, чем политика применена.
+        runCatching { applyForeignTransitPolicy(core) }
+            .onFailure { Log.w(TAG, "foreign transit policy failed: ${it.message}") }
     }
 
     /** Прямой канал сейчас запрещён настройкой (для диагностики). */

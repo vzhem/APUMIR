@@ -228,6 +228,67 @@ pub fn local_shareable_ips() -> Vec<IpAddr> {
     shareable(present.iter())
 }
 
+/// Есть ли у ЭТОГО устройства собственный IPv6-адрес.
+///
+/// Зачем отдельная проверка. В отчёте с рабочего компьютера (2026-11-24 22:01,
+/// 2 ч 25 мин, режим сервера) каждые 30–60 секунд появлялось
+/// `quinn_udp: sendmsg error: Os { code: 101, NetworkUnreachable }` на
+/// IPv6-адрес соседа: у машины нет маршрута в IPv6, пакет не покидает
+/// устройство. Полезной работы ноль, а quinn повторяет отправку до таймаута
+/// рукопожатия, и каждая такая попытка занимает поток и сетевой стек.
+///
+/// Ответ кэшируется на [`LOCAL_IPV6_TTL`]: перечисление интерфейсов на каждую
+/// попытку соединения стоило бы дороже самой попытки, а адреса меняются
+/// несравнимо реже.
+pub fn local_ipv6_available() -> bool {
+    #[allow(clippy::type_complexity)]
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(std::time::Instant, bool)>>> =
+        std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((at, value)) = *guard {
+            if at.elapsed() < LOCAL_IPV6_TTL {
+                return value;
+            }
+        }
+    }
+    let value = if_addrs::get_if_addrs()
+        .map(|list| {
+            list.iter().any(|iface| {
+                let ip = canonical_ip(iface.ip());
+                // Link-local (`fe80::/10`) IPv6-маршрута в интернет не даёт:
+                // пакет на глобальный IPv6-адрес с ним всё равно не уйдёт.
+                ip.is_ipv6() && !ip.is_unspecified() && !is_link_local(ip)
+            })
+        })
+        .unwrap_or(false);
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((std::time::Instant::now(), value));
+    }
+    value
+}
+
+/// Сколько держать ответ [`local_ipv6_available`]. Полминуты — компромисс:
+/// переключение Wi-Fi → LTE не должно ждать минуты, а перечислять интерфейсы
+/// на каждую попытку незачем.
+pub const LOCAL_IPV6_TTL: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Убрать адреса, до которых у устройства заведомо нет пути.
+///
+/// Правило одно и проверяется тестом: если у устройства нет своего IPv6,
+/// IPv6-цель отбрасывается — попытка всё равно кончится `NetworkUnreachable`.
+/// IPv4-цели остаются всегда: их отсутствие устройство покажет иначе (нет
+/// адреса интерфейса), и это уже другой разбор.
+pub fn routable_targets<I>(targets: I, local_ipv6: bool) -> Vec<SocketAddr>
+where
+    I: IntoIterator<Item = SocketAddr>,
+{
+    targets
+        .into_iter()
+        .filter(|addr| !addr.is_ipv6() || local_ipv6)
+        .collect()
+}
+
 /// Подсказки «адрес:порт» для QR и каталога адресов.
 ///
 /// Формат — `SocketAddr::to_string()`, поэтому IPv6 выходит в скобках
@@ -352,6 +413,29 @@ mod tests {
 
     fn addr(text: &str) -> SocketAddr {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn routable_targets_drop_ipv6_when_the_device_has_none() {
+        // Отчёт с рабочего компьютера 2026-11-24 22:01: у машины не было IPv6,
+        // а quinn каждые 30–60 с пытался отправить пакет на IPv6-адрес соседа
+        // и получал NetworkUnreachable. Такую цель нельзя даже пробовать.
+        let v6 = addr("[2a00:1450:4001::1]:7777");
+        let v4 = addr("203.0.113.7:7777");
+        assert_eq!(
+            routable_targets([v6, v4], false),
+            vec![v4],
+            "без своего IPv6 остаётся только IPv4-цель"
+        );
+        assert_eq!(
+            routable_targets([v6, v4], true),
+            vec![v6, v4],
+            "с IPv6 обе цели годятся, порядок не меняется"
+        );
+        assert!(
+            routable_targets([v6], false).is_empty(),
+            "единственная IPv6-цель без маршрута — повод не пытаться вовсе"
+        );
     }
 
     #[test]

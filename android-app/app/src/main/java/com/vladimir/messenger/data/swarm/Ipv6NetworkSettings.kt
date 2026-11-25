@@ -93,6 +93,9 @@ object Ipv6NetworkSettings {
      */
     @Synchronized
     fun saveAndActivate(context: Context, candidate: Ipv6ProxyConfig): Boolean {
+        // Раздел скрыт — включить IPv6-прокси нельзя ни из кода, ни из старого
+        // экрана (см. `Ipv6Feature`).
+        if (!com.vladimir.messenger.data.settings.Ipv6Feature.AVAILABLE) return false
         if (!candidate.isConfigured) return false
         val app = context.applicationContext
         val active = candidate.copy(enabled = true)
@@ -112,6 +115,7 @@ object Ipv6NetworkSettings {
      */
     @Synchronized
     fun setEnabled(context: Context, enabled: Boolean): Boolean {
+        if (!com.vladimir.messenger.data.settings.Ipv6Feature.AVAILABLE) return false
         val app = context.applicationContext
         val existing = initialize(app)
         if (enabled && !existing.isConfigured) return false
@@ -154,7 +158,11 @@ object Ipv6NetworkSettings {
         val protocol = Ipv6ProxyProtocol.fromStorage(sp.getString(KEY_PROTOCOL, null))
         val username = sp.getString(KEY_USERNAME, "").orEmpty()
         val password = decryptSecret(sp.getString(KEY_PASSWORD_ENC, "").orEmpty())
-        val enabled = sp.getBoolean(KEY_ENABLED, false)
+        // Раздел скрыт: даже старый выбор в prefs не поднимает туннель —
+        // иначе телефон остался бы в прокси, который нельзя выключить из
+        // интерфейса (владелец 2026-11-25).
+        val enabled = sp.getBoolean(KEY_ENABLED, false) &&
+            com.vladimir.messenger.data.settings.Ipv6Feature.AVAILABLE
         val cfg = Ipv6ProxyConfig(
             enabled = enabled,
             protocol = protocol,
