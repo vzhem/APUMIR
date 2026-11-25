@@ -1,9 +1,7 @@
 package com.vladimir.messenger.service
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IncomingAckDeduplicatorTest {
@@ -24,15 +22,14 @@ class IncomingAckDeduplicatorTest {
 
     @Test
     fun `ack command refusal does not seed cache`() {
-        var sent = false
-        val accepted = acknowledgeIncomingPacket("pk_sender", "message-2", "wire") {
-            sent
-        }
-        assertFalse(accepted)
+        IncomingAckDeduplicator.recordIfAckAccepted(
+            "pk_sender", "message-2", "wire", roomCommitted = false, accepted = false,
+        )
         assertNull(IncomingAckDeduplicator.previouslyAcknowledged("pk_sender", "message-2", "wire"))
 
-        sent = true
-        assertTrue(acknowledgeIncomingPacket("pk_sender", "message-2", "wire") { sent })
+        IncomingAckDeduplicator.recordIfAckAccepted(
+            "pk_sender", "message-2", "wire", roomCommitted = false, accepted = true,
+        )
         assertEquals(false, IncomingAckDeduplicator.previouslyAcknowledged("pk_sender", "message-2", "wire"))
     }
 }

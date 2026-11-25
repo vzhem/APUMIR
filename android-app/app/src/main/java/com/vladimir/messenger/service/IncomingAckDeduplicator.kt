@@ -60,8 +60,18 @@ internal object IncomingAckDeduplicator {
             senderId,
             roomCommitted = roomCommitted,
         )
-        if (accepted) recordAcknowledged(senderId, messageId, wireText, roomCommitted)
+        recordIfAckAccepted(senderId, messageId, wireText, roomCommitted, accepted)
         return accepted
+    }
+
+    internal fun recordIfAckAccepted(
+        senderId: String,
+        messageId: String,
+        wireText: String,
+        roomCommitted: Boolean,
+        accepted: Boolean,
+    ) {
+        if (accepted) recordAcknowledged(senderId, messageId, wireText, roomCommitted)
     }
 
     /** Privacy-safe process-local metric for the next apu-diag/6 snapshot. */
