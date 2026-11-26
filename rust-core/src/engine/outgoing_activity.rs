@@ -179,6 +179,8 @@ pub fn is_user_activity_send(
 pub struct OutgoingActivityGate {
     window_until_ms: AtomicI64,
     last_stun_ok_ms: AtomicI64,
+    network_generation: AtomicU64,
+    network_notify: Notify,
     notify: Notify,
 }
 
@@ -187,6 +189,8 @@ impl OutgoingActivityGate {
         Self {
             window_until_ms: AtomicI64::new(0),
             last_stun_ok_ms: AtomicI64::new(0),
+            network_generation: AtomicU64::new(0),
+            network_notify: Notify::new(),
             notify: Notify::new(),
         }
     }
@@ -223,6 +227,8 @@ impl OutgoingActivityGate {
     /// resetting the cached STUN freshness timestamp so STUN re-probes once.
     pub fn note_network_reset(&self) {
         self.last_stun_ok_ms.store(0, Ordering::Release);
+        self.network_generation.fetch_add(1, Ordering::AcqRel);
+        self.network_notify.notify_waiters();
         self.notify.notify_waiters();
     }
 
@@ -269,6 +275,26 @@ impl OutgoingActivityGate {
             0
         } else {
             (PIGGYBACK_STUN_MIN_AGE_MS - age) as u64
+        }
+    }
+
+    /// Snapshot before a STUN attempt, so a network reset during that attempt
+    /// can bypass the failure backoff without being lost.
+    pub fn network_generation(&self) -> u64 {
+        self.network_generation.load(Ordering::Acquire)
+    }
+
+    /// Failed STUN must not be retried on every ordinary outbox send. Only a
+    /// network change bypasses its backoff. Register before checking the epoch
+    /// to avoid losing a reset between the check and sleeping.
+    pub async fn sleep_stun_failure_backoff(&self, duration: Duration, generation: u64) {
+        let notified = self.network_notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if self.network_generation() != generation { return; }
+        tokio::select! {
+            _ = tokio::time::sleep(duration) => {},
+            _ = &mut notified => {},
         }
     }
 
@@ -403,6 +429,39 @@ mod tests {
             .expect("must wake promptly")
             .expect("task must succeed");
         assert!(woken);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stun_failure_backoff_ignores_sends_but_network_change_interrupts() {
+        let gate = std::sync::Arc::new(OutgoingActivityGate::new());
+        let snapshot = gate.network_generation();
+        let waiter_gate = gate.clone();
+        let waiter = tokio::spawn(async move {
+            waiter_gate.sleep_stun_failure_backoff(Duration::from_secs(600), snapshot).await;
+        });
+        tokio::task::yield_now().await;
+        gate.note_user_outgoing(10_000);
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished(), "background send must not cancel STUN backoff");
+        gate.note_network_reset();
+        waiter.await.expect("network reset wakes STUN backoff");
+        // Reset during the probe, before the wait is registered, must also wake.
+        gate.sleep_stun_failure_backoff(Duration::from_secs(600), snapshot).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stun_failure_backoff_expires_without_network_change() {
+        let gate = std::sync::Arc::new(OutgoingActivityGate::new());
+        let generation = gate.network_generation();
+        let other = gate.clone();
+        let waiter = tokio::spawn(async move {
+            other.sleep_stun_failure_backoff(Duration::from_secs(600), generation).await;
+        });
+        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_secs(599)).await;
+        assert!(!waiter.is_finished());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        waiter.await.expect("backoff must expire");
     }
 
     #[test]

@@ -5192,6 +5192,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     .await;
                 continue;
             }
+            let probe_network_generation = outgoing_activity.network_generation();
             tracing::info!("STUN: fallback external address discovery...");
             super::outgoing_activity::POWER_COUNTERS
                 .stun_probes
@@ -5249,17 +5250,24 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     // круг «5 серверов не разрешились — all servers failed»
                     // каждые две минуты (19 кругов за сессию), хотя причина
                     // одна — нет DNS. Потолок паузы поднят до 10 минут:
-                    // смена сети и живое окно будят ожидание раньше
-                    // (`sleep_or_wake`), так что восстановление не
-                    // задерживается, а впустую радио больше не будится.
+                    // только смена сети прерывает backoff: окно отправки не
+                    // доказывает, что UDP восстановился. Это защищает от
+                    // частых фоновых повторов очереди.
                     tracing::warn!("STUN: all servers failed");
                     backoff_secs = std::cmp::min(backoff_secs.saturating_mul(2), 600);
                 }
             }
 
-            outgoing_activity
-                .sleep_or_wake(std::time::Duration::from_secs(backoff_secs))
-                .await;
+            if result.is_none() {
+                // A flood of outbox retries is not evidence that UDP recovered.
+                // Honor failure backoff even when sends reopen the radio window;
+                // a real network reset still interrupts it, including during STUN.
+                outgoing_activity.sleep_stun_failure_backoff(
+                    std::time::Duration::from_secs(backoff_secs), probe_network_generation,
+                ).await;
+            } else {
+                outgoing_activity.sleep_or_wake(std::time::Duration::from_secs(backoff_secs)).await;
+            }
         }
     }
     /// Send message via MQTT (internet fallback)
