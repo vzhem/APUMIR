@@ -72,6 +72,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Search
 import android.widget.Toast
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
@@ -645,22 +646,33 @@ fun GroupChatScreen(
     // Подложка на весь экран, в том числе под верхней панелью.
             val feedListState = androidx.compose.foundation.lazy.rememberLazyListState()
             val feedScope = rememberCoroutineScope()
-            LaunchedEffect(uiState.selectedTopicId, uiState.messages.size) {
-                val jump = viewModel.feedJump.value ?: return@LaunchedEffect
+            val feedJump by viewModel.feedJump.collectAsState()
+            var unreadBoundaryMessageId by remember(uiState.selectedTopicId) {
+                mutableStateOf<String?>(null)
+            }
+            LaunchedEffect(uiState.selectedTopicId, uiState.messages.size, feedJump) {
+                val jump = feedJump ?: return@LaunchedEffect
                 if (jump.topicId != uiState.selectedTopicId || uiState.messages.isEmpty()) {
                     return@LaunchedEffect
                 }
+                val messageIndex = jump.index.coerceIn(0, uiState.messages.lastIndex)
+                unreadBoundaryMessageId = jump.takeIf { it.unread > 0 }
+                    ?.let { uiState.messages[messageIndex].id }
                 val offset = if (uiState.moreComments > 0) 1 else 0
-                feedListState.scrollToItem(
-                    (offset + jump.index).coerceIn(0, offset + uiState.messages.size - 1),
-                )
+                feedListState.scrollToItem(offset + messageIndex)
                 viewModel.consumeFeedJump()
             }
-            // Раунд 150: отправил сообщение - лента доехала до него
-            // (раньше оно оставалось за полем ввода, владелец, скрин).
+            // Автопрокрутка только при появлении нового собственного сообщения,
+            // а не при повторной композиции/входе в тему (иначе она перебивает
+            // сохранённый переход к непрочитанному).
+            var previousLastMessageId by remember(uiState.selectedTopicId) {
+                mutableStateOf(uiState.messages.lastOrNull()?.id)
+            }
             LaunchedEffect(uiState.messages.size, uiState.messages.lastOrNull()?.id) {
                 val last = uiState.messages.lastOrNull() ?: return@LaunchedEffect
-                if (last.isFromMe) {
+                val previousId = previousLastMessageId
+                previousLastMessageId = last.id
+                if (previousId != null && previousId != last.id && last.isFromMe) {
                     val offset = if (uiState.moreComments > 0) 1 else 0
                     feedListState.animateScrollToItem(offset + uiState.messages.size - 1)
                 }
@@ -1191,7 +1203,25 @@ fun GroupChatScreen(
                     }
                 }
                 items(shownMessages, key = { it.id }) { message ->
-                    Box(modifier = Modifier.fillMaxWidth().animateItem()) {
+                    Column(modifier = Modifier.fillMaxWidth().animateItem()) {
+                    if (message.id == unreadBoundaryMessageId && searchQuery.isBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(Modifier.weight(1f).height(1.dp).background(ApuBubbleAccentColor.copy(alpha = 0.65f)))
+                            Text(
+                                text = stringResource(R.string.gc_new_messages),
+                                color = ApuBubbleAccentColor,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                            Box(Modifier.weight(1f).height(1.dp).background(ApuBubbleAccentColor.copy(alpha = 0.65f)))
+                        }
+                    }
+                    Box(modifier = Modifier.fillMaxWidth()) {
                     val card = remember(message.content) { GroupFileMarker.parse(message.content) }
                     val cardState = if (card == null) {
                         null
@@ -1300,9 +1330,10 @@ fun GroupChatScreen(
                         onClosePoll = { uiState.polls[message.id]?.let { viewModel.closePoll(it.pollId) } },
                         onQuoteClick = { targetId -> scrollToMessage(targetId) },
                     )
-                    }
-                }
-            }
+                    } // Message bubble box
+                    } // Message row column
+                } // LazyColumn items
+            } // LazyColumn
 
             } // else: лента темы
             } // правая колонка
@@ -1341,14 +1372,10 @@ fun GroupChatScreen(
             // Раунд 144: сколько сообщений осталось ниже - тап прокручивает вниз.
             if (feedRemaining > 0) {
                 val lastIndex = (if (uiState.moreComments > 0) 1 else 0) + uiState.messages.size - 1
-                Text(
-                    stringResource(R.string.gc_more_messages, messagesLabel(feedRemaining)),
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
+                Row(
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
-                        // Владелец 2026-10-07: фирменная поверхность и у
-                        // «служебных» пилюль ленты — подъём, золотая нить.
+                        // Фирменная поверхность и золотая нить для кнопки перехода вниз.
                         .apuPremiumLift(5.dp, RoundedCornerShape(16.dp))
                         .apuBubbleSurface(shape = RoundedCornerShape(16.dp))
                         .apuPremiumThread(shape = RoundedCornerShape(16.dp), inset = 14.dp)
@@ -1358,7 +1385,20 @@ fun GroupChatScreen(
                             }
                         }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.gc_jump_to_latest),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        stringResource(R.string.gc_more_messages, messagesLabel(feedRemaining)),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
 
             // ── Приложенный файл (этап 9): карточка над полем ввода до отправки.
@@ -2774,107 +2814,6 @@ private fun groupTypingLabel(names: List<String>): String = when (names.size) {
 // =============================================================================
 // р250: ответы на сообщения, опросы и медленный режим
 // =============================================================================
-
-/**
- * Цитата ответа внутри пузыря: цветная полоса слева, имя автора и текст.
- *
- * Текст цитаты хранится рядом с сообщением (колонки `replyAuthor`/`replyText`),
- * поэтому цитата рисуется даже тогда, когда исходное сообщение удалено или не
- * доехало до этого телефона. Тап прокручивает ленту к исходному сообщению.
- */
-@Composable
-private fun QuoteBlock(
-    author: String,
-    text: String,
-    color: Color,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 4.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 2.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .heightIn(min = 30.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)),
-        )
-        Spacer(Modifier.width(6.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                author.ifBlank { stringResource(R.string.group_message_placeholder) },
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text.ifBlank { stringResource(R.string.grp_attachment) },
-                style = MaterialTheme.typography.bodySmall,
-                color = color.copy(alpha = 0.85f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/** Цитата над полем ввода: видно, на что отвечаем, и можно отменить ответ. */
-@Composable
-private fun ReplyStrip(
-    author: String,
-    text: String,
-    onClear: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
-            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .heightIn(min = 28.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.primary),
-        )
-        Spacer(Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.reply_to_author, author),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text.ifBlank { stringResource(R.string.grp_attachment) },
-                style = MaterialTheme.typography.bodySmall,
-                color = ApuBubbleTextColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
-            Icon(
-                Icons.Filled.Close,
-                contentDescription = stringResource(R.string.group_cancel_reply),
-                modifier = Modifier.size(16.dp),
-                tint = ApuBubbleMutedColor,
-            )
-        }
-    }
-}
 
 /**
  * Подпись под полем ввода, когда в группе включён медленный режим: человек

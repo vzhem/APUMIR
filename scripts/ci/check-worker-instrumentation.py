@@ -127,6 +127,31 @@ class WorkerInstrumentationContract(unittest.TestCase):
         self.assertIn("deltaSince", policy_test)
         self.assertIn("reportWindowMinutes", policy_test)
 
+    def test_every_production_worker_is_hilt_managed(self):
+        workers = {
+            "worker/AutoBackupWorker.kt": "AutoBackupWorker",
+            "worker/DeferredRevealWorker.kt": "DeferredRevealWorker",
+            "worker/GroupInfoResyncWorker.kt": "GroupInfoResyncWorker",
+            "worker/IncomingNotificationRecoveryWorker.kt": "IncomingNotificationRecoveryWorker",
+            "worker/MaintenanceWorker.kt": "MaintenanceWorker",
+            "worker/OfficialUpdateMonitorWorker.kt": "OfficialUpdateMonitorWorker",
+            "worker/ProxyCollectorWorker.kt": "ProxyCollectorWorker",
+            "data/backup/ProfileSyncNet.kt": "ProfileSyncWorker",
+            "worker/PushTokenWorker.kt": "PushTokenWorker",
+            "worker/PushWakeRecoveryWorker.kt": "PushWakeRecoveryWorker",
+            "worker/PushWakeWorker.kt": "PushWakeWorker",
+            "worker/RelayWakeWorker.kt": "RelayWakeWorker",
+            "worker/ScheduledSendWorker.kt": "ScheduledSendWorker",
+            "worker/ServiceWatchdogWorker.kt": "ServiceWatchdogWorker",
+            "data/support/SupportWays.kt": "SupportReminderWorker",
+            "worker/UpdateCheckWorker.kt": "UpdateCheckWorker",
+        }
+        for relative, class_name in workers.items():
+            source = read(JAVA / relative)
+            self.assertIn("import androidx.hilt.work.HiltWorker", source, class_name)
+            declaration = source.split(f"class {class_name} ", 1)[0].rsplit("@HiltWorker", 1)
+            self.assertEqual(2, len(declaration), f"{class_name} must use HiltWorkerFactory")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

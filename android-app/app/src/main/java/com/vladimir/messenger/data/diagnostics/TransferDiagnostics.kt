@@ -479,7 +479,8 @@ object TransferDiagnostics {
             .getOrDefault(RuntimeHealthSnapshot())
         val details = thermalCpu + ApplicationStartupDiagnostics.report() + ServiceStartupDiagnostics.report() +
             OperationalDiagnostics.storageTrend(storage) + OperationalDiagnostics.journalReport() +
-            OperationalDiagnostics.wakeReport() + powerBreakdown(context.applicationContext, createdAtMs, logcat.powerActivity, health.operations) +
+            OperationalDiagnostics.wakeReport() + com.vladimir.messenger.service.IncomingAckDeduplicator.reportLine() + "\n" +
+            powerBreakdown(context.applicationContext, createdAtMs, logcat.powerActivity, health.operations) +
             logcat.relayCleanup.render() +
             com.vladimir.messenger.data.story.DurableStorySender.report(context.applicationContext) +
             com.vladimir.messenger.data.avatavideo.PeerVideoAvatarStore.report(context.applicationContext) +

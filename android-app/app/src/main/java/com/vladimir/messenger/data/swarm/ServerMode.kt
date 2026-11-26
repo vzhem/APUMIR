@@ -66,6 +66,26 @@ object ServerMode {
         // человек, только что выключивший роль, ещё две минуты платил бы за
         // чужой трафик (отчёт 2026-11-25 07:25).
         runCatching { com.vladimir.messenger.data.RustBridge.refreshOnlineHelperPolicy() }
+        runCatching {
+            val app = context.applicationContext
+            (app as? com.vladimir.messenger.MessengerApplication)?.refreshServerBackgroundWork()
+            if (value || !com.vladimir.messenger.service.ClientPushReceiveAvailability.isReady(app)) {
+                com.vladimir.messenger.service.EmergencyKeepAlive.scheduleWatchdog(app)
+            } else {
+                com.vladimir.messenger.service.EmergencyKeepAlive.cancel(app)
+            }
+            if (value) {
+                com.vladimir.messenger.worker.IncomingNotificationRecoveryWorker.schedule(app)
+                if (com.vladimir.messenger.data.push.PushServiceLocator.enabled(app)) {
+                    com.vladimir.messenger.worker.PushWakeRecoveryWorker.install(app)
+                } else {
+                    com.vladimir.messenger.worker.PushWakeRecoveryWorker.cancel(app)
+                }
+            } else {
+                com.vladimir.messenger.worker.IncomingNotificationRecoveryWorker.cancelPeriodic(app)
+                com.vladimir.messenger.worker.PushWakeRecoveryWorker.cancel(app)
+            }
+        }
     }
 
     /**

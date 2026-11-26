@@ -67,6 +67,8 @@ class VerifyReleaseTest(unittest.TestCase):
         (self.site / 'latest.json').write_text(json.dumps({'version': TAG, 'sha256': sha(light)}))
         for name in ('app-release.apk', 'app-full.apk', 'feature-packs.json', 'SHA256SUMS.txt'):
             assets.append(asset(self.current / name))
+        for asset_id, entry in enumerate(assets, start=1):
+            entry['id'] = asset_id
         self.candidate = {'tag_name': TAG, 'published_at': '2026-01-02T00:00:00Z',
                           'draft': False, 'prerelease': False, 'body': NOTES, 'assets': assets}
         self.old = {'tag_name': PREVIOUS, 'published_at': '2026-01-01T00:00:00Z',
@@ -78,9 +80,19 @@ if [[ "$1" = api ]]; then
   if [[ "$2" = */releases/latest ]]; then
     if [[ "${3:-}" = --jq ]]; then python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["tag_name"])' "$MOCK_ROOT/latest.json"
     else cat "$MOCK_ROOT/latest.json"; fi
+  elif [[ "$2" = */releases/assets/* ]]; then
+    asset_id="${2##*/}"
+    name="$(python3 - "$MOCK_ROOT/releases.json" "$asset_id" <<'PY'
+import json,sys
+releases=json.load(open(sys.argv[1]))
+print(next(a['name'] for r in releases for a in r.get('assets',[]) if str(a['id'])==sys.argv[2]))
+PY
+)"
+    cat "$MOCK_ROOT/current/$name"
   else cat "$MOCK_ROOT/releases.json"; fi
 elif [[ "$1" = release && "$2" = download ]]; then
   tag="$3"; shift 3; dest=""; pats=()
+  if [[ "$tag" = v1.2.3 && "${MOCK_DRAFT_DOWNLOAD_FAIL:-}" = yes ]]; then exit 42; fi
   while (($#)); do case "$1" in --dir) dest="$2";shift 2;; --pattern) pats+=("$2");shift 2;; --repo) shift 2;; *) exit 2;; esac; done
   src="$MOCK_ROOT/current"; [[ "$tag" != v1.2.2 ]] || src="$MOCK_ROOT/previous"
   for name in "${pats[@]}"; do cp "$src/$name" "$dest/$name"; done
@@ -128,9 +140,10 @@ else printf 'Signer #1 certificate SHA-256 digest: %064d\\n' 0; fi
         self.candidate.update(draft=True, prerelease=True, published_at=None)
         self.metadata(self.old, self.candidate)
         (self.site / 'latest.json').unlink()  # draft verification must not read the site
-        result = self.run_check(APU_VERIFY_STAGE='draft')
+        result = self.run_check(APU_VERIFY_STAGE='draft', MOCK_DRAFT_DOWNLOAD_FAIL='yes')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('not published by this check', result.stdout)
+        self.assertIn('Checking draft v1.2.3', result.stdout)
 
     def test_requested_stage_must_match_release(self):
         self.assertNotEqual(self.run_check(APU_VERIFY_STAGE='draft').returncode, 0)

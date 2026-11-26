@@ -34,6 +34,8 @@ internal object TopicFeedMessages {
     }
 
     /** Строка, на которой начинается непрочитанное; последняя, если счётчика нет. */
-    fun unreadIndex(unread: Int, size: Int): Int =
-        if (unread in 1..size) size - unread else size - 1
+    fun unreadIndex(unread: Int, size: Int): Int {
+        if (size <= 0) return 0
+        return if (unread > 0) (size - unread).coerceAtLeast(0) else size - 1
+    }
 }

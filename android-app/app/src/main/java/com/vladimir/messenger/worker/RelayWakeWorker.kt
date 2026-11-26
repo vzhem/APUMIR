@@ -2,6 +2,7 @@ package com.vladimir.messenger.worker
 
 import android.content.Context
 import android.util.Log
+import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -14,6 +15,8 @@ import com.vladimir.messenger.data.security.DeviceIdentityMarker
 import com.vladimir.messenger.data.security.ExistingRoutingIdentity
 import com.vladimir.messenger.data.security.IdentitySigningKeyStore
 import com.vladimir.messenger.data.security.RelayAtRestMasterKey
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,9 +30,10 @@ import kotlinx.coroutines.withContext
  * и уступает запуску/остановке службы. Native start, discovery и stop могут
  * ждать дольше; остановка временного движка выполняется в finally.
  */
-class RelayWakeWorker(
-    context: Context,
-    params: WorkerParameters,
+@HiltWorker
+class RelayWakeWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {

@@ -112,17 +112,29 @@ class IncomingNotificationRecoveryWorker @AssistedInject constructor(
             if (!scheduleGate.request()) Log.w(TAG, "Local notification recovery scheduling deferred")
         }
 
-        /** Startup installs independent periodic repair as well as an initial pass. */
+        /** Startup installs periodic repair only in server mode, plus an initial local pass. */
         fun schedule(context: Context) {
             val app = context.applicationContext
             appContext = app
-            val scheduler = NotificationRecoveryWorkManager(
-                WorkManager.getInstance(app), IncomingNotificationRecoveryWorker::class.java,
-            )
-            NotificationRecoveryOperationObserver.watch(scheduler.periodic().result) {
-                Log.w(TAG, "Periodic notification recovery scheduling failed")
+            if (com.vladimir.messenger.data.swarm.ServerMode.isEnabled(app)) {
+                val scheduler = NotificationRecoveryWorkManager(
+                    WorkManager.getInstance(app), IncomingNotificationRecoveryWorker::class.java,
+                )
+                NotificationRecoveryOperationObserver.watch(scheduler.periodic().result) {
+                    Log.w(TAG, "Periodic notification recovery scheduling failed")
+                }
+            } else {
+                cancelPeriodic(app)
             }
             enqueue(app)
+        }
+
+        /** Clients run local recovery on startup and after a committed message, not on a timer. */
+        fun cancelPeriodic(context: Context) {
+            runCatching {
+                WorkManager.getInstance(context.applicationContext)
+                    .cancelUniqueWork(NotificationRecoveryWorkManager.PERIODIC_NAME)
+            }.onFailure { Log.w(TAG, "Periodic notification recovery cancellation failed") }
         }
     }
 }

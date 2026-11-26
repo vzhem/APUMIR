@@ -2,9 +2,12 @@ package com.vladimir.messenger.worker
 
 import android.content.Context
 import android.util.Log
+import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.vladimir.messenger.data.group.GroupRepository
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -32,9 +35,10 @@ interface GroupInfoResyncEntryPoint {
  * Сеть обязательна (иначе конверты осели бы в очереди ядра), батарея не ниже
  * порога: досылка — не срочная работа.
  */
-class GroupInfoResyncWorker(
-    context: Context,
-    params: WorkerParameters,
+@HiltWorker
+class GroupInfoResyncWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {

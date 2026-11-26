@@ -14,14 +14,12 @@ import com.vladimir.messenger.data.diagnostics.OperationalDiagnostics
 /**
  * Пробуждение доставки после того, как система или человек закрыли приложение.
  *
- * Задача владельца (2026-10-28): «сделать как в Телеграмме — если убило
- * приложение, оно понимает и просыпается». У Telegram письма будит сервер
- * системным push-сообщением. Здесь сервера нет, поэтому «толчок» даёт наше
- * собственное расписание, и оно знает о своём состоянии:
+ * Серверный режим всегда восстанавливается после сбоя. Обычный клиент сохраняет
+ * ту же страховку, пока в сборке не включён push с настроенным endpoint; после
+ * этого реальный push ведёт в ограниченное окно приёма без постоянного ядра.
  *
- *  • служба жива — тихий сторож раз в [DeliveryWakePolicy.WATCHDOG_MS]
- *    поднимает её, если её убили без `onDestroy` (без этого «убили» означало
- *    «молчим, пока человек сам не откроет приложение»);
+ *  • постоянная служба жива — тихий сторож раз в [DeliveryWakePolicy.WATCHDOG_MS]
+ *    поднимает её, если систему обошёл `onDestroy`;
  *  • служба уходит сама (`onDestroy`) или человек смахнул приложение из
  *    списка задач (`onTaskRemoved`) — приложение ЗНАЕТ это и назначает
  *    быстрый подъём через [DeliveryWakePolicy.FAST_WAKE_MS];
@@ -47,6 +45,15 @@ class EmergencyKeepAliveReceiver : BroadcastReceiver() {
             return
         }
         OperationalDiagnostics.tracker.count(OperationalCounter.DELIVERY_WAKE_ALARM)
+        if (!com.vladimir.messenger.data.swarm.ServerMode.isEnabled(context) &&
+            ClientPushReceiveAvailability.isReady(context)
+        ) {
+            // Once push receive is usable, ordinary clients do not revive the
+            // persistent core; discard any alarm left by an older build.
+            EmergencyKeepAlive.cancel(context)
+            Log.i(TAG, "wake ignored: client mode uses push-triggered bounded receive")
+            return
+        }
         // Wake decisions use a process-local heartbeat: an old APK's persisted
         // timestamp is ignored, while a service started earlier in this new
         // process (e.g. by Application.onCreate) is not mistakenly cleared.
@@ -150,9 +157,8 @@ object EmergencyKeepAlive {
     }
 
     /**
-     * Служба уходит (onDestroy). Если это не осознанный перезапуск, приложение
-     * знает, что его «убили», и назначает быстрый подъём: именно этого не
-     * хватало — раньше следующая попытка была через час.
+     * Постоянная служба уходит (onDestroy). Если это не сон клиента с готовым
+     * push-путём и не осознанный перезапуск, назначаем страховочное восстановление.
      */
     @Synchronized
     fun onServiceStopped(context: Context, owner: Any, intentional: Boolean) {
@@ -249,6 +255,13 @@ object EmergencyKeepAlive {
     }
 
     private fun applyPlan(context: Context, plan: DeliveryWakePolicy.Plan) {
+        if (!com.vladimir.messenger.data.swarm.ServerMode.isEnabled(context) &&
+            ClientPushReceiveAvailability.isReady(context)
+        ) {
+            cancel(context)
+            Log.i(TAG, "no wake scheduled: configured client push replaces persistent core")
+            return
+        }
         val delay = plan.delayMs
         if (delay == null) {
             // Политика сказала «не будить»: снимаем прежний будильник, иначе

@@ -2,12 +2,16 @@ package com.vladimir.messenger.worker
 
 import android.content.Context
 import android.util.Log
+import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.vladimir.messenger.data.diagnostics.OperationalCounter
 import com.vladimir.messenger.data.diagnostics.OperationalDiagnostics
+import com.vladimir.messenger.data.swarm.ServerMode
 import com.vladimir.messenger.service.DeliveryAssurance
 import com.vladimir.messenger.service.DeliveryWakePolicy
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -28,14 +32,21 @@ import kotlinx.coroutines.withContext
  * службы (проверка [DeliveryWakePolicy.shouldWakeNow] по метке жизни), не
  * пишет в сеть и не делает retry-циклов — следующий тик и есть retry.
  */
-class ServiceWatchdogWorker(
-    context: Context,
-    params: WorkerParameters,
+@HiltWorker
+class ServiceWatchdogWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         return@withContext try {
             val app = applicationContext
+            if (!ServerMode.isEnabled(app) &&
+                com.vladimir.messenger.service.ClientPushReceiveAvailability.isReady(app)
+            ) {
+                Log.i(TAG, "watchdog: configured client push replaces the persistent service")
+                return@withContext Result.success()
+            }
             if (!DeliveryAssurance.isEnabled(app)) {
                 Log.i(TAG, "watchdog: delivery wake is off, nothing to do")
                 return@withContext Result.success()

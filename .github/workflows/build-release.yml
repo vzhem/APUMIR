@@ -117,6 +117,7 @@ jobs:
           # задаче пробуждения ставить саму себя (число запусков удваивалось).
           python3 scripts/ci/check-worker-instrumentation.py
           python3 scripts/ci/check-server-mode-default.py
+          python3 scripts/ci/check-background-transport-release-gate.py
           python3 scripts/ci/check-core-startup.py
           python3 scripts/ci/check-initial-sync-contract.py
           python3 scripts/ci/check-launcher-icon.py
@@ -143,21 +144,18 @@ jobs:
           python3 scripts/ci/test-push-deploy.py
           python3 scripts/ci/test-push-disabled-deploy.py
 
-      # A release built from an explicit tag carries the push test gate. The
-      # gate is what makes a shipped build ask Firebase for a token and register
-      # a mailbox route at all; without it the app is the same as v11.74.510 and
-      # there is nothing to test on a phone. Only a tag gets this, and the release
-      # notes say plainly that this build talks to the push service.
-      - name: Enable the remote-push test gate for a tagged build
+      # Do not enable the experimental push path in public releases until the
+      # owner has verified end-to-end receipt on devices. Otherwise the ordinary
+      # client must keep its persistent transport for incoming messages.
+      - name: Keep unverified remote push disabled in a tagged build
         if: github.ref_type == 'tag'
         run: |
           set -euo pipefail
-          echo "ORG_GRADLE_PROJECT_apuPushTested=true" >> "$GITHUB_ENV"
-          echo "ORG_GRADLE_PROJECT_apuPushEndpoint=https://apu-push.apuchat.workers.dev" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_apuPushTested=false" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_apuPushEndpoint=" >> "$GITHUB_ENV"
           echo "### Remote push in this build" >> "$GITHUB_STEP_SUMMARY"
-          echo "- APU_PUSH_TESTED: true" >> "$GITHUB_STEP_SUMMARY"
-          echo "- endpoint: https://apu-push.apuchat.workers.dev" >> "$GITHUB_STEP_SUMMARY"
-          echo "- This is a test build: the service is enabled, but no device has been verified yet." >> "$GITHUB_STEP_SUMMARY"
+          echo "- APU_PUSH_TESTED: false (not device-verified)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- The ordinary client keeps its persistent transport for incoming messages." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -426,7 +424,14 @@ jobs:
                   out.write(f"### JVM unit tests\n\n{line}\n\n")
                   for name, count in broken:
                       out.write(f"- `{name}`: {count} failing\n")
+          if int(sys.argv[1]) == 0 and total == 0:
+              print("::error::Gradle reported success but discovered no JVM tests; refusing to build a release without test evidence.")
+              sys.exit(1)
           PY
+          report_status=$?
+          if [ "$status" -eq 0 ] && [ "$report_status" -ne 0 ]; then
+            status="$report_status"
+          fi
           if [ "$status" -eq 0 ]; then
             python3 ../scripts/ci/check-push-mailbox-jvm-results.py app/build/test-results/testReleaseUnitTest
             guard_status=$?
@@ -443,6 +448,7 @@ jobs:
           path: |
             android-app/app/build/test-results/testReleaseUnitTest
             android-app/app/build/reports/tests/testReleaseUnitTest
+            ${{ runner.temp }}/gradle-unit-all.log
           retention-days: 14
 
       # Тег без секретов не должен доходить до 40-минутной сборки: APK,
@@ -746,78 +752,9 @@ jobs:
           git commit -m "ci: uniffi bindings + core rebuilt for ${GITHUB_REF#refs/tags/}"
           git push origin HEAD:main || echo "::warning::push to main failed - take the bindings from the core-bindings artifact of this run"
 
-      # ── Latest и публикация на сайт: порядок задаёт этот workflow ────────
-      #
-      # Почему это здесь, а не отдельным ручным шагом. Раньше релиз создавался
-      # черновиком, потом его публиковали вручную, а Latest переезжал ещё
-      # позже. Событие `release: published` при этом опережало Latest, и
-      # публикация сайта падала на своей проверке — сайт оставался с прошлым
-      # APK (так вышло с .543 и .544, пока сайт отдавал .542).
-      #
-      # Здесь релиз снимается с черновика ТЕМ ЖЕ прогоном, который его
-      # собрал, и сразу помечается Latest — до того, как кто-либо дёрнет
-      # публикацию сайта. Плюс явный запуск публикации по факту успеха:
-      # даже если событие published потеряется, сайт не останется старым.
-      #
-      # Без continue-on-error: именно он превращал прошлые сбои публикации в
-      # зелёные прогоны (v11.74.543/.544/.545 ушли с пустым телом и не стали
-      # Latest). Публикация Latest — часть успеха сборки, а не «пожелание»:
-      # молчаливый сбой здесь означает, что сайт отдаёт старый выпуск.
-      - name: Publish release and mark it Latest
-        if: success() && github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.get_version.outputs.VERSION }}
-        run: |
-          set -euo pipefail
-          # Черновик уже создан предыдущим шагом. Снимаем draft/prerelease и
-          # сразу ставим Latest одним вызовом, чтобы между этими состояниями
-          # не было окна, в котором сайт видит старый Latest.
-          #
-          # ВАЖНО: черновик НЕДОСТУПЕН по `/releases/tags/<tag>` — GitHub
-          # отвечает 404 на черновики этим путём (проверено на v11.74.546:
-          # `/releases/tags/v11.74.546` → 404, а `/releases/451311522` → 200).
-          # Поэтому id ищем перебором списка, включая черновики.
-          RELEASE_ID="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n1)"
-          if [ -z "$RELEASE_ID" ]; then
-            echo "::error::release ${TAG} not found even among drafts"
-            exit 1
-          fi
-          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
-            -f draft=false -f prerelease=false -f make_latest=true \
-            --jq '{id, tag_name, draft, prerelease}'
-          # Проверяем фактический результат, а не только код ответа.
-          for attempt in $(seq 1 15); do
-            LATEST="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
-            if [ "$LATEST" = "$TAG" ]; then
-              echo "::notice::Latest is ${TAG}"
-              exit 0
-            fi
-            echo "Latest is ${LATEST:-unknown}, waiting for ${TAG} (attempt ${attempt}/15)"
-            sleep 4
-          done
-          echo "::error::Latest did not switch to ${TAG}; site publication would publish an older release"
-          exit 1
-
-      # Запуск публикации сайта по факту. workflow_dispatch требует права
-      # actions:write у GITHUB_TOKEN; если его нет, шаг честно предупреждает и
-      # не валит сборку: событие `release: published` от шага выше всё равно
-      # запустит публикацию, а у неё теперь есть ожидание Latest.
-      - name: Trigger site publication
-        if: success() && github.ref_type == 'tag'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.get_version.outputs.VERSION }}
-        run: |
-          set -euo pipefail
-          if gh workflow run site-publish.yml -f tag="$TAG" --repo "$GITHUB_REPOSITORY"; then
-            echo "::notice::site publication requested for ${TAG}"
-          else
-            echo "::warning::could not dispatch site publication (event 'release: published' still covers it)"
-          fi
-
+      # This build ends with an unpublished draft. The independent verifier
+      # is run separately against the uploaded assets; only after it passes
+      # may an explicit promotion publish the release as stable Latest.
       - name: Remove temporary Firebase client configuration
         if: always()
         run: rm -f android-app/app/google-services.json
