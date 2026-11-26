@@ -746,19 +746,9 @@ jobs:
           git commit -m "ci: uniffi bindings + core rebuilt for ${GITHUB_REF#refs/tags/}"
           git push origin HEAD:main || echo "::warning::push to main failed - take the bindings from the core-bindings artifact of this run"
 
-      # Do not publish automatically. The owner-approved policy requires an
-      # independent check of the uploaded draft assets before the release is
-      # promoted to stable Latest. Keep this run at draft/prerelease; a later
-      # explicit promotion happens only after the draft verifier is inspected.
-      - name: Independently verify draft release assets
-        if: success() && github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          APU_RELEASE_TAG: ${{ steps.get_version.outputs.VERSION }}
-          APU_VERIFY_STAGE: draft
-        run: bash scripts/release/verify-published-release.sh
-
+      # This build ends with an unpublished draft. The independent verifier
+      # is run separately against the uploaded assets; only after it passes
+      # may an explicit promotion publish the release as stable Latest.
       - name: Remove temporary Firebase client configuration
         if: always()
         run: rm -f android-app/app/google-services.json
