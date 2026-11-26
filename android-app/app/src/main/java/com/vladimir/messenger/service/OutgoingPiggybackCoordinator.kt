@@ -1,6 +1,7 @@
 package com.vladimir.messenger.service
 
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,24 +18,25 @@ object OutgoingPiggybackCoordinator {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val triggerChannel = Channel<Unit>(Channel.CONFLATED)
+    private val pendingFlush = AtomicBoolean(false)
     private val flushListeners = CopyOnWriteArrayList<suspend () -> Unit>()
     private val wakeListeners = CopyOnWriteArrayList<() -> Unit>()
 
     init {
         scope.launch {
             for (signal in triggerChannel) {
-                // These tasks include profile, stickers and backup. Do not
-                // launch all of them alongside the user's initial message.
-                PiggybackFlushGate.awaitHeadStart(triggerChannel)
-                if (!isWindowActive()) {
-                    // The process may have slept through the whole window.
-                    // Keep auxiliary work eligible on the next real send.
-                    policy.markDirty()
+                PiggybackFlushGate.awaitQuiet(triggerChannel, ConversationActivity.shared::remainingMs)
+                if (!pendingFlush.getAndSet(false)) continue
+                policy.openQuietWindow(System.currentTimeMillis())
+                // An arrival can race the end of the quiet wait. Never start
+                // optional work if a new conversation has already begun.
+                if (ConversationActivity.shared.isActive()) {
+                    deferInterruptedFlush()
                     continue
                 }
                 val snapshot = flushListeners.toList()
                 for (listener in snapshot) {
-                    if (!isWindowActive()) break
+                    if (!isAuxiliaryWindowActive()) { deferInterruptedFlush(); break }
                     // Своего таймера здесь больше нет: бюджет у каждой задачи
                     // свой, внутри [com.vladimir.messenger.service.PiggybackTasks].
                     //
@@ -65,22 +67,38 @@ object OutgoingPiggybackCoordinator {
 
     /** Called ONLY on genuine user-initiated correspondence sends. */
     fun onUserOutgoing(nowMs: Long = System.currentTimeMillis()) {
+        ConversationActivity.shared.note()
         val shouldFlush = policy.noteUserOutgoing(nowMs)
+        if (shouldFlush) pendingFlush.set(true)
         for (wake in wakeListeners) {
             runCatching { wake() }
         }
-        if (shouldFlush) {
-            triggerChannel.trySend(Unit)
-        }
+        if (pendingFlush.get()) triggerChannel.trySend(Unit)
     }
 
     /** Mark auxiliary state dirty so it flushes on the next user send (or immediately if active). */
     fun markDirty(nowMs: Long = System.currentTimeMillis()) {
         policy.markDirty()
-        if (policy.isActive(nowMs)) {
+        if (policy.isActive(nowMs) || pendingFlush.get()) {
+            pendingFlush.set(true)
             triggerChannel.trySend(Unit)
         }
     }
+
+    /** A newly committed personal message also keeps optional work paused. */
+    internal fun onUserIncoming() {
+        ConversationActivity.shared.note()
+        if (pendingFlush.get()) triggerChannel.trySend(Unit)
+    }
+
+    internal fun deferInterruptedFlush() {
+        policy.markDirty()
+        pendingFlush.set(true)
+        triggerChannel.trySend(Unit)
+    }
+
+    internal fun isAuxiliaryWindowActive(nowMs: Long = System.currentTimeMillis()): Boolean =
+        isWindowActive(nowMs) && !ConversationActivity.shared.isActive()
 
     /** True while inside the ~15 s window after a genuine user outgoing send. */
     fun isWindowActive(nowMs: Long = System.currentTimeMillis()): Boolean =

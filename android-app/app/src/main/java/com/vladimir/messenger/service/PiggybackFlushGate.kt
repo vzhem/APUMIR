@@ -1,22 +1,18 @@
 package com.vladimir.messenger.service
 
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** Let an interactive send use the network first; coalesce auxiliary triggers.
- * The wait starts at the first trigger and is not extended by a busy chat.
- * This does not wait for or claim delivery of the user's message.
+/** Wait for a full quiet interval after the latest incoming or outgoing text.
+ * A continuous dialog can defer optional work indefinitely; it never blocks
+ * messaging, ACKs, outbox, calls or explicitly requested transfers.
  */
 internal object PiggybackFlushGate {
-    const val INTERACTIVE_HEAD_START_MS = 2_000L
-
-    suspend fun awaitHeadStart(
-        triggers: Channel<Unit>,
-        wait: suspend (Long) -> Unit = { delay(it) },
-    ) {
-        wait(INTERACTIVE_HEAD_START_MS)
-        // Triggers already represented by this pass need no extra pass. A new
-        // trigger arriving after this drain is retained for the following pass.
-        while (triggers.tryReceive().isSuccess) { /* coalesce */ }
+    suspend fun awaitQuiet(triggers: Channel<Unit>, remaining: () -> Long) {
+        while (true) {
+            val waitMs = remaining()
+            if (waitMs <= 0L) return
+            withTimeoutOrNull(waitMs) { triggers.receive() }
+        }
     }
 }

@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -29,6 +31,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal class PiggybackTasks(
     private val budgetMs: Long = TASK_BUDGET_MS,
+    private val conversation: ConversationActivity = ConversationActivity.shared,
+    private val defer: () -> Unit = OutgoingPiggybackCoordinator::deferInterruptedFlush,
     /**
      * Замер шага. По умолчанию — счётчики `RuntimeDiagnostics`, но это удобство
      * отчёта, а не условие работы: в JVM-тесте их нет вовсе, и тогда шаг должен
@@ -51,19 +55,35 @@ internal class PiggybackTasks(
     },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var running: Job? = null
+    @Volatile private var running: Job? = null
 
     /**
      * Запустить набор. Повторный вызов во время работы ничего не делает: окно
      * попутной активности 15 секунд, второй набор там всё равно не успеет и
      * только отнял бы процессор у входящих.
      */
+    @Synchronized
     fun launch(tasks: List<Pair<String, suspend () -> Unit>>) {
         if (running?.isActive == true) return
         running = scope.launch {
-            coroutineScope {
-                tasks.map { (name, block) -> launch { runOne(name, block) } }
-                    .forEach { job -> job.join() }
+            val current = currentCoroutineContext().job
+            val unregister = conversation.listen {
+                defer()
+                current.cancel()
+            }
+            try {
+                // Register first, then check: an event between the two cannot
+                // start optional work in an active conversation.
+                if (conversation.isActive()) {
+                    defer()
+                    return@launch
+                }
+                coroutineScope {
+                    tasks.map { (name, block) -> launch { runOne(name, block) } }
+                        .forEach { job -> job.join() }
+                }
+            } finally {
+                unregister()
             }
         }
     }

@@ -49,6 +49,12 @@ class OutgoingPiggybackPolicy(
         return true
     }
 
+    /** Open a new bounded opportunity after the conversation becomes quiet. */
+    fun openQuietWindow(nowMs: Long) {
+        val nextUntil = saturatingAdd(nowMs, windowMs)
+        windowUntilMs.updateAndGet { maxOf(it, nextUntil) }
+    }
+
     /** Mark auxiliary state as dirty so the next user outgoing send flushes it immediately. */
     fun markDirty() {
         dirty.set(true)
