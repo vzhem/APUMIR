@@ -23,6 +23,15 @@ object OutgoingPiggybackCoordinator {
     init {
         scope.launch {
             for (signal in triggerChannel) {
+                // These tasks include profile, stickers and backup. Do not
+                // launch all of them alongside the user's initial message.
+                PiggybackFlushGate.awaitHeadStart(triggerChannel)
+                if (!isWindowActive()) {
+                    // The process may have slept through the whole window.
+                    // Keep auxiliary work eligible on the next real send.
+                    policy.markDirty()
+                    continue
+                }
                 val snapshot = flushListeners.toList()
                 for (listener in snapshot) {
                     if (!isWindowActive()) break
