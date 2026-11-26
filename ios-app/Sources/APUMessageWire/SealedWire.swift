@@ -37,7 +37,7 @@ public enum SealedWire {
     }
 
     /// Java's basic Base64 decoder accepts unpadded input; Foundation requires padding.
-    private static func javaBase64(_ value: String) -> Data? {
+    static func javaBase64(_ value: String) -> Data? {
         guard value.utf8.allSatisfy({
             (65...90).contains($0) || (97...122).contains($0) ||
             (48...57).contains($0) || $0 == 43 || $0 == 47 || $0 == 61
