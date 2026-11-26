@@ -1,0 +1,21 @@
+name: iOS message wire tests
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios-app/**'
+      - '.github/workflows/ios-message-wire.yml'
+  pull_request:
+    paths:
+      - 'ios-app/**'
+      - '.github/workflows/ios-message-wire.yml'
+permissions:
+  contents: read
+jobs:
+  swift-tests:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test message wire package
+        run: swift test --package-path ios-app
