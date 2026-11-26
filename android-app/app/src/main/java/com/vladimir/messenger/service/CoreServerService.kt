@@ -128,6 +128,7 @@ class CoreServerService : Service() {
     private val startupInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
     private var eventPollingJob: Job? = null
     private var filePumpJob: Job? = null
+    @Volatile private var intentionalStop = false // suppress local wake after planned stop/reconnect
     private var lastNotificationText: String = ""
     private val presence by lazy {
         PresenceRecovery(
@@ -750,11 +751,8 @@ class CoreServerService : Service() {
             return START_NOT_STICKY
         }
 
-        // Раунд 141 / P1-6: аварийная страховка. Раньше здесь взводился
-        // ТОЧНЫЙ будильник «+5 минут» на каждый старт — 288 пробуждений в
-        // сутки в Doze. Теперь сервис живёт и держит одну неточную страховку
-        // в час; настойчивая лестница 5→15→30→60 минут включается только
-        // когда сервис поднять не удалось (EmergencyKeepAlive.onServiceRefused).
+        // With no configured push path, ordinary clients retain the persistent
+        // watchdog; a usable push path permits bounded receive instead.
         EmergencyKeepAlive.onServiceStarted(applicationContext, this@CoreServerService)
 
         // The keep-alive alarm (and network restarts) can deliver another start intent to the
@@ -763,6 +761,10 @@ class CoreServerService : Service() {
         if (!startupInitialized.compareAndSet(false, true)) {
             Log.i(TAG, "Duplicate start intent; existing service workers remain active")
             return START_STICKY
+        }
+        ClientBackgroundTransportMonitor.start(serviceScope, callManager, applicationContext) {
+            intentionalStop = true
+            stopServiceSafely()
         }
 
         // р240: счётчик недоотправленных - для экрана «Диагностика
@@ -1928,10 +1930,6 @@ class CoreServerService : Service() {
     private var reconnectAttempt = 0
     private val maxBackoff = 60_000L
 
-    /** Службу остановили ради перезапуска: «быстрый подъём» не нужен, поднимемся сами. */
-    @Volatile
-    private var intentionalRestart = false
-
     private fun reconnectWithBackoff() {
         val delay = minOf(1000L * (1L shl reconnectAttempt.coerceAtMost(6)), maxBackoff)
         reconnectAttempt++
@@ -1940,11 +1938,11 @@ class CoreServerService : Service() {
             kotlinx.coroutines.delay(delay)
             try {
                 // Перезапуск сервиса (onDestroy + onStartCommand)
-                intentionalRestart = true
+                intentionalStop = true
                 stopServiceSafely()
                 val restartIntent = android.content.Intent(applicationContext, CoreServerService::class.java)
                 applicationContext.startForegroundService(restartIntent)
-                intentionalRestart = false
+                intentionalStop = false
                 reconnectAttempt = 0
                 Log.i(TAG, "Reconnect: service restarted")
             } catch (e: Exception) {
@@ -1982,7 +1980,7 @@ class CoreServerService : Service() {
         callWorkWakeLock.stop()
         coreWorkWakeLock.releaseAll()
         // «Убили» — быстрый подъём; осознанный перезапуск (reconnect) сюда не относится.
-        ServiceLifecycleHooks.onDestroyed(applicationContext, this@CoreServerService, planned = intentionalRestart)
+        ServiceLifecycleHooks.onDestroyed(applicationContext, this@CoreServerService, planned = intentionalStop)
         super.onDestroy()
     }
 
@@ -2230,6 +2228,8 @@ class CoreServerService : Service() {
                     return
                 }
 
+                if (IncomingAckDeduplicator.acknowledgeDuplicate(senderId, messageId, rawText)) return
+
                 // р239: сообщение «от себя» (в контакты попал собственный узел, «Мой QR»
                 // можно отсканировать самому). Эхо входящим не показываем и не звоним:
                 // владелец, скрин 30.09 16:40. Своя строка уже есть как отправленная.
@@ -2244,7 +2244,7 @@ class CoreServerService : Service() {
                     // р242: считаем такие пакеты для диагностики - по счётчику
                     // видно, что «собеседник» это собственный узел.
                     com.vladimir.messenger.data.mirror.MirrorHub.noteSelfPacket()
-                    if (canAcknowledgeSelfEcho(sealed, preopened)) runCatching { RustBridge.sendDeliveryAck(messageId, senderId) }
+                    if (canAcknowledgeSelfEcho(sealed, preopened)) runCatching { IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText) }
                     return
                 }
 
@@ -2319,7 +2319,7 @@ class CoreServerService : Service() {
                 }
 
                 if (deferredDelivery.routeIncoming(senderId, chatId, messageId, text, sealed && MessageSealer.openedByExpectedSender(rawText, senderId))) {
-                    runCatching { RustBridge.sendDeliveryAck(messageId, senderId) }
+                    runCatching { IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText) }
                     return
                 }
 
@@ -2360,7 +2360,7 @@ class CoreServerService : Service() {
                 // Ранг и сердечки едут в ТОЙ ЖЕ обёртке APUTYP1 - разбирать их надо РАНЬШЕ
                 // индикатора набора, иначе ранг терялся и VIP-значок не появлялся.
                 if (routeRankOrHeartPacket(heartGameNetwork, peerRankRouter, senderId, text)) {
-                    runCatching { RustBridge.sendDeliveryAck(messageId, senderId) }
+                    runCatching { IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText) }
                     Log.i(TAG, "Rank/heart envelope handled before typing (main path)")
                     return
                 }
@@ -2375,7 +2375,7 @@ class CoreServerService : Service() {
                     // Второму устройству личности - тем же кадром (индикатор
                     // должен быть на обоих телефонах).
                     com.vladimir.messenger.data.mirror.MirrorHub.publishTyping(senderId, typingSignal)
-                    runCatching { RustBridge.sendDeliveryAck(messageId, senderId) }
+                    runCatching { IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText) }
                     Log.d(TAG, "Typing packet handled (typing=$typingSignal), not saved")
                     return
                 }
@@ -2392,7 +2392,7 @@ class CoreServerService : Service() {
                     // as chat text. Relay cleanup still happens through the per-message ACK below.
                     if (ingressStage("msg_file") { fileTransferRouter.routeIncoming(senderId, chatId, messageId, text) }) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                             Log.i(TAG, "📤 File packet ACK sent for msgId=$messageId")
                         } catch (e: Exception) {
                             Log.w(TAG, "⚠ File packet ACK failed: ${e.message}")
@@ -2426,7 +2426,7 @@ class CoreServerService : Service() {
                             }
                         }
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "GIF ref ACK failed: " + e.message)
                         }
@@ -2436,7 +2436,7 @@ class CoreServerService : Service() {
                     if (com.vladimir.messenger.data.gif.GifLibrary.isGifPacket(text)) {
                         handleGifEnvelope(senderId, chatId, messageId, text)
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "GIF packet ACK failed: " + e.message)
                         }
@@ -2446,7 +2446,7 @@ class CoreServerService : Service() {
                     if (com.vladimir.messenger.data.sticker.StickerLibrary.isStickerPacket(text)) {
                         handleStickerEnvelope(senderId, chatId, messageId, text)
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "Sticker packet ACK failed: " + e.message)
                         }
@@ -2455,7 +2455,7 @@ class CoreServerService : Service() {
 
                     if (ingressStage("msg_group") { groupRouter.routeIncoming(senderId, chatId, messageId, text) }) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                             Log.i(TAG, "Group packet ACK sent for msgId=$messageId")
                         } catch (e: Exception) {
                             Log.w(TAG, "Group packet ACK failed: " + e.message)
@@ -2467,12 +2467,10 @@ class CoreServerService : Service() {
                     // же, до авто-создания контакта, иначе значок превратился бы
                     // в мусорную строку в чате.
                     // р252: опрос в личном чате - тоже не сообщение.
-                    if (directPolls.incoming(senderId, text)) {
-                        directPolls.acknowledge(messageId, senderId); return
-                    }
+                    if (directPolls.incoming(senderId, text)) { directPolls.acknowledge(messageId, senderId) { id, peer -> IncomingAckDeduplicator.sendDeliveryAck(id, peer, rawText) }; return }
                     if (reactionRepository.routeIncoming(senderId, text)) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "Reaction packet ACK failed: " + e.message)
                         }
@@ -2481,7 +2479,7 @@ class CoreServerService : Service() {
                     // Счётчик репостов: APURPOST1 тоже не сообщение, а сигнал.
                     if (repostRepository.routeIncoming(senderId, text)) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "Repost packet ACK failed: " + e.message)
                         }
@@ -2493,7 +2491,7 @@ class CoreServerService : Service() {
                     // дороги нет (как у реакций).
                     if (messageDeletion.routeIncoming(senderId, text, sealed && MessageSealer.openedByExpectedSender(rawText, senderId))) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "Delete packet ACK failed: " + e.message)
                         }
@@ -2503,7 +2501,7 @@ class CoreServerService : Service() {
                     // Правка своего сообщения (APUEDIT1): применяется к
                     // строке автора, в переписку служебной строкой не идёт.
                     if (messageEdit.routeIncoming(senderId, text)) {
-                        try { RustBridge.sendDeliveryAck(messageId, senderId) }
+                        try { IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText) }
                         catch (e: Exception) { Log.w(TAG, "Edit packet ACK failed: " + e.message) }
                         return
                     }
@@ -2511,7 +2509,7 @@ class CoreServerService : Service() {
                     // Просмотр поста канала: счётчик под записью.
                     if (postViews.routeIncoming(senderId, text)) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "Post view ACK failed: " + e.message)
                         }
@@ -2522,7 +2520,7 @@ class CoreServerService : Service() {
                     // сохранения, иначе служебный конверт лёг бы в переписку.
                     if (hearts.routeIncoming(senderId, text)) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "Heart packet ACK failed: " + e.message)
                         }
@@ -2534,7 +2532,7 @@ class CoreServerService : Service() {
                     // дороги нет.
                     if (addressBookSwarm.routeIncoming(senderId, text)) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "Swarm backup ACK failed: " + e.message)
                         }
@@ -2544,7 +2542,7 @@ class CoreServerService : Service() {
                     // On-demand short-link mapping from a directly signed peer.
                     // Keep both paths in step so APUSHORT1 never creates a chat.
                     if (linkShortener.routeIncoming(senderId, text)) {
-                        runCatching { RustBridge.sendDeliveryAck(messageId, senderId) }
+                        runCatching { IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText) }
                         return
                     }
 
@@ -2553,7 +2551,7 @@ class CoreServerService : Service() {
                     // конверт осел бы в переписке мусорной строкой.
                     if (readReceipts.routeIncoming(senderId, text)) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "Read receipt ACK failed: " + e.message)
                         }
@@ -2566,7 +2564,7 @@ class CoreServerService : Service() {
                     // с мусорным текстом.
                     if (referralAttributionRouter.routeIncoming(senderId, text)) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                             Log.i(TAG, "Referral packet ACK sent for msgId=$messageId")
                         } catch (e: Exception) {
                             Log.w(TAG, "Referral packet ACK failed: " + e.message)
@@ -2579,7 +2577,7 @@ class CoreServerService : Service() {
                     // строка создала бы чат с мусорным текстом у того, кто ещё
                     // не добавил этого человека.
                     if (routeRankOrHeartPacket(heartGameNetwork, peerRankRouter, senderId, text)) {
-                        acknowledgeRankPacket(messageId, senderId, "Rank packet")
+                        acknowledgeRankPacket(messageId, senderId, "Rank packet") { id, peer -> IncomingAckDeduplicator.sendDeliveryAck(id, peer, rawText) }
                         return
                     }
 
@@ -2588,7 +2586,7 @@ class CoreServerService : Service() {
                     // превратилась бы в мусорное сообщение личного чата.
                     if (callManager.routeIncoming(senderId, chatId, messageId, text)) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                             Log.i(TAG, "Call packet ACK sent for msgId=$messageId")
                         } catch (e: Exception) {
                             Log.w(TAG, "Call packet ACK failed: " + e.message)
@@ -2606,7 +2604,7 @@ class CoreServerService : Service() {
                     if (com.vladimir.messenger.data.invite.InviteRejectWire.isPacket(text)) {
                         runCatching { handleInviteReject(senderId, text) }
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "Invite reject ACK failed: " + e.message)
                         }
@@ -2619,7 +2617,7 @@ class CoreServerService : Service() {
                     // отправителю уходит как обычно - пусть не повторяет.
                     if (chatRepository.isInviteBlocked(senderId, text)) {
                         try {
-                            RustBridge.sendDeliveryAck(messageId, senderId)
+                            IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
                             Log.w(TAG, "blocked invite ACK failed: " + e.message)
                         }
@@ -2688,7 +2686,7 @@ class CoreServerService : Service() {
                     
                     // Отправить ACK отправителю (служебный кадр без строки - тоже).
                     try {
-                        if (acknowledgeStoredIncomingText(messageId = messageId, senderId = senderId, chatId = chat.id, inserted = incomingSaved, serviceFrame = serviceFrameWithoutRow(messageId, text), load = appDatabase.messageDao()::getMessageById, openedByExpectedSender = { sealed && MessageSealer.openedByExpectedSender(rawText, senderId) }) { verified -> RustBridge.sendDeliveryAck(messageId, senderId, roomCommitted = verified) }) { Log.i(TAG, "📤 Delivery ACK queued for msgId=$messageId") } else Log.w(TAG, "Incoming text not stored; ACK withheld for msgId=$messageId")
+                        if (acknowledgeStoredIncomingText(messageId = messageId, senderId = senderId, chatId = chat.id, inserted = incomingSaved, serviceFrame = serviceFrameWithoutRow(messageId, text), load = appDatabase.messageDao()::getMessageById, openedByExpectedSender = { sealed && MessageSealer.openedByExpectedSender(rawText, senderId) }) { verified -> IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText, roomCommitted = verified) }) { Log.i(TAG, "📤 Delivery ACK queued for msgId=$messageId") } else Log.w(TAG, "Incoming text not stored; ACK withheld for msgId=$messageId")
                     } catch (e: Exception) {
                         Log.w(TAG, "⚠ ACK send failed: ${e.message}")
                     }

@@ -42,8 +42,8 @@ internal object DirectPollRouting {
             DirectPollRouting.mirrorAction(repository, peerId, text)
 
         /** Квитанция доставки: сбой квитанции не отменяет уже применённый разбор. */
-        fun acknowledge(messageId: String, senderId: String) =
-            acknowledgePollPacket(messageId, senderId)
+        fun acknowledge(messageId: String, senderId: String, sendAck: (String, String) -> Boolean) =
+            acknowledgePollPacket(messageId, senderId, sendAck)
     }
 
     /**
@@ -80,9 +80,13 @@ internal object DirectPollRouting {
  * Квитанция доставки служебного конверта опроса. Ошибка квитанции не должна
  * отменять уже применённый разбор, поэтому она только пишется в журнал.
  */
-internal fun acknowledgePollPacket(messageId: String, senderId: String) {
+internal fun acknowledgePollPacket(
+    messageId: String,
+    senderId: String,
+    sendAck: (String, String) -> Boolean,
+) {
     try {
-        com.vladimir.messenger.data.RustBridge.sendDeliveryAck(messageId, senderId)
+        sendAck(messageId, senderId)
     } catch (e: Exception) {
         android.util.Log.w("CoreServerService", "Direct poll packet ACK failed: " + e.message)
     }

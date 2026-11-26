@@ -2,6 +2,7 @@ package com.vladimir.messenger.worker
 
 import android.content.Context
 import android.util.Log
+import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -13,6 +14,8 @@ import androidx.work.WorkerParameters
 import com.vladimir.messenger.data.push.PushServiceLocator
 import com.vladimir.messenger.data.push.PushWakeEngine
 import com.vladimir.messenger.data.push.PushWakePeriodicRecovery
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,13 +33,15 @@ import kotlinx.coroutines.withContext
  * the interval is not a delivery deadline and a tick is not proof that anything
  * arrived.
  */
-class PushWakeRecoveryWorker(
-    context: Context,
-    params: WorkerParameters,
+@HiltWorker
+class PushWakeRecoveryWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext
+        if (!com.vladimir.messenger.data.swarm.ServerMode.isEnabled(app)) return@withContext Result.success()
         if (!PushServiceLocator.enabled(app)) return@withContext Result.success()
         val engine = PushWakeEngine.create(app) ?: return@withContext Result.success()
         try {
@@ -83,6 +88,13 @@ class PushWakeRecoveryWorker(
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 Log.w(TAG, "periodic request not scheduled")
             }
+        }
+
+        /** Client mode handles only actual signals and never runs a periodic mailbox scan. */
+        fun cancel(context: Context) {
+            runCatching {
+                WorkManager.getInstance(context.applicationContext).cancelUniqueWork(UNIQUE_NAME)
+            }.onFailure { Log.w(TAG, "periodic request cancellation failed") }
         }
     }
 }

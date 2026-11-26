@@ -28,6 +28,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
+import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -44,6 +45,8 @@ import com.vladimir.messenger.data.RustBridge
 import com.vladimir.messenger.data.group.GroupInviteLinks
 import com.vladimir.messenger.util.copyWithLimit
 import com.vladimir.messenger.util.readBytesAtMost
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -599,7 +602,7 @@ object ProfileSyncAuto {
     }
 }
 
-/** Точка входа для задачи без Hilt-фабрики. */
+/** EntryPoint для зависимостей фоновой задачи ProfileSyncWorker. */
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface ProfileSyncEntryPoint {
@@ -610,9 +613,10 @@ interface ProfileSyncEntryPoint {
  * Периодическая авто-проверка: нашла копию - скачала, подготовила, сообщила.
  * Применение по-прежнему только руками (профиль молча не подменяем).
  */
-class ProfileSyncWorker(
-    context: Context,
-    params: WorkerParameters,
+@HiltWorker
+class ProfileSyncWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {

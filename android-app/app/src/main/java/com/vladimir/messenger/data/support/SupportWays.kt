@@ -22,6 +22,7 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -30,6 +31,8 @@ import androidx.work.WorkerParameters
 import com.vladimir.messenger.MainActivity
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.group.GroupInviteLinks
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
@@ -256,12 +259,13 @@ object SupportReminderNotifier {
 }
 
 /**
- * Обычный Worker без Hilt-фабрики (как AutoBackupWorker): зависимостей нет -
- * только контекст, prefs и уведомление.
+ * Задача не имеет прикладных зависимостей: только контекст, prefs и уведомление.
+ * Создаётся измеряющей Hilt-фабрикой, чтобы учитываться в диагностике Worker-ов.
  */
-class SupportReminderWorker(
-    context: Context,
-    params: WorkerParameters,
+@HiltWorker
+class SupportReminderWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
