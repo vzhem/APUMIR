@@ -111,6 +111,21 @@ class PushWakeWorkManagerInstrumentedTest {
         withTimeout(15_000) { manager.getWorkInfoByIdFlow(id).filterNotNull().first { it.state.isFinished } }
     }
 
+    @Test fun disabledPushCleanupCancelsLegacyClassTaggedWorkOnly() {
+        val legacy = androidx.work.OneTimeWorkRequest.Builder(com.vladimir.messenger.worker.PushWakeWorker::class.java)
+            .setInitialDelay(1, TimeUnit.DAYS).build()
+        val unrelated = androidx.work.OneTimeWorkRequest.Builder(PushWakeDrainProbeWorker::class.java)
+            .setInitialDelay(1, TimeUnit.DAYS).build()
+        manager.enqueue(listOf(legacy, unrelated)).result.get(15, TimeUnit.SECONDS)
+        try {
+            DisabledPushWorkCleanup.cancel(manager)
+            assertEquals(WorkInfo.State.CANCELLED, finished(legacy.id).state)
+            assertEquals(WorkInfo.State.ENQUEUED, requireNotNull(manager.getWorkInfoById(unrelated.id).get(15, TimeUnit.SECONDS)).state)
+        } finally {
+            manager.cancelWorkById(unrelated.id).result.get(15, TimeUnit.SECONDS)
+        }
+    }
+
     @Test fun independentSuccessorRunsBeforeOlderWorkerReturnsAndSurvivesItsFailure() {
         val firstChecked = CountDownLatch(1)
         val secondDrained = CountDownLatch(1)

@@ -265,6 +265,7 @@ EXPECTED = {CLASS: EXPECTED_NOTIFICATION, INCOMING_CLASS: {
     "cancellationAfterSqliteCommitLeavesRemainingLeaseForRecovery",
     "eachPassIsBoundedAndUnprocessedRoutesRemainPending",
 }, PUSH_WORK_CLASS: {
+    "disabledPushCleanupCancelsLegacyClassTaggedWorkOnly",
     "independentSuccessorRunsBeforeOlderWorkerReturnsAndSurvivesItsFailure",
     "enqueueFailuresReleaseTheGateAndPreserveThePersistedSignal",
     "concurrentWorkersRetryWithoutOverlappingSyncAndPeriodicRecoveryRedrives",

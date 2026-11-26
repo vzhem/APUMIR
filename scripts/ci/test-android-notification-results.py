@@ -220,7 +220,7 @@ class NotificationResultsTest(unittest.TestCase):
 
     def test_every_push_workmanager_case_is_required(self):
         names = checker.EXPECTED[checker.PUSH_WORK_CLASS]
-        self.assertEqual(5, len(names))
+        self.assertEqual(6, len(names))
         for name in names:
             key = (checker.PUSH_WORK_CLASS, name)
             self.assertEqual(1, self.run_report([case for case in self.all_cases() if case[:2] != key]))

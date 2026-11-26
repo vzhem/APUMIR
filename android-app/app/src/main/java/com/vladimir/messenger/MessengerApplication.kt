@@ -222,6 +222,9 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
             android.util.Log.i("MessengerApp", "early core start deferred: ordinary client waits for foreground or push")
         }
 
+        // Remove old self-enqueued wake jobs even if identity is not ready.
+        com.vladimir.messenger.data.push.DisabledPushWorkCleanup.onStartup(applicationContext)
+
         // Remote push: a no-op in every released build. Only a build that is
         // Firebase-configured, explicitly marked as a push test build *and* has
         // a reviewed endpoint host installs the periodic repair job and asks for
