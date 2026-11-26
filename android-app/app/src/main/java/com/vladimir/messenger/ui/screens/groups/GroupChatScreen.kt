@@ -1330,9 +1330,10 @@ fun GroupChatScreen(
                         onClosePoll = { uiState.polls[message.id]?.let { viewModel.closePoll(it.pollId) } },
                         onQuoteClick = { targetId -> scrollToMessage(targetId) },
                     )
-                    }
-                }
-            }
+                    } // Message bubble box
+                    } // Message row column
+                } // LazyColumn items
+            } // LazyColumn
 
             } // else: лента темы
             } // правая колонка
