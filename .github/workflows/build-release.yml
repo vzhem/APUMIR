@@ -424,7 +424,14 @@ jobs:
                   out.write(f"### JVM unit tests\n\n{line}\n\n")
                   for name, count in broken:
                       out.write(f"- `{name}`: {count} failing\n")
+          if int(sys.argv[1]) == 0 and total == 0:
+              print("::error::Gradle reported success but discovered no JVM tests; refusing to build a release without test evidence.")
+              sys.exit(1)
           PY
+          report_status=$?
+          if [ "$status" -eq 0 ] && [ "$report_status" -ne 0 ]; then
+            status="$report_status"
+          fi
           if [ "$status" -eq 0 ]; then
             python3 ../scripts/ci/check-push-mailbox-jvm-results.py app/build/test-results/testReleaseUnitTest
             guard_status=$?
@@ -441,6 +448,7 @@ jobs:
           path: |
             android-app/app/build/test-results/testReleaseUnitTest
             android-app/app/build/reports/tests/testReleaseUnitTest
+            ${{ runner.temp }}/gradle-unit-all.log
           retention-days: 14
 
       # Тег без секретов не должен доходить до 40-минутной сборки: APK,

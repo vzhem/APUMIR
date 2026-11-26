@@ -278,7 +278,7 @@
     <string name="settings_clear_done_hint">Освобождает место; сохранённые файлы остаются у вас</string>
     <string name="settings_seed_priority">Кому первому</string>
     <string name="settings_background_mode_title">Режим телефона</string>
-    <string name="settings_mode_automatic">Автоматически</string>
+    <string name="settings_mode_automatic">Экономный автоматический режим</string>
     <string name="settings_mode_automatic_body">Обычный режим: не хранит чужие сообщения. Экономит заряд после проверки push в release; до проверки сохраняет связь для входящих.</string>
     <string name="settings_i_am_server">Я сервер</string>
     <string name="settings_mode_server_body">Постоянно остаётся на связи и помогает пересылать сообщения и хранить файлы роя. Требует больше заряда и трафика.</string>

@@ -231,7 +231,7 @@
     <string name="settings_clear_done_hint">Frees space; saved files stay with you</string>
     <string name="settings_seed_priority">Who gets it first</string>
     <string name="settings_background_mode_title">Phone mode</string>
-    <string name="settings_mode_automatic">Automatic</string>
+    <string name="settings_mode_automatic">Economy mode</string>
     <string name="settings_mode_automatic_body">Ordinary mode; does not store relay messages for other devices. Saves battery after push is verified in a release build; until then, keeps the connection for incoming messages.</string>
     <string name="settings_i_am_server">I am a server</string>
     <string name="settings_mode_server_body">Stays connected and helps relay messages and store swarm files. Uses more battery and data.</string>
