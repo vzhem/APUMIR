@@ -484,9 +484,9 @@ internal object PushServiceLocator {
     /**
      * Called from [com.vladimir.messenger.MessengerApplication.onCreate] once the
      * profile is known. It never enables anything: with the gate closed it is a
-     * no-op. With an open gate it re-installs the periodic repair job and asks
-     * for a registration attempt, which is the only way a token that rotated
-     * while the process was dead is noticed at startup.
+     * no-op. With an open gate it asks for token registration. Periodic mailbox
+     * recovery is installed only for explicit server mode; ordinary clients
+     * sleep until an actual provider signal or foreground open.
      */
     fun onStartup(context: Context) {
         val app = context.applicationContext
@@ -515,7 +515,13 @@ internal object PushServiceLocator {
                     diag("Push receive enable failed")
                 }
             }
-            com.vladimir.messenger.worker.PushWakeRecoveryWorker.install(app)
+            if (com.vladimir.messenger.data.swarm.ServerMode.isEnabled(app) && enabled(app)) {
+                com.vladimir.messenger.worker.PushWakeRecoveryWorker.install(app)
+            } else {
+                // The ordinary client has no periodic mailbox scan: a real FCM
+                // signal is the only background reason to open a bounded window.
+                com.vladimir.messenger.worker.PushWakeRecoveryWorker.cancel(app)
+            }
             com.vladimir.messenger.worker.PushTokenWorker.enqueue(app)
             // A signal may have arrived while the process was dead: the durable
             // inbox is drained by the worker, not by this call.

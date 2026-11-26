@@ -128,6 +128,7 @@ class CoreServerService : Service() {
     private val startupInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
     private var eventPollingJob: Job? = null
     private var filePumpJob: Job? = null
+    @Volatile private var intentionalStop = false // suppress local wake after planned stop/reconnect
     private var lastNotificationText: String = ""
     private val presence by lazy {
         PresenceRecovery(
@@ -750,11 +751,8 @@ class CoreServerService : Service() {
             return START_NOT_STICKY
         }
 
-        // Раунд 141 / P1-6: аварийная страховка. Раньше здесь взводился
-        // ТОЧНЫЙ будильник «+5 минут» на каждый старт — 288 пробуждений в
-        // сутки в Doze. Теперь сервис живёт и держит одну неточную страховку
-        // в час; настойчивая лестница 5→15→30→60 минут включается только
-        // когда сервис поднять не удалось (EmergencyKeepAlive.onServiceRefused).
+        // With no configured push path, ordinary clients retain the persistent
+        // watchdog; a usable push path permits bounded receive instead.
         EmergencyKeepAlive.onServiceStarted(applicationContext, this@CoreServerService)
 
         // The keep-alive alarm (and network restarts) can deliver another start intent to the
@@ -763,6 +761,10 @@ class CoreServerService : Service() {
         if (!startupInitialized.compareAndSet(false, true)) {
             Log.i(TAG, "Duplicate start intent; existing service workers remain active")
             return START_STICKY
+        }
+        ClientBackgroundTransportMonitor.start(serviceScope, callManager, applicationContext) {
+            intentionalStop = true
+            stopServiceSafely()
         }
 
         // р240: счётчик недоотправленных - для экрана «Диагностика
@@ -1928,10 +1930,6 @@ class CoreServerService : Service() {
     private var reconnectAttempt = 0
     private val maxBackoff = 60_000L
 
-    /** Службу остановили ради перезапуска: «быстрый подъём» не нужен, поднимемся сами. */
-    @Volatile
-    private var intentionalRestart = false
-
     private fun reconnectWithBackoff() {
         val delay = minOf(1000L * (1L shl reconnectAttempt.coerceAtMost(6)), maxBackoff)
         reconnectAttempt++
@@ -1940,11 +1938,11 @@ class CoreServerService : Service() {
             kotlinx.coroutines.delay(delay)
             try {
                 // Перезапуск сервиса (onDestroy + onStartCommand)
-                intentionalRestart = true
+                intentionalStop = true
                 stopServiceSafely()
                 val restartIntent = android.content.Intent(applicationContext, CoreServerService::class.java)
                 applicationContext.startForegroundService(restartIntent)
-                intentionalRestart = false
+                intentionalStop = false
                 reconnectAttempt = 0
                 Log.i(TAG, "Reconnect: service restarted")
             } catch (e: Exception) {
@@ -1982,7 +1980,7 @@ class CoreServerService : Service() {
         callWorkWakeLock.stop()
         coreWorkWakeLock.releaseAll()
         // «Убили» — быстрый подъём; осознанный перезапуск (reconnect) сюда не относится.
-        ServiceLifecycleHooks.onDestroyed(applicationContext, this@CoreServerService, planned = intentionalRestart)
+        ServiceLifecycleHooks.onDestroyed(applicationContext, this@CoreServerService, planned = intentionalStop)
         super.onDestroy()
     }
 

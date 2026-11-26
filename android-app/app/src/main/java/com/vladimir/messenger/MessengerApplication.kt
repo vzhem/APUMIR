@@ -91,6 +91,7 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         ApplicationStartupDiagnostics.progress.start()
         com.vladimir.messenger.data.diagnostics.ThermalCpuDiagnostics.setForeground(false)
         super.onCreate()
+        com.vladimir.messenger.data.swarm.ServerMode.init(this)
         ApplicationStartupDiagnostics.progress.advance(ApplicationStartupProgress.Phase.PREPARING)
         // Политика пути доставки и kill-switch IPv6 — ДО старта службы: ядро
         // применяет запомненное в момент привязки сокетов, а не после первого
@@ -202,11 +203,11 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         val identityPrefs = getSharedPreferences("p2p_prefs", MODE_PRIVATE)
         val localIdentityReady = identityPrefs.getBoolean("identity_created", false) &&
             DeviceIdentityMarker.isPresent(applicationContext)
-        if (localIdentityReady) {
-            // Ещё до отрисовки первого экрана, чтобы к открытию чатов движок
-            // уже поднимался. На фоновых пробуждениях систему может попросить
-            // сервис снова; его собственная проверка identity остаётся второй
-            // линией защиты от запуска в онбординге.
+        if (localIdentityReady && (com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext) ||
+                !com.vladimir.messenger.service.ClientPushReceiveAvailability.isReady(applicationContext))
+        ) {
+            // Server mode always stays online; clients keep the core until a
+            // configured push path can replace persistent background delivery.
             runCatching {
                 val coreIntent = android.content.Intent(this, com.vladimir.messenger.service.CoreServerService::class.java)
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
@@ -214,9 +215,11 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
                 } else {
                     startService(coreIntent)
                 }
-            }.onFailure { android.util.Log.w("MessengerApp", "early core start skipped: ${it.message}") }
-        } else {
+            }.onFailure { android.util.Log.w("MessengerApp", "early server core start skipped: ${it.message}") }
+        } else if (!localIdentityReady) {
             android.util.Log.i("MessengerApp", "early core start deferred: local identity is not ready")
+        } else {
+            android.util.Log.i("MessengerApp", "early core start deferred: ordinary client waits for foreground or push")
         }
 
         // Remote push: a no-op in every released build. Only a build that is
@@ -260,13 +263,15 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.memoryTrim(level)
     }
 
-    /**
-     * Проверка релиза в фоне: телефон узнаёт о новой версии и тогда, когда
-     * приложение не открывали. WorkManager соблюдает сеть и сам переживает
-     * перезапуск; повторное уведомление об одной версии отсекает notifier.
-     */
+    /** Background update checks are a server-mode convenience; clients check on foreground open. */
     private fun scheduleUpdateChecks() {
         try {
+            val workManager = WorkManager.getInstance(applicationContext)
+            if (!com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext)) {
+                workManager.cancelUniqueWork(com.vladimir.messenger.worker.UpdateCheckWorker.WORK_NAME)
+                Log.i("MessengerApp", "periodic update check cancelled: clients check on foreground open")
+                return
+            }
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
@@ -279,7 +284,7 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
                 .setInitialDelay(15L, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            workManager.enqueueUniquePeriodicWork(
                 UpdateCheckWorker.WORK_NAME,
                 // Не перестраиваем отсчёт при каждом холодном старте: иначе
                 // телефон, который открывают часто и ненадолго, мог бы вечно
@@ -295,6 +300,15 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
     /** M8-E slice 1: OS-managed bounded wake, без exact alarm/вечного foreground. */
     private fun scheduleBoundedRelayWake() {
         try {
+            val workManager = WorkManager.getInstance(applicationContext)
+            if (!com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext) &&
+                com.vladimir.messenger.service.ClientPushReceiveAvailability.isReady(applicationContext)
+            ) {
+                // A verified client push path replaces periodic relay polling.
+                workManager.cancelUniqueWork(com.vladimir.messenger.worker.RelayWakeWorker.WORK_NAME)
+                Log.i("MessengerApp", "periodic relay wake cancelled: ordinary client is push-triggered")
+                return
+            }
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .setRequiresBatteryNotLow(true)
@@ -309,7 +323,7 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
                 .setConstraints(constraints)
                 .build()
 
-            WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            workManager.enqueueUniquePeriodicWork(
                 RelayWakeWorker.WORK_NAME,
                 ExistingPeriodicWorkPolicy.UPDATE,
                 request,
@@ -328,13 +342,18 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
      * Досылка «карточка группы, темы и состав» тем, кто её пропустил: кнопка
      * «Разослать темы и состав заново» больше не требует ручного нажатия.
      *
-     * Раз в шесть часов и только при сети и не садящейся батарее; сам проход
-     * ограничен бюджетом (`GroupInfoResync`: порция участников, паузы между
-     * пакетами, не чаще раза в шесть часов на группу), поэтому фоновая задача
-     * не превращается в веер на весь состав.
+     * Только в серверном режиме, раз в шесть часов и при сети/нормальном
+     * заряде; обычный клиент откладывает эту вторичную синхронизацию до работы
+     * с приложением.
      */
     private fun scheduleGroupInfoResync() {
         try {
+            val workManager = WorkManager.getInstance(applicationContext)
+            if (!com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext)) {
+                workManager.cancelUniqueWork(com.vladimir.messenger.worker.GroupInfoResyncWorker.WORK_NAME)
+                Log.i("MessengerApp", "periodic group resync cancelled: ordinary client defers secondary sync")
+                return
+            }
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .setRequiresBatteryNotLow(true)
@@ -348,7 +367,7 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
                 .setInitialDelay(30L, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            workManager.enqueueUniquePeriodicWork(
                 com.vladimir.messenger.worker.GroupInfoResyncWorker.WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
                 request,
@@ -358,14 +377,17 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         }
     }
 
-    /**
-     * Сторож доставки: раз в пятнадцать минут проверить, жива ли служба, и
-     * поднять её, если приложение убили. Это то, что у Telegram делает push:
-     * системный механизм, который работает без открытого приложения и
-     * переживает перезапуск телефона (решение владельца 2026-10-28).
-     */
+    /** Keep the core watchdog for servers and clients until a usable push path exists. */
     private fun scheduleServiceWatchdog() {
         try {
+            val workManager = WorkManager.getInstance(applicationContext)
+            if (!com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext) &&
+                com.vladimir.messenger.service.ClientPushReceiveAvailability.isReady(applicationContext)
+            ) {
+                workManager.cancelUniqueWork(com.vladimir.messenger.worker.ServiceWatchdogWorker.WORK_NAME)
+                Log.i("MessengerApp", "service watchdog cancelled: configured client push replaces persistent core")
+                return
+            }
             val request = PeriodicWorkRequestBuilder<com.vladimir.messenger.worker.ServiceWatchdogWorker>(
                 com.vladimir.messenger.worker.ServiceWatchdogWorker.REPEAT_MINUTES,
                 TimeUnit.MINUTES,
@@ -376,7 +398,7 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
                         .build(),
                 )
                 .build()
-            WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            workManager.enqueueUniquePeriodicWork(
                 com.vladimir.messenger.worker.ServiceWatchdogWorker.WORK_NAME,
                 // UPDATE, а не KEEP: интервал сторожа — часть поведения
                 // доставки, и после обновления приложения он должен
@@ -389,6 +411,14 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         } catch (error: Exception) {
             Log.e("MessengerApp", "Failed to schedule delivery watchdog", error)
         }
+    }
+
+    /** Reconcile periodic service/network wakes immediately after a role toggle. */
+    internal fun refreshServerBackgroundWork() {
+        scheduleUpdateChecks()
+        scheduleGroupInfoResync()
+        scheduleServiceWatchdog()
+        scheduleBoundedRelayWake()
     }
 
     private fun createNotificationChannels() {

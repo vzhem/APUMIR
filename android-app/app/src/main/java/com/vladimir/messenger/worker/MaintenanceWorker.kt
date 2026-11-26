@@ -1,14 +1,17 @@
 package com.vladimir.messenger.worker
 
 import android.content.Context
+import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.vladimir.messenger.data.maintenance.AutomaticMaintenance
-import kotlinx.coroutines.CancellationException
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CancellationException
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -17,7 +20,11 @@ interface MaintenanceEntryPoint {
     fun updateStorageMaintenance(): com.vladimir.messenger.data.update.UpdateStorageMaintenance
 }
 
-class MaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+@HiltWorker
+class MaintenanceWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
+) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
         AutomaticMaintenance.run(applicationContext)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

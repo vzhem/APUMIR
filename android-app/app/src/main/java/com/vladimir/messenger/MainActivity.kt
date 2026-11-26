@@ -523,15 +523,16 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Пока экран перед человеком, шина событий опрашивается четверть секунды:
-     * входящее сообщение и любое действие друга видны сразу, как смена
-     * аватарки (см. DeliveryCadence). В фоне ритм прежний, чтобы не жечь
-     * батарею.
+     * Пока экран перед человеком, запускается клиентское ядро для мгновенного
+     * обмена. Фоновая остановка допускается после короткой паузы только когда
+     * настроен push; без него ядро сохраняется ради входящих. Серверный режим
+     * остаётся постоянно подключённым.
      */
     override fun onStart() {
         super.onStart()
         com.vladimir.messenger.data.diagnostics.ThermalCpuDiagnostics.setForeground(true)
         com.vladimir.messenger.service.DeliveryCadence.setForeground(true)
+        startCoreServiceIfIdentityReady()
         com.vladimir.messenger.service.ForegroundRecovery.onForeground(lifecycleScope)
     }
 
@@ -558,17 +559,8 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermission()
         requestIgnoreBatteryOptimizations()
         requestFullScreenIntentPermission()
-        // Do not create a temporary Anonymous native identity while the
-        // onboarding form is open. The service is started again from the
-        // authenticated profile-complete transition.
-        val identityPrefs = getSharedPreferences("p2p_prefs", MODE_PRIVATE)
-        if (identityPrefs.getBoolean("identity_created", false) &&
-            com.vladimir.messenger.data.security.DeviceIdentityMarker.isPresent(applicationContext)
-        ) {
-            startCoreService()
-        } else {
-            Log.i("MainActivity", "core start deferred until local identity exists")
-        }
+        // The core starts from onStart (foreground UI) for an ordinary client;
+        // the Application starts it in the background only for explicit server mode.
         startUpdateCheckAfterCoreReady()
         // Раунд 251: убираем из «Скачанных» наш мусор `.trashed-*APU*` -
         // остатки старых APK обновлений, которые DownloadManager не стирает,
@@ -779,6 +771,17 @@ class MainActivity : ComponentActivity() {
                 // касаний и появляется только на время полёта.
                 com.vladimir.messenger.ui.components.ReactionFlightOverlay()
             }
+        }
+    }
+
+    private fun startCoreServiceIfIdentityReady() {
+        val identityPrefs = getSharedPreferences("p2p_prefs", MODE_PRIVATE)
+        if (identityPrefs.getBoolean("identity_created", false) &&
+            com.vladimir.messenger.data.security.DeviceIdentityMarker.isPresent(applicationContext)
+        ) {
+            startCoreService()
+        } else {
+            Log.i("MainActivity", "core start deferred until local identity exists")
         }
     }
 

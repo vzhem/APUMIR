@@ -22,8 +22,8 @@
     <string name="section_my_profile">My profile</string>
     <string name="section_appearance">Appearance</string>
     <string name="section_notifications">Notifications</string>
-    <string name="delivery_switch_title">Wake the app up</string>
-    <string name="delivery_switch_hint">If the system closes APU, the app will try to resume background work. Timing depends on Android, the phone maker and the network.</string>
+    <string name="delivery_switch_title">Restore connection if the service stops</string>
+    <string name="delivery_switch_hint">This is a fallback if Android stops the service, not the mode selector. Choose Automatic or Server in Network settings.</string>
     <string name="delivery_state_ready">Key permissions are enabled. This does not guarantee immediate delivery.</string>
     <string name="delivery_state_disabled">Background recovery is off. Receiving depends on the app running.</string>
     <string name="delivery_state_needs">Missing permissions: %1$d. Messages or notifications may be delayed.</string>
@@ -37,7 +37,7 @@
     <string name="delivery_action_allow">Allow</string>
     <string name="delivery_action_open">Open</string>
     <string name="delivery_wake_count">Wakes after being closed: %1$d</string>
-    <string name="delivery_footer">APU has no system push: a message cannot start a stopped app by itself. Delivery is not possible while offline or force-stopped until operation resumes.</string>
+    <string name="delivery_footer">APU has no system push. Background core sleep is enabled only after push delivery is configured and verified in a release build. Until push is available, ordinary mode keeps a persistent connection for incoming messages; Server mode always stays active.</string>
     <string name="section_security">Security</string>
     <string name="section_network">Network</string>
     <string name="section_file_transfer">File transfer</string>
@@ -230,7 +230,11 @@
     <string name="settings_clear_done">Clear completed</string>
     <string name="settings_clear_done_hint">Frees space; saved files stay with you</string>
     <string name="settings_seed_priority">Who gets it first</string>
+    <string name="settings_background_mode_title">Phone mode</string>
+    <string name="settings_mode_automatic">Automatic</string>
+    <string name="settings_mode_automatic_body">Ordinary mode; does not store relay messages for other devices. Saves battery after push is verified in a release build; until then, keeps the connection for incoming messages.</string>
     <string name="settings_i_am_server">I am a server</string>
+    <string name="settings_mode_server_body">Stays connected and helps relay messages and store swarm files. Uses more battery and data.</string>
     <string name="settings_our_server">Our server</string>
     <string name="settings_network_messages">Network messages</string>
     <string name="settings_address_backup">Address backup</string>
@@ -1515,7 +1519,9 @@
     <string name="diag_lvl_bad">problem</string>
     <string name="poll_nobody_voted">Nobody has voted yet</string>
     <string name="gc_no_messages">No messages</string>
-    <string name="gc_more_messages">↓  More: %1$s</string>
+    <string name="gc_more_messages">More: %1$s</string>
+    <string name="gc_new_messages">New messages</string>
+    <string name="gc_jump_to_latest">Jump to latest messages</string>
     <string name="fsl_expired_storage">Storage period has expired</string>
     <string name="fsl_no_space">Not enough space for the transfer — free up space in settings%1$s</string>
     <string name="fsl_sending">Sending…%1$s</string>

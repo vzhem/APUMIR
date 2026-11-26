@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.vladimir.messenger.MainActivity
@@ -13,6 +14,8 @@ import com.vladimir.messenger.R
 import com.vladimir.messenger.data.backup.BackupSchedule
 import com.vladimir.messenger.data.backup.ProfileBackup
 import com.vladimir.messenger.data.swarm.StorageSettings
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -42,12 +45,13 @@ interface AutoBackupEntryPoint {
  * остаётся, но копия хоть какая-то будет; система и так не запускает нас при
  * почти полном хранилище).
  *
- * Обычный Worker без Hilt-фабрики: зависимость берётся через EntryPoint, как
- * в MainActivity, - так задача не зависит от настройки WorkManager.
+ * Зависимость берётся через EntryPoint, как в MainActivity; сам Worker
+ * создаётся измеряющей Hilt-фабрикой, чтобы его время не терялось в отчёте.
  */
-class AutoBackupWorker(
-    context: Context,
-    params: WorkerParameters,
+@HiltWorker
+class AutoBackupWorker @AssistedInject constructor(
+    @Assisted context: Context,
+    @Assisted params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {

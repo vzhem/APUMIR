@@ -1433,6 +1433,7 @@ private fun SettingsTabContent(
                     )
                 }
             }
+            item { PhoneBackgroundModeCard() }
             item { Ipv6NetworkSettingsSection() }
 
             // ----------------------------------------------------------------
@@ -1510,29 +1511,6 @@ private fun SettingsTabContent(
             item {
                 SettingsCard {
                     val context = LocalContext.current
-                    // Раунд 215: режим «Я сервер» - телефон решает, хранит ли он
-                    // чужие данные и раздаёт ли их, или работает абонентом
-                    // (только свои неотправленные данные ждут доставки).
-                    val imServer by com.vladimir.messenger.data.swarm.ServerMode.enabled
-                        .collectAsStateWithLifecycle()
-                    SettingsItem(
-                        icon = Icons.Default.Storage,
-                        title = stringResource(R.string.settings_i_am_server),
-                        subtitle = if (imServer) {
-                            stringResource(R.string.settings_relay_on)
-                        } else {
-                            stringResource(R.string.settings_relay_off)
-                        },
-                        trailingContent = {
-                            ApuPremiumSwitch(
-                                checked = imServer,
-                                onCheckedChange = {
-                                    com.vladimir.messenger.data.swarm.ServerMode.set(context, it)
-                                },
-                            )
-                        },
-                    )
-                    ApuSettingsDivider()
                     // Квота прочитана в MainActivity.onCreate (StorageSettings.init).
                     val quota by StorageSettings.quotaBytes.collectAsStateWithLifecycle()
                     // Ползунок двигается по положениям шкалы; в настройки и

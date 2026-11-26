@@ -117,6 +117,7 @@ jobs:
           # задаче пробуждения ставить саму себя (число запусков удваивалось).
           python3 scripts/ci/check-worker-instrumentation.py
           python3 scripts/ci/check-server-mode-default.py
+          python3 scripts/ci/check-background-transport-release-gate.py
           python3 scripts/ci/check-core-startup.py
           python3 scripts/ci/check-initial-sync-contract.py
           python3 scripts/ci/check-launcher-icon.py
@@ -143,21 +144,18 @@ jobs:
           python3 scripts/ci/test-push-deploy.py
           python3 scripts/ci/test-push-disabled-deploy.py
 
-      # A release built from an explicit tag carries the push test gate. The
-      # gate is what makes a shipped build ask Firebase for a token and register
-      # a mailbox route at all; without it the app is the same as v11.74.510 and
-      # there is nothing to test on a phone. Only a tag gets this, and the release
-      # notes say plainly that this build talks to the push service.
-      - name: Enable the remote-push test gate for a tagged build
+      # Do not enable the experimental push path in public releases until the
+      # owner has verified end-to-end receipt on devices. Otherwise the ordinary
+      # client must keep its persistent transport for incoming messages.
+      - name: Keep unverified remote push disabled in a tagged build
         if: github.ref_type == 'tag'
         run: |
           set -euo pipefail
-          echo "ORG_GRADLE_PROJECT_apuPushTested=true" >> "$GITHUB_ENV"
-          echo "ORG_GRADLE_PROJECT_apuPushEndpoint=https://apu-push.apuchat.workers.dev" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_apuPushTested=false" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_apuPushEndpoint=" >> "$GITHUB_ENV"
           echo "### Remote push in this build" >> "$GITHUB_STEP_SUMMARY"
-          echo "- APU_PUSH_TESTED: true" >> "$GITHUB_STEP_SUMMARY"
-          echo "- endpoint: https://apu-push.apuchat.workers.dev" >> "$GITHUB_STEP_SUMMARY"
-          echo "- This is a test build: the service is enabled, but no device has been verified yet." >> "$GITHUB_STEP_SUMMARY"
+          echo "- APU_PUSH_TESTED: false (not device-verified)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- The ordinary client keeps its persistent transport for incoming messages." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
