@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.chat
 
+import com.vladimir.messenger.ui.components.ApuSettingsHeader
 import com.vladimir.messenger.ui.components.ApuBackButton
 import com.vladimir.messenger.ui.components.swipeBack
 import androidx.activity.compose.BackHandler
@@ -141,7 +142,7 @@ internal fun ChatFoldersContent(
         modifier = Modifier.swipeBack(onBack = onBackClick),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.folder_title), fontWeight = FontWeight.SemiBold) },
+                title = { ApuSettingsHeader(stringResource(R.string.folder_title)) },
                 navigationIcon = { ApuBackButton(onClick = onBackClick) },
             )
         },
@@ -482,12 +483,7 @@ private fun FolderEditor(
         modifier = Modifier.swipeBack(onBack = onBack),
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        folder?.name ?: stringResource(R.string.folder_create),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
+                title = { ApuSettingsHeader(folder?.name ?: stringResource(R.string.folder_create)) },
                 navigationIcon = { ApuBackButton(onClick = onBack) },
             )
         },

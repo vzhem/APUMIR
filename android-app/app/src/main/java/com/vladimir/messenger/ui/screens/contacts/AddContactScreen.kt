@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.contacts
 
+import com.vladimir.messenger.ui.components.ApuSettingsHeader
 import com.vladimir.messenger.ui.components.ApuBackButton
 
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
@@ -145,7 +146,7 @@ fun AddContactScreen(
                         // Прокрутка не должна красить панель: под ней обои APU.
                         scrolledContainerColor = Color.Transparent,
                     ),
-                    title = { Text(stringResource(R.string.chat_add_contact), fontWeight = FontWeight.Bold) },
+                    title = { ApuSettingsHeader(stringResource(R.string.chat_add_contact)) },
                     navigationIcon = { ApuBackButton(onClick = onBackClick) },
                 )
             },

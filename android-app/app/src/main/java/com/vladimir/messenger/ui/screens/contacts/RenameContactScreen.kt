@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.contacts
 
+import com.vladimir.messenger.ui.components.ApuSettingsHeader
 import com.vladimir.messenger.ui.components.ApuBackButton
 
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
@@ -93,12 +94,7 @@ fun RenameContactScreen(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = Color.Transparent,
                     ),
-                    title = {
-                        Text(
-                            text = stringResource(R.string.rc_title),
-                            fontWeight = FontWeight.Bold,
-                        )
-                    },
+                    title = { ApuSettingsHeader(stringResource(R.string.rc_title)) },
                     navigationIcon = { ApuBackButton(onClick = onBackClick) },
                 )
             },

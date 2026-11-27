@@ -274,7 +274,7 @@ class VisibleMenuReturnTest(unittest.TestCase):
     def test_menu_routes_keep_a_visible_back_control(self):
         screens = (
             "call/CallScreen.kt", "channels/ChannelScreen.kt", "chat/ChatFoldersScreen.kt",
-            "contacts/AddContactScreen.kt", "contacts/ContactsScreen.kt", "contacts/RenameContactScreen.kt",
+            "contacts/AddContactScreen.kt", "contacts/ContactsHeader.kt", "contacts/RenameContactScreen.kt",
             "devices/DevicesScreenScaffold.kt", "feedback/FeedbackScreen.kt", "groups/GroupChatScreen.kt",
             "groups/GroupsScreen.kt", "groups/MyJoinRequestsScreen.kt", "mtproxy/MtProxyListScreen.kt",
             "qr/QrScannerScreen.kt", "saved/SavedScreen.kt", "settings/IdentityBackupScreen.kt",
@@ -284,6 +284,9 @@ class VisibleMenuReturnTest(unittest.TestCase):
         for path in screens:
             with self.subTest(screen=path):
                 self.assertIn("ApuBackButton(", read(JAVA / "ui/screens" / path))
+        contacts = read(JAVA / "ui/screens/contacts/ContactsScreen.kt")
+        self.assertIn("ContactsHeader(", contacts)
+        self.assertIn("onBack = onNavigateBack", contacts)
         # The conversation and group-admin headers already have visible back controls.
         self.assertIn("ApuHeaderIconBubble(onClick = onBack", read(JAVA / "ui/components/ConversationHeader.kt"))
         self.assertIn("ApuTextAction(label = stringResource(R.string.action_back), onClick = onBackClick)",

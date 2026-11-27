@@ -1,10 +1,8 @@
 package com.vladimir.messenger.ui.screens.contacts
 
-import com.vladimir.messenger.ui.components.ApuBackButton
 
 import com.vladimir.messenger.R
 import androidx.compose.ui.res.stringResource
-import com.vladimir.messenger.ui.components.ApuHeaderIconBubble
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.swipeBack
@@ -29,8 +27,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -90,8 +88,6 @@ fun ContactsScreen(
     var showInviteShare by remember { mutableStateOf(false) }
     // Раунд 175: «Поделиться контактом» - сначала выбор пути (в APU / наружу).
     var shareTarget by remember { mutableStateOf<Contact?>(null) }
-    // Сортировка открывается прямо из шапки, как в адресной книге телефона.
-    var sortMenuExpanded by remember { mutableStateOf(false) }
 
     // Подложка на весь экран, в том числе под верхней панелью.
     Box(
@@ -105,51 +101,12 @@ fun ContactsScreen(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         bottomBar = bottomBar,
         topBar = {
-            TopAppBar(
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                    // Прокрутка НЕ должна красить панель: под ней обои APU.
-                    scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
-                ),
-                title = { Text(stringResource(R.string.contacts_title)) },
-                navigationIcon = { ApuBackButton(onClick = onNavigateBack) },
-                actions = {
-                    // Адресная книга может быть длинной: выбор порядка всегда
-                    // под рукой, а текущий вариант отмечен компактным chip-пузырём.
-                    Box {
-                        ApuHeaderIconBubble(
-                            onClick = { sortMenuExpanded = true },
-                            contentDescription = stringResource(
-                                R.string.contacts_sort_desc,
-                                stringResource(sortOrder.titleRes),
-                            ),
-                        ) {
-                            Icon(Icons.Default.SortByAlpha, contentDescription = null)
-                        }
-                        ContactSortMenu(
-                            expanded = sortMenuExpanded,
-                            selected = sortOrder,
-                            onDismiss = { sortMenuExpanded = false },
-                            onSelect = { order ->
-                                viewModel.setSortOrder(order)
-                                sortMenuExpanded = false
-                            },
-                        )
-                    }
-                    // Пригласить друга — в один тап, прямо из списка контактов.
-                    ApuHeaderIconBubble(
-                        onClick = { showInviteShare = true },
-                        contentDescription = stringResource(R.string.contacts_invite_friend),
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null)
-                    }
-                    ApuHeaderIconBubble(
-                        onClick = onAddContactClick,
-                        contentDescription = stringResource(R.string.chat_add_contact),
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                    }
-                }
+            ContactsHeader(
+                sortOrder = sortOrder,
+                onBack = onNavigateBack,
+                onSort = viewModel::setSortOrder,
+                onInvite = { showInviteShare = true },
+                onAdd = onAddContactClick,
             )
         }
     ) { paddingValues ->
@@ -397,7 +354,7 @@ fun ContactsScreen(
  * меню Material на обоях выглядело бы отдельным, чужим слоем интерфейса.
  */
 @Composable
-private fun ContactSortMenu(
+internal fun ContactSortMenu(
     expanded: Boolean,
     selected: ContactSortOrder,
     onDismiss: () -> Unit,

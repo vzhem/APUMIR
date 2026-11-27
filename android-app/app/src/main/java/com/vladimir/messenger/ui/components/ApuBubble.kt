@@ -128,15 +128,22 @@ fun ApuHeaderIconBubble(
 ) {
     Box(
         modifier = modifier
-            .size(40.dp)
-            .apuPremiumLift(6.dp)
-            .apuBubbleSurface(shape = CircleShape)
-            .apuPremiumGloss(intensity = 0.5f, topFraction = 0.6f)
+            .size(48.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { if (contentDescription != null) this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalContentColor provides ApuBubbleTextColor) { content() }
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .apuPremiumLift(6.dp, CircleShape)
+                .apuBubbleSurface(color = Color(0xFFFFF8E8), shape = CircleShape)
+                .border(1.5.dp, ApuGold.copy(alpha = 0.8f), CircleShape)
+                .apuPremiumGloss(CircleShape, intensity = 0.5f, topFraction = 0.6f),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides ApuBubbleTextColor) { content() }
+        }
     }
 }
 

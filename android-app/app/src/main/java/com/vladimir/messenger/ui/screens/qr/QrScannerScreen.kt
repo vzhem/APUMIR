@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.qr
 
+import com.vladimir.messenger.ui.components.ApuSettingsHeader
 import com.vladimir.messenger.ui.components.ApuBackButton
 
 import com.vladimir.messenger.ui.components.ApuSegmentedControl
@@ -91,7 +92,7 @@ fun QrScannerScreen(
                     // Прокрутка НЕ должна красить панель: под ней обои APU.
                     scrolledContainerColor = Color.Transparent,
                     ),
-                    title = { Text(stringResource(R.string.qr_title)) },
+                    title = { ApuSettingsHeader(stringResource(R.string.qr_title)) },
                     navigationIcon = { ApuBackButton(onClick = onBackClick) },
                 )
             },

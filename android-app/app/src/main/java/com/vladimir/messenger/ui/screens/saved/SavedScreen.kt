@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.saved
 
+import com.vladimir.messenger.ui.components.ApuSettingsHeader
 import com.vladimir.messenger.ui.components.ApuBackButton
 
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
@@ -215,7 +216,7 @@ fun SavedScreen(
                     // Прокрутка НЕ должна красить панель: под ней обои APU.
                     scrolledContainerColor = Color.Transparent,
                     ),
-                    title = { Text(stringResource(R.string.chat_saved), fontWeight = FontWeight.Bold) },
+                    title = { ApuSettingsHeader(stringResource(R.string.chat_saved)) },
                     navigationIcon = { ApuBackButton(onClick = onBackClick) },
                 )
             },
