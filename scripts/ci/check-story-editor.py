@@ -84,6 +84,20 @@ class StoryEditorContracts(unittest.TestCase):
         self.assertIn("StoryVideoSurface(player, story.videoCircle", player)
         self.assertIn("photoCircle = story.videoCircle", player)
 
+    def test_stopped_video_uses_cover_without_opening_a_player(self):
+        player = (MAIN / "ui/components/StoryVideoPlayer.kt").read_text()
+        stopped = player.index("if (stopVideo && !playOnce)")
+        self.assertLess(stopped, player.index("StoryVideoStorage.file("))
+        self.assertLess(stopped, player.index("ExoPlayer.Builder("))
+        self.assertIn("StoryVideoStill(story, onPlay = { playOnce = true })", player)
+        self.assertIn("player.release()", player)
+        still = (MAIN / "ui/components/StoryVideoStill.kt").read_text()
+        self.assertIn("story.photoB64", still)
+        self.assertIn("story_video_stopped_no_poster", still)
+        self.assertNotIn("ExoPlayer", still)
+        self.assertNotIn("StoryVideoStorage", still)
+        self.assertNotIn("markSeen", still)
+
     def test_return_from_export_keeps_the_complete_draft_in_the_parent(self):
         composer = (MAIN / "ui/components/StoryVideoComposer.kt").read_text()
         editor = (MAIN / "ui/components/StoryVideoEditor.kt").read_text()

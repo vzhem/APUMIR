@@ -10,6 +10,7 @@ class AnimationPreferencesTest {
         val defaults = AnimationPreferences()
         assertEquals(AnimationPreferences.all(false), defaults)
         assertFalse(defaults.autoSaving)
+        assertFalse(defaults.stopStoryVideo)
         assertEquals(30, defaults.batteryThreshold)
     }
 
@@ -29,4 +30,12 @@ class AnimationPreferencesTest {
         val chosen = AnimationPreferences(autoSaving = true, batteryThreshold = 42)
         assertEquals(chosen.copy(autoSaving = true, batteryThreshold = 42), chosen.withAllEffects(true).withAllEffects(false))
     }
+    @Test fun stoppingStoryVideosIsAnIndependentPersistentChoice() {
+        val chosen = AnimationPreferences(stopStoryVideo = true, autoSaving = true)
+        assertTrue(chosen.withAllEffects(true).stopStoryVideo)
+        assertTrue(chosen.withAllEffects(false).stopStoryVideo)
+        assertTrue(chosen.effective(0).stopStoryVideo)
+        assertFalse(chosen.copy(stopStoryVideo = false).effective(0).stopStoryVideo)
+    }
+
 }

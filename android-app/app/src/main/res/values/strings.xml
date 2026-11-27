@@ -2630,11 +2630,16 @@
     <string name="motion_message">Появление сообщений</string>
     <string name="motion_message_hint">Плавное появление новых сообщений в переписке</string>
     <string name="motion_wallpaper">Перелив обоев</string>
-    <string name="motion_wallpaper_hint">Короткий перелив при отправке в личном чате</string>
+    <string name="motion_wallpaper_hint">Короткий перелив при отправке в чате</string>
     <string name="motion_auto_saving">Автоматическая экономия</string>
     <string name="motion_auto_saving_hint">При низком заряде временно выключать эффекты, не меняя ваш выбор</string>
     <string name="motion_battery_threshold">Включать экономию при заряде ниже %1$d%%</string>
     <string name="motion_saving_active">Сейчас экономия включена; ваши выбранные эффекты восстановятся при повышении заряда.</string>
     <string name="motion_threshold_down">Меньше на 1%</string>
     <string name="motion_threshold_up">Больше на 1%</string>
+    <string name="motion_stop_story_video">Останавливать видеоистории</string>
+    <string name="motion_stop_story_video_hint">Показывать обложку вместо видео. При желании можно запустить отдельную историю вручную.</string>
+    <string name="story_video_stopped">Видеоистория остановлена для экономии ресурсов</string>
+    <string name="story_video_stopped_no_poster">Видеоистория остановлена; обложка недоступна</string>
+    <string name="story_video_play_once">Воспроизвести эту историю</string>
 </resources>

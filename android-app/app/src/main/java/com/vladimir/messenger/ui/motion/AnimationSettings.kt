@@ -39,6 +39,8 @@ data class AnimationPreferences(
     val sendAppearance: Boolean = false,
     val wallpaperEffect: Boolean = false,
     val storyMotion: Boolean = false,
+    // Content playback is separate from decorative effects and their presets.
+    val stopStoryVideo: Boolean = false,
     val autoSaving: Boolean = false,
     val batteryThreshold: Int = 30,
 ) {
@@ -90,6 +92,7 @@ object AnimationSettings {
             storyAdvance = prefs.getBoolean("story_advance", false), transitions = prefs.getBoolean("transitions", false),
             reactions = prefs.getBoolean("reactions", false), sendAppearance = prefs.getBoolean("send_appearance", false),
             wallpaperEffect = prefs.getBoolean("wallpaper_effect", false), storyMotion = prefs.getBoolean("story_motion", false),
+            stopStoryVideo = prefs.getBoolean("stop_story_video", false),
             autoSaving = prefs.getBoolean("auto_saving", false), batteryThreshold = prefs.getInt("battery_threshold", 30).coerceIn(1, 100),
         )
         initialized = true
@@ -106,6 +109,7 @@ object AnimationSettings {
             .putBoolean("story_advance", v.storyAdvance).putBoolean("transitions", v.transitions)
             .putBoolean("reactions", v.reactions).putBoolean("send_appearance", v.sendAppearance)
             .putBoolean("wallpaper_effect", v.wallpaperEffect).putBoolean("story_motion", v.storyMotion)
+            .putBoolean("stop_story_video", v.stopStoryVideo)
             .putBoolean("auto_saving", v.autoSaving).putInt("battery_threshold", v.batteryThreshold).apply()
         mutable.value = v
         updateReceiver(context)

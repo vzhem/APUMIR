@@ -13,6 +13,8 @@ EXPECTED = {
     "AnimationSettingsInstrumentedTest": {
         "presetsAndIndividualChoicesPersistAndUpdateImmediately",
         "automaticSavingIsOptInAndThresholdCanBeChanged",
+        "videoStoryStopIsOptInIndependentAndPersists",
+        "stoppedVideoShowsFallbackAndCanBePlayedOnce",
     },
     "ContactsHeaderInstrumentedTest": {
         "headerActionsAreAccessibleAndWorkOnBothWallpapers",

@@ -2614,11 +2614,16 @@ The file is not on this phone</string>
     <string name="motion_message">Message appearance</string>
     <string name="motion_message_hint">Animate new messages in conversations</string>
     <string name="motion_wallpaper">Wallpaper shimmer</string>
-    <string name="motion_wallpaper_hint">Brief shimmer when sending in a personal chat</string>
+    <string name="motion_wallpaper_hint">Brief shimmer when sending in a chat</string>
     <string name="motion_auto_saving">Automatic power saving</string>
     <string name="motion_auto_saving_hint">Temporarily pause effects at low battery without changing your choices</string>
     <string name="motion_battery_threshold">Save power below %1$d%% battery</string>
     <string name="motion_saving_active">Power saving is active; your selected effects will return when the battery level rises.</string>
     <string name="motion_threshold_down">Decrease by 1%</string>
     <string name="motion_threshold_up">Increase by 1%</string>
+    <string name="motion_stop_story_video">Stop story videos</string>
+    <string name="motion_stop_story_video_hint">Show the cover instead of video. You can still play an individual story manually.</string>
+    <string name="story_video_stopped">Story video stopped to save resources</string>
+    <string name="story_video_stopped_no_poster">Story video stopped; no cover is available</string>
+    <string name="story_video_play_once">Play this story</string>
 </resources>
