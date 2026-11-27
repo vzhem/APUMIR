@@ -22,7 +22,7 @@ import com.vladimir.messenger.ui.components.apuBubbleSurface
 import com.vladimir.messenger.ui.components.swipeBack
 import androidx.compose.foundation.layout.*
 import com.vladimir.messenger.ui.components.ChatWallpaper
-import androidx.compose.foundation.lazy.LazyColumn
+import com.vladimir.messenger.ui.components.bubbleModifier; import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -77,7 +77,7 @@ fun ChatDetailScreen(
     viewModel: ChatDetailViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }; val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, !uiState.isLoading && uiState.historyError == null)
-    com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
+    val deleteEffect = com.vladimir.messenger.ui.components.rememberMessageDeleteEffect(chatId); com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
     var showWallpaper by remember { mutableStateOf(false) }
     if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
         scope = "direct:$chatId", onDismiss = { showWallpaper = false })
@@ -836,7 +836,7 @@ fun ChatDetailScreen(
                                     )
                                     }
                                     else -> MessageBubble(
-                                    message = message,
+                                    message = message, bubbleModifier = deleteEffect.bubbleModifier(message.id, if (message.isFromMe) com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOwn else com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOther),
                                     isSelected = activeMessage?.id == message.id,
                                     linkColor = ApuBubbleLinkColor,
                                     onContactInvite = onAddContactInvite,
@@ -1036,7 +1036,7 @@ fun ChatDetailScreen(
                             destructive = true,
                         ) {
                             showCopyDialog = null
-                            viewModel.deleteMessageForMe(message.id)
+                            viewModel.deleteMessageForMe(message.id); deleteEffect.play(message.id)
                         }
                         com.vladimir.messenger.ui.components.ApuActionBubble(
                             stringResource(R.string.chat_delete_for_all),
@@ -1138,7 +1138,7 @@ fun ChatDetailScreen(
                     label = stringResource(R.string.action_delete),
                     onClick = {
                     deleteForAllTarget = null
-                    viewModel.deleteMessageForAll(target.id)
+                    viewModel.deleteMessageForAll(target.id); deleteEffect.play(target.id)
                 },
                     danger = true,
                 )

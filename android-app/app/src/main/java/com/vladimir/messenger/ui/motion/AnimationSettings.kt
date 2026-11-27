@@ -37,6 +37,7 @@ data class AnimationPreferences(
     val transitions: Boolean = false,
     val reactions: Boolean = false,
     val sendAppearance: Boolean = false,
+    val deleteParticles: Boolean = false,
     val wallpaperEffect: Boolean = false,
     val storyMotion: Boolean = false,
     // Content playback is separate from decorative effects and their presets.
@@ -45,12 +46,12 @@ data class AnimationPreferences(
     val batteryThreshold: Int = 30,
 ) {
     val allEnabled get() = decorations && avatars && gifChat && gifPicker && stickerChat && stickerPicker &&
-        storyAdvance && transitions && reactions && sendAppearance && wallpaperEffect && storyMotion
+        storyAdvance && transitions && reactions && sendAppearance && deleteParticles && wallpaperEffect && storyMotion
 
     fun withAllEffects(enabled: Boolean) = copy(
         decorations = enabled, avatars = enabled, gifChat = enabled, gifPicker = enabled,
         stickerChat = enabled, stickerPicker = enabled, storyAdvance = enabled, transitions = enabled,
-        reactions = enabled, sendAppearance = enabled, wallpaperEffect = enabled, storyMotion = enabled,
+        reactions = enabled, sendAppearance = enabled, deleteParticles = enabled, wallpaperEffect = enabled, storyMotion = enabled,
     )
     fun effective(batteryPercent: Int?): AnimationPreferences =
         if (autoSaving && batteryPercent != null && batteryPercent >= 0 && batteryPercent < batteryThreshold) withAllEffects(false) else this
@@ -91,6 +92,7 @@ object AnimationSettings {
             stickerChat = prefs.getBoolean("sticker_chat", false), stickerPicker = prefs.getBoolean("sticker_picker", false),
             storyAdvance = prefs.getBoolean("story_advance", false), transitions = prefs.getBoolean("transitions", false),
             reactions = prefs.getBoolean("reactions", false), sendAppearance = prefs.getBoolean("send_appearance", false),
+            deleteParticles = prefs.getBoolean("delete_particles", false),
             wallpaperEffect = prefs.getBoolean("wallpaper_effect", false), storyMotion = prefs.getBoolean("story_motion", false),
             stopStoryVideo = prefs.getBoolean("stop_story_video", false),
             autoSaving = prefs.getBoolean("auto_saving", false), batteryThreshold = prefs.getInt("battery_threshold", 30).coerceIn(1, 100),
@@ -108,6 +110,7 @@ object AnimationSettings {
             .putBoolean("sticker_chat", v.stickerChat).putBoolean("sticker_picker", v.stickerPicker)
             .putBoolean("story_advance", v.storyAdvance).putBoolean("transitions", v.transitions)
             .putBoolean("reactions", v.reactions).putBoolean("send_appearance", v.sendAppearance)
+            .putBoolean("delete_particles", v.deleteParticles)
             .putBoolean("wallpaper_effect", v.wallpaperEffect).putBoolean("story_motion", v.storyMotion)
             .putBoolean("stop_story_video", v.stopStoryVideo)
             .putBoolean("auto_saving", v.autoSaving).putInt("battery_threshold", v.batteryThreshold).apply()

@@ -59,7 +59,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.lazy.LazyColumn
+import com.vladimir.messenger.ui.components.bubbleModifier; import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -326,7 +326,7 @@ fun GroupChatScreen(
     // несколькими сообщениями, случайный тап должен стоить ещё один осознанный.
     var showSosConfirm by remember { mutableStateOf(false) }
     // Модальное окно удаления и модерации сообщений (одиночное или пакетное).
-    var deleteForAllTarget by remember { mutableStateOf<com.vladimir.messenger.data.local.entity.MessageEntity?>(null) }
+    val deleteEffect = com.vladimir.messenger.ui.components.rememberMessageDeleteEffect(uiState.groupId to uiState.selectedTopicId); var deleteForAllTarget by remember { mutableStateOf<com.vladimir.messenger.data.local.entity.MessageEntity?>(null) }
     var groupEditTarget by remember { mutableStateOf<com.vladimir.messenger.data.local.entity.MessageEntity?>(null) }
     var showBulkModeration by remember { mutableStateOf(false) }
 
@@ -460,7 +460,7 @@ fun GroupChatScreen(
                 val ids = moderationMessages.map { it.id }
                 deleteForAllTarget = null
                 showBulkModeration = false
-                viewModel.applyModeration(ids, targetAuthorId, result)
+                viewModel.applyModeration(ids, targetAuthorId, result); if (ids.size == 1 && !result.deleteAllInGroup && !result.deleteAllFromAuthor) deleteEffect.play(ids.first())
             },
         )
     }
@@ -1261,7 +1261,7 @@ fun GroupChatScreen(
                     val resolvedSenderName = senderNames[message.senderId]?.takeIf { it.isNotBlank() }
                         ?: stringResource(R.string.member_fallback, message.senderId.takeLast(4))
                     MessageBubble(
-                        message = message,
+                        message = message, bubbleModifier = deleteEffect.bubbleModifier(message.id, if (message.isFromMe) com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOwn else com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOther),
                         senderName = resolvedSenderName,
                         senderVip = message.senderId.lowercase() in uiState.vipNodeIds,
                         senderAntiCount = uiState.antiRatings[message.senderId] ?: 0,
@@ -1322,7 +1322,7 @@ fun GroupChatScreen(
                         onRemoveReaction = { viewModel.removeReaction(message.id) },
                         fileCard = cardState,
                         onEnsureGif = { sha -> viewModel.ensureGifRef(sha) },
-                        onDeleteForMe = { viewModel.deleteMessageForMe(message.id) },
+                        onDeleteForMe = { viewModel.deleteMessageForMe(message.id); deleteEffect.play(message.id) },
                         onDeleteForAll = { deleteForAllTarget = message },
                         onEdit = { groupEditTarget = message },
                         // ── р250: ответы и опросы ──
@@ -2237,7 +2237,7 @@ private fun isSameDay(a: Long, b: Long): Boolean {
 @Composable
 private fun MessageBubble(
     // Картинки и гифки в темах показываем так же, как в личном чате.
-    message: MessageEntity,
+    message: MessageEntity, bubbleModifier: Modifier = Modifier,
     senderName: String,
     /**
      * Автор сообщения — элита: у аватарки объёмное золотое кольцо. Ранг он
@@ -2330,7 +2330,7 @@ private fun MessageBubble(
             else TextColorPalette.colorOr(message.textColor, defaultBubbleTextColor)
         val senderLabelColor = TextColorPalette.colorOr(message.senderNameColor, bubbleTextColor)
         ApuBubbleCard(
-            modifier = Modifier
+            modifier = bubbleModifier
                 .widthIn(max = 340.dp)
                 .combinedClickable(
                     // В режиме выбора клик отмечает сообщение; иначе - реакции / меню действий.

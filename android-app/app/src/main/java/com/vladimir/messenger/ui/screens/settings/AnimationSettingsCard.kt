@@ -50,6 +50,7 @@ internal fun AnimationSettingsCard() {
         MotionSwitch(R.string.motion_transitions, R.string.motion_transitions_hint, settings.transitions) { AnimationSettings.set(context, settings.copy(transitions = it)) }
         MotionSwitch(R.string.motion_reactions, R.string.motion_reactions_hint, settings.reactions) { AnimationSettings.set(context, settings.copy(reactions = it)) }
         MotionSwitch(R.string.motion_message, R.string.motion_message_hint, settings.sendAppearance) { AnimationSettings.set(context, settings.copy(sendAppearance = it)) }
+        MotionSwitch(R.string.motion_delete, R.string.motion_delete_hint, settings.deleteParticles) { AnimationSettings.set(context, settings.copy(deleteParticles = it)) }
         MotionSwitch(R.string.motion_wallpaper, R.string.motion_wallpaper_hint, settings.wallpaperEffect) { AnimationSettings.set(context, settings.copy(wallpaperEffect = it)) }
         ApuSettingsDivider()
         MotionSwitch(R.string.motion_stop_story_video, R.string.motion_stop_story_video_hint, settings.stopStoryVideo) { AnimationSettings.set(context, settings.copy(stopStoryVideo = it)) }

@@ -2643,4 +2643,6 @@
     <string name="story_video_stopped">Видеоистория остановлена для экономии ресурсов</string>
     <string name="story_video_stopped_no_poster">Видеоистория остановлена; обложка недоступна</string>
     <string name="story_video_play_once">Воспроизвести эту историю</string>
+    <string name="motion_delete">Растворение при удалении</string>
+    <string name="motion_delete_hint">Облачко сообщения рассыпается на снежные крупинки.</string>
 </resources>

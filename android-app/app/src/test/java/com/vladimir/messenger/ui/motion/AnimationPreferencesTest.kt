@@ -11,6 +11,7 @@ class AnimationPreferencesTest {
         assertEquals(AnimationPreferences.all(false), defaults)
         assertFalse(defaults.autoSaving)
         assertFalse(defaults.stopStoryVideo)
+        assertFalse(defaults.deleteParticles)
         assertEquals(30, defaults.batteryThreshold)
     }
 
@@ -19,6 +20,8 @@ class AnimationPreferencesTest {
         assertTrue(chosen.effective(31).allEnabled)
         assertTrue(chosen.effective(30).allEnabled)
         assertFalse(chosen.effective(29).allEnabled)
+        assertFalse(chosen.effective(29).deleteParticles)
+        assertTrue(chosen.effective(30).deleteParticles)
         assertEquals(chosen.withAllEffects(false), chosen.effective(0))
         assertEquals(chosen, chosen.effective(31))
         assertEquals(chosen, chosen.effective(null))

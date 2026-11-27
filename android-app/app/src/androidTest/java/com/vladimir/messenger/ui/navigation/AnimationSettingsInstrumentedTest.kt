@@ -85,6 +85,20 @@ class AnimationSettingsInstrumentedTest {
         }
     }
 
+    @Test fun deleteEffectIsOptInAndPersistsIndependently() {
+        original
+        AnimationSettings.set(context, AnimationPreferences())
+        compose.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { AnimationSettingsCard() } }
+        control(R.string.motion_delete).performScrollTo().assertIsOff().performClick()
+        control(R.string.motion_delete).assertIsOn()
+        compose.runOnIdle {
+            assertEquals(true, AnimationSettings.state.value.deleteParticles)
+            assertEquals(false, AnimationSettings.state.value.sendAppearance)
+            assertEquals(true, context.getSharedPreferences("apu_animation_preferences", Context.MODE_PRIVATE).getBoolean("delete_particles", false))
+        }
+        control(R.string.motion_delete).performClick().assertIsOff()
+    }
+
     @Test fun stoppedVideoShowsFallbackAndCanBePlayedOnce() {
         original
         AnimationSettings.set(context, AnimationPreferences(stopStoryVideo = true))

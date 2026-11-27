@@ -61,6 +61,7 @@ private val URL_REGEX = Regex(
 fun MessageBubble(
     message: Message,
     modifier: Modifier = Modifier,
+    bubbleModifier: Modifier = Modifier,
     isSelected: Boolean = false,
     linkColor: Color = ApuBubbleLinkColor,
     onTap: () -> Unit = {},
@@ -114,7 +115,7 @@ fun MessageBubble(
             Spacer(Modifier.width(3.dp))
         }
         Box(
-            modifier = Modifier
+            modifier = bubbleModifier
                 .widthIn(min = 80.dp, max = 280.dp)
                 .apuBubbleSurface(
                     color = if (isOwn) messenger.messageBubbleOwn else messenger.messageBubbleOther,

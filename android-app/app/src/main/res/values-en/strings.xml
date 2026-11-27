@@ -2627,4 +2627,6 @@ The file is not on this phone</string>
     <string name="story_video_stopped">Story video stopped to save resources</string>
     <string name="story_video_stopped_no_poster">Story video stopped; no cover is available</string>
     <string name="story_video_play_once">Play this story</string>
+    <string name="motion_delete">Delete dissolve</string>
+    <string name="motion_delete_hint">The message bubble dissolves into snow-like particles.</string>
 </resources>
