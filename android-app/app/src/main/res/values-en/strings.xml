@@ -2588,7 +2588,7 @@ The file is not on this phone</string>
     <string name="motion_settings_title">Motion and battery</string>
     <string name="motion_settings_hint">Animations can use more battery. Settings apply on this device.</string>
     <string name="motion_all">All these effects</string>
-    <string name="motion_all_hint">Turn all the effects listed here on or off</string>
+    <string name="motion_all_hint">Turn decorative effects on or off; story video stopping and automatic saving are separate</string>
     <string name="motion_decorations">Animated decorations</string>
     <string name="motion_decorations_hint">Shine, icons, rings, medals and placeholders</string>
     <string name="motion_avatars">Video avatars</string>
