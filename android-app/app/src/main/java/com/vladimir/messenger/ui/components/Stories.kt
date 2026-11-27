@@ -121,12 +121,12 @@ fun StoriesStrip(
     val labelsVisible = StoryStripLayout.labelsVisible(byAuthor.size, expanded)
     val gap by animateDpAsState(
         targetValue = StoryStripLayout.gapDp(byAuthor.size, expanded).dp,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().storyMotion) 220 else 0),
         label = "story-strip-gap",
     )
     val peerSlot by animateDpAsState(
         targetValue = StoryStripLayout.peerSlotDp(byAuthor.size, expanded).dp,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().storyMotion) 220 else 0),
         label = "story-strip-slot",
     )
     val expandStack: () -> Unit = { expanded = true }
@@ -205,7 +205,7 @@ private fun StoryBubble(
 ) {
     val labelAlpha by animateFloatAsState(
         targetValue = if (showLabel) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().storyMotion) 180 else 0),
         label = "story-label",
     )
     val tap: () -> Unit = { if (StoryStrip.tapOpensViewer(compact)) onClick() else onExpand() }
@@ -305,12 +305,12 @@ private fun StoryAddBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.88f else 1f,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().storyMotion) 110 else 0),
         label = "story-add-press",
     )
     val lift by animateDpAsState(
         targetValue = if (pressed) 2.dp else 8.dp,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().storyMotion) 110 else 0),
         label = "story-add-lift",
     )
     val shape = CircleShape
@@ -356,12 +356,12 @@ private fun StoryCountBadge(total: Int, onClick: (() -> Unit)?, modifier: Modifi
     }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.9f else 1f,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().storyMotion) 110 else 0),
         label = "story-count-press",
     )
     val lift by animateDpAsState(
         targetValue = if (pressed) 2.dp else 8.dp,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().storyMotion) 110 else 0),
         label = "story-count-lift",
     )
     val shape = if (wide) RoundedCornerShape(percent = 50) else CircleShape
@@ -614,7 +614,7 @@ fun StoryViewerDialog(
                                 paused = StoryPlayback.frozen(held || showReactionPicker || showComments, userPaused, confirmDelete, resumed),
                                 onProgress = { progress = it }, onEnded = { if (autoAdvanceStories) nextNow() })
                         }
-                    } else Crossfade(targetState = current, label = "story-content") { story ->
+                    } else Crossfade(targetState = current, animationSpec = tween(if (com.vladimir.messenger.ui.motion.animationPreferences().storyMotion) 220 else 0), label = "story-content") { story ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             StoryContentCanvas(story.text, story.photoB64, storyBackgrounds[story.bg.coerceIn(storyBackgrounds.indices)], photoCircle = story.photoCircle)
                         }

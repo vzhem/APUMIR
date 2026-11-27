@@ -133,15 +133,15 @@ private fun BottomButton(item: ApuBottomItem, labelScale: Float, modifier: Modif
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(),
+        animationSpec = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) spring() else androidx.compose.animation.core.snap(),
         label = "apu-bottom-press",
     )
 
     val view = LocalView.current
     val lift by animateFloatAsState(if (item.selected) -2f else 0f,
-        spring(dampingRatio = .75f), label = "bottom-selection-lift")
+        if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) spring(dampingRatio = .75f) else androidx.compose.animation.core.snap(), label = "bottom-selection-lift")
     val tilt by animateFloatAsState(if (pressed) -5f else 0f,
-        spring(dampingRatio = .65f), label = "bottom-press-tilt")
+        if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) spring(dampingRatio = .65f) else androidx.compose.animation.core.snap(), label = "bottom-press-tilt")
 
     // Открытый раздел — золотая плитка с блеском: видно, где ты, и сразу
     // понятно, что это «своя» кнопка того же стиля, что в «Логах».

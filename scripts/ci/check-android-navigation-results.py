@@ -12,6 +12,7 @@ PACKAGE = "com.vladimir.messenger.ui.navigation."
 EXPECTED = {
     "AnimationSettingsInstrumentedTest": {
         "presetsAndIndividualChoicesPersistAndUpdateImmediately",
+        "automaticSavingIsOptInAndThresholdCanBeChanged",
     },
     "ContactsHeaderInstrumentedTest": {
         "headerActionsAreAccessibleAndWorkOnBothWallpapers",

@@ -67,13 +67,15 @@ fun StickerAnimated(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
+    picker: Boolean = false,
 ) {
     if (file == null || !file.isFile) return
     if (com.vladimir.messenger.data.sticker.StickerLibrary.isWebmFile(file)) {
-        WebmStickerFrames(file = file, contentDescription = contentDescription, modifier = modifier, contentScale = contentScale)
+        WebmStickerFrames(file = file, contentDescription = contentDescription, modifier = modifier, contentScale = contentScale, picker = picker)
     } else {
         MotionImage(
             model = file,
+            sticker = true, picker = picker,
             contentDescription = contentDescription,
             contentScale = contentScale,
             modifier = modifier,
@@ -87,8 +89,10 @@ private fun WebmStickerFrames(
     contentDescription: String?,
     modifier: Modifier,
     contentScale: ContentScale,
+    picker: Boolean,
 ) {
-    val animate = com.vladimir.messenger.ui.motion.animationPreferences().media
+    val prefs = com.vladimir.messenger.ui.motion.animationPreferences()
+    val animate = if (picker) prefs.stickerPicker else prefs.stickerChat
     val path = file.absolutePath
     var frames by remember(path) { mutableStateOf(stickerFrameCache[path] ?: emptyList()) }
     LaunchedEffect(path, animate) {

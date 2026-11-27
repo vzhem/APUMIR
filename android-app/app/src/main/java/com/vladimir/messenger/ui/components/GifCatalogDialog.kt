@@ -293,6 +293,7 @@ fun GifCatalogBody(
                     ) {
                         if (preview != null) {
                             MotionImage(
+                                picker = true,
                                 model = java.io.File(preview),
                                 contentDescription = entry.displayName,
                                 contentScale = ContentScale.Crop,
@@ -331,6 +332,7 @@ fun GifCatalogBody(
                         val shown = thumb
                         if (shown != null) {
                             MotionImage(
+                                picker = true,
                                 model = shown,
                                 contentDescription = stringResource(R.string.gif_network_cd),
                                 contentScale = ContentScale.Crop,
@@ -361,6 +363,7 @@ fun GifCatalogBody(
                             },
                     ) {
                         MotionImage(
+                                picker = true,
                             model = item.preview,
                             contentDescription = item.id,
                             contentScale = ContentScale.Crop,

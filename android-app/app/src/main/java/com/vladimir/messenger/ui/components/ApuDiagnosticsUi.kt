@@ -1097,7 +1097,7 @@ fun ApuDiagnosticsActionButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.985f else 1f,
-        animationSpec = tween(durationMillis = 100),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 100 else 0),
         label = "apu-button-press",
     )
     val shape = RoundedCornerShape(16.dp)

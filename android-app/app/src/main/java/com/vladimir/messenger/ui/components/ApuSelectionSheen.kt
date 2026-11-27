@@ -15,8 +15,9 @@ import androidx.compose.ui.graphics.Color
 /** One short highlight per selection/click, never an idle animation loop. Apply after clipping. */
 fun Modifier.apuSelectionSheen(trigger: Any, active: Boolean = true): Modifier = composed {
     val progress = remember { Animatable(1f) }
-    LaunchedEffect(trigger, active) {
-        if (active && ValueAnimator.areAnimatorsEnabled()) {
+    val enabled = com.vladimir.messenger.ui.motion.animationPreferences().transitions
+    LaunchedEffect(trigger, active, enabled) {
+        if (active && enabled && ValueAnimator.areAnimatorsEnabled()) {
             progress.snapTo(0f)
             progress.animateTo(1f, tween(560))
         } else progress.snapTo(1f)

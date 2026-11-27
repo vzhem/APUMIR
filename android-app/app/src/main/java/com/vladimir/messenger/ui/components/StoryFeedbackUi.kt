@@ -158,7 +158,9 @@ private fun StoryReactionChip(
     // Animatable, а не animateFloatAsState: нужен толчок «сжался - отпружинил»,
     // как у значков в переписке, а не плавный переход между двумя значениями.
     val bounce = remember(item.emoji) { Animatable(0.75f) }
-    LaunchedEffect(item.emoji, item.count, item.mine) {
+    val reactionMotion = com.vladimir.messenger.ui.motion.animationPreferences().reactions
+    LaunchedEffect(item.emoji, item.count, item.mine, reactionMotion) {
+        if (!reactionMotion) { bounce.snapTo(1f); return@LaunchedEffect }
         bounce.snapTo(0.75f)
         bounce.animateTo(
             targetValue = 1f,

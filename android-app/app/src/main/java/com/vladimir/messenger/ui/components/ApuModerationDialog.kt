@@ -467,7 +467,7 @@ fun ApuMessageModerationDialog(
                             )
                         }
 
-                        AnimatedVisibility(visible = restrictionsExpanded) {
+                        AnimatedVisibility(visible = restrictionsExpanded, enter = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) androidx.compose.animation.fadeIn() else androidx.compose.animation.EnterTransition.None, exit = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) androidx.compose.animation.fadeOut() else androidx.compose.animation.ExitTransition.None) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 ApuSettingsDivider(startPadding = 14.dp)
                                 GroupPermissions.Member.entries.forEachIndexed { index, entry ->

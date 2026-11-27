@@ -266,7 +266,7 @@ fun MessengerNavGraph(
     onSupportLinkConsumed: () -> Unit = {},
 ) {
     // Р”Р»РёС‚РµР»СЊРЅРѕСЃС‚СЊ Р°РЅРёРјР°С†РёРё РїРµСЂРµС…РѕРґРѕРІ (РјСЃ)
-    val transitionDuration = 300
+    val transitionDuration = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 300 else 0
 
     // Приложение открыли по ссылке-приглашению в группу — ведём в «Группы».
     LaunchedEffect(initialGroupInvite) {

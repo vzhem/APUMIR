@@ -75,7 +75,7 @@ fun ChatDetailScreen(
     onJoinByLink: (link: String) -> Unit = {},
     viewModel: ChatDetailViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }
     com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
     var showWallpaper by remember { mutableStateOf(false) }
     if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
@@ -353,7 +353,7 @@ fun ChatDetailScreen(
             // Смахивание вправо работает как «Назад».
             .swipeBack(onBack = onBackClick),
     ) {
-        ChatWallpaper(scope = "direct:$chatId")
+        ChatWallpaper(scope = "direct:$chatId"); com.vladimir.messenger.ui.components.ChatSendGlow(wallpaperPulse)
         // Раунд 266: клавиатура не закрывает переписку - список сообщений
         // сжимается над клавиатурой, последние сообщения видны сразу.
         Scaffold(
@@ -418,11 +418,11 @@ fun ChatDetailScreen(
             MessageInputBar(
                 text         = uiState.inputText,
                 onTextChange = viewModel::onInputTextChanged,
-                onSend       = { viewModel.onSendMessage() },
+                onSend       = { val hasText = uiState.inputText.isNotBlank(); viewModel.onSendMessage(); if (hasText) wallpaperPulse++ },
                 onSendChoice = { choice ->
                     val sendAt = choice.sendAtMs
                     if (sendAt == null) {
-                        viewModel.onSendMessage(quiet = choice.quiet)
+                        val hasText = uiState.inputText.isNotBlank(); viewModel.onSendMessage(quiet = choice.quiet); if (hasText) wallpaperPulse++
                     } else {
                         val text = uiState.inputText.trim()
                         if (text.isNotEmpty()) {
@@ -654,7 +654,7 @@ fun ChatDetailScreen(
                             items = shownRows,
                             key   = { it.key },
                         ) { row ->
-                            Box(modifier = Modifier.fillMaxWidth().animateItem()) {
+                            Box(modifier = Modifier.fillMaxWidth().then(if (com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance) Modifier.animateItem() else Modifier)) {
                             val transfer = row.transfer
                             if (transfer != null) {
                                 FileTransferBubble(

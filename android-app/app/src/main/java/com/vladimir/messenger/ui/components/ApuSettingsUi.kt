@@ -380,7 +380,7 @@ fun ApuSettingsProgress(
 fun ApuProfileQuickAction(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .96f else 1f, spring(dampingRatio = .7f), label = "profile-action-press")
+    val scale by animateFloatAsState(if (pressed) .96f else 1f, if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) spring(dampingRatio = .7f) else androidx.compose.animation.core.snap(), label = "profile-action-press")
     var activation by remember { mutableIntStateOf(0) }
     val view = LocalView.current
     val shape = RoundedCornerShape(22.dp)

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.foundation.rememberScrollState
@@ -38,17 +39,33 @@ class AnimationSettingsInstrumentedTest {
         compose.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { AnimationSettingsCard() } }
         control(R.string.motion_all).performScrollTo().assertIsDisplayed().assertIsOff().performClick()
         control(R.string.motion_avatars).performScrollTo().assertIsOn()
-        control(R.string.motion_media).performScrollTo().assertIsOn().performClick()
+        control(R.string.motion_gif_chat).performScrollTo().assertIsOn().performClick()
         control(R.string.motion_all).performScrollTo().assertIsOff()
         compose.runOnIdle {
-            assertEquals(AnimationPreferences(decorations = true, avatars = true, media = false, storyAdvance = true), AnimationSettings.state.value)
+            assertEquals(AnimationPreferences.all(true).copy(gifChat = false), AnimationSettings.state.value)
             val prefs = context.getSharedPreferences("apu_animation_preferences", Context.MODE_PRIVATE)
             assertEquals(true, prefs.getBoolean("avatars", false))
-            assertEquals(false, prefs.getBoolean("media", true))
+            assertEquals(false, prefs.getBoolean("gif_chat", true))
         }
         control(R.string.motion_all).performScrollTo().performClick()
         control(R.string.motion_all).assertIsOn().performClick()
         control(R.string.motion_stories).performScrollTo().assertIsOff()
         compose.runOnIdle { assertEquals(AnimationPreferences.all(false), AnimationSettings.state.value) }
     }
+    @Test fun automaticSavingIsOptInAndThresholdCanBeChanged() {
+        original
+        AnimationSettings.set(context, AnimationPreferences())
+        compose.setContent { Column(Modifier.verticalScroll(rememberScrollState())) { AnimationSettingsCard() } }
+        control(R.string.motion_auto_saving).performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithText(context.getString(R.string.motion_battery_threshold, 30)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.motion_threshold_up)).performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.motion_battery_threshold, 31)).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(true, AnimationSettings.state.value.autoSaving)
+            assertEquals(31, AnimationSettings.state.value.batteryThreshold)
+            val prefs = context.getSharedPreferences("apu_animation_preferences", Context.MODE_PRIVATE)
+            assertEquals(31, prefs.getInt("battery_threshold", 0))
+        }
+    }
+
 }

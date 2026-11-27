@@ -3,6 +3,7 @@ package com.vladimir.messenger.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -11,6 +12,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -130,6 +133,9 @@ fun toScreenSpot(view: View, xInWindow: Float, yInWindow: Float): Pair<Float, Fl
 fun ReactionFlightOverlay() {
     val flight by ReactionFlight.current.collectAsStateWithLifecycle()
     val shown = flight ?: return
+    val enabled = com.vladimir.messenger.ui.motion.animationPreferences().reactions
+    LaunchedEffect(shown.id, enabled) { if (!enabled) ReactionFlight.clear(shown.id) }
+    if (!enabled) return
     val style = remember(shown.id) { ReactionFlight.styleFor(shown.emoji) }
 
     // Одна дорожка 0..1: по ней считаем и подъём, и качание, и прозрачность.
@@ -157,6 +163,19 @@ fun ReactionFlightOverlay() {
         }
         val startX = shown.startXPx - origin[0]
         val startY = shown.startYPx - origin[1]
+        // A handful of bounded, short-lived particles; no new jobs or message data.
+        if (shown.emoji in listOf("🎉", "❤️", "😍", "⭐", "🌟")) {
+            Canvas(Modifier.fillMaxSize()) {
+                val colors = listOf(Color(0xFFFFCF5A), Color(0xFFFF86A8), Color(0xFFE6BCFF))
+                repeat(8) { i ->
+                    val direction = (i - 3.5f) / 3.5f
+                    val x = startX + direction * size.width * 0.16f * t
+                    val y = startY - size.height * 0.28f * t + (i % 3) * 12.dp.toPx() * t
+                    drawCircle(colors[i % colors.size].copy(alpha = (1f - t).coerceIn(0f, 1f)),
+                        radius = 3.dp.toPx() * (1f - 0.5f * t), center = Offset(x, y))
+                }
+            }
+        }
         Text(
             text = shown.emoji,
             fontSize = 34.sp,

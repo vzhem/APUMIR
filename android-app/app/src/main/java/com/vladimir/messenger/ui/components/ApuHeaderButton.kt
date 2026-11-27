@@ -42,7 +42,7 @@ fun ApuHeaderButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.92f else 1f,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 110 else 0),
         label = "headerButtonScale",
     )
     val shape = androidx.compose.foundation.shape.CircleShape

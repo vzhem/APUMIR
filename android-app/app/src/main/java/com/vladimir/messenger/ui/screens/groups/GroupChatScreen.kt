@@ -1203,7 +1203,7 @@ fun GroupChatScreen(
                     }
                 }
                 items(shownMessages, key = { it.id }) { message ->
-                    Column(modifier = Modifier.fillMaxWidth().animateItem()) {
+                    Column(modifier = Modifier.fillMaxWidth().then(if (com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance) Modifier.animateItem() else Modifier)) {
                     if (message.id == unreadBoundaryMessageId && searchQuery.isBlank()) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -2694,9 +2694,9 @@ private fun NewTopicDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 // Раунд 258: превью значка «подпрыгивает» при смене, как в Telegram.
-                val iconPop = remember { androidx.compose.animation.core.Animatable(1f) }
-                androidx.compose.runtime.LaunchedEffect(icon) {
-                    iconPop.snapTo(1.25f)
+                val iconPop = remember { androidx.compose.animation.core.Animatable(1f) }; val iconMotion = com.vladimir.messenger.ui.motion.animationPreferences().transitions
+                androidx.compose.runtime.LaunchedEffect(icon, iconMotion) {
+                    if (!iconMotion) { iconPop.snapTo(1f); return@LaunchedEffect }; iconPop.snapTo(1.25f)
                     iconPop.animateTo(
                         1f,
                         androidx.compose.animation.core.spring(

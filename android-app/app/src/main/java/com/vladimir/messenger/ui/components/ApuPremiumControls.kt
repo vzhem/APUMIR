@@ -54,12 +54,12 @@ fun ApuPremiumFloatingActionButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.94f else 1f,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 110 else 0),
         label = "apu-fab-press",
     )
     val elevation by animateDpAsState(
         targetValue = if (pressed && enabled) 4.dp else 12.dp,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 110 else 0),
         label = "apu-fab-elevation",
     )
     Box(
@@ -100,7 +100,7 @@ fun ApuPremiumSwitch(
     val interaction = remember { MutableInteractionSource() }
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 23.dp else 3.dp,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 180 else 0),
         label = "apu-switch-thumb",
     )
     Box(

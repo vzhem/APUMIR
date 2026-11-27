@@ -52,17 +52,14 @@ internal fun SplashCoreScene(modifier: Modifier = Modifier) {
             )?.asImageBitmap()
         }
     }
-    val transition = rememberInfiniteTransition(label = "splash-orbits")
-    // Compose respects the system animation-duration scale, including disabled animations.
-    val cycle = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(12_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "splash-orbit-cycle",
-    )
+    val cycle = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) {
+        val transition = rememberInfiniteTransition(label = "splash-orbits")
+        transition.animateFloat(
+            initialValue = 0f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(animation = tween(12_000, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+            label = "splash-orbit-cycle",
+        )
+    } else androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
 
     Box(
         modifier = modifier

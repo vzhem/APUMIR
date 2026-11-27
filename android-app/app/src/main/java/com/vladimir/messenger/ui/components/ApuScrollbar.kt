@@ -67,7 +67,7 @@ fun BoxScope.ApuScrollbar(
     // заметить, куда он приехал. В покое гаснет и не закрывает содержимое.
     val alpha by animateFloatAsState(
         targetValue = if (state.isScrollInProgress) 0.6f else 0f,
-        animationSpec = tween(durationMillis = if (state.isScrollInProgress) 120 else 900),
+        animationSpec = tween(durationMillis = if (!com.vladimir.messenger.ui.motion.animationPreferences().transitions) 0 else if (state.isScrollInProgress) 120 else 900),
         label = "apu-scrollbar-alpha",
     )
     if (alpha <= 0.01f) return

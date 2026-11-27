@@ -1,0 +1,31 @@
+package com.vladimir.messenger.ui.motion
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AnimationPreferencesTest {
+    @Test fun defaultsAreStaticAndAutomaticSavingRequiresConsent() {
+        val defaults = AnimationPreferences()
+        assertEquals(AnimationPreferences.all(false), defaults)
+        assertFalse(defaults.autoSaving)
+        assertEquals(30, defaults.batteryThreshold)
+    }
+
+    @Test fun savingAppliesAtChosenThresholdWithoutOverwritingChoices() {
+        val chosen = AnimationPreferences.all(true).copy(autoSaving = true, batteryThreshold = 30)
+        assertTrue(chosen.effective(31).allEnabled)
+        assertFalse(chosen.effective(30).allEnabled)
+        assertEquals(chosen.withAllEffects(false), chosen.effective(0))
+        assertEquals(chosen, chosen.effective(31))
+        assertEquals(chosen, chosen.effective(null))
+        assertTrue(chosen.copy(autoSaving = false).effective(1).allEnabled)
+        assertFalse(chosen.copy(batteryThreshold = 50).effective(50).allEnabled)
+    }
+
+    @Test fun presetsDoNotAlterBatteryPreferences() {
+        val chosen = AnimationPreferences(autoSaving = true, batteryThreshold = 42)
+        assertEquals(chosen.copy(autoSaving = true, batteryThreshold = 42), chosen.withAllEffects(true).withAllEffects(false))
+    }
+}

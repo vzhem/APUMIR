@@ -34,6 +34,7 @@ import java.io.File
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun VideoAvatarPlayback(path: String, circle: Boolean, onLoadingFinished: () -> Unit = {}) {
+    if (!rememberAvatarVideoPermit()) return
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val loadingFinished by rememberUpdatedState(onLoadingFinished)

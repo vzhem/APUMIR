@@ -66,6 +66,7 @@ fun OnboardingScreen(
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val motion = com.vladimir.messenger.ui.motion.animationPreferences().transitions
 
     // Переходим дальше когда онбординг завершён
     LaunchedEffect(uiState.step) {
@@ -95,7 +96,7 @@ fun OnboardingScreen(
             AnimatedContent(
                 targetState   = uiState.step,
                 transitionSpec = {
-                    fadeIn(tween(400)) togetherWith fadeOut(tween(200))
+                    fadeIn(tween(if (motion) 400 else 0)) togetherWith fadeOut(tween(if (motion) 200 else 0))
                 },
                 label = "onboarding_step"
             ) { step ->
@@ -492,13 +493,7 @@ private fun EnterNameStep(
 // =============================================================================
 @Composable
 private fun GeneratingStep() {
-    val infiniteTransition = rememberInfiniteTransition(label = "generating")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue   = 0f,
-        targetValue    = 360f,
-        animationSpec  = infiniteRepeatable(tween(2000, easing = LinearEasing)),
-        label          = "rotation"
-    )
+    val motion = com.vladimir.messenger.ui.motion.animationPreferences().transitions
 
     Column(
         modifier = Modifier
@@ -549,6 +544,7 @@ private fun GeneratingStep() {
 
         AnimatedContent(
             targetState = currentStep,
+            transitionSpec = { fadeIn(tween(if (motion) 220 else 0)) togetherWith fadeOut(tween(if (motion) 220 else 0)) },
             label       = "step_text"
         ) { step ->
             Text(

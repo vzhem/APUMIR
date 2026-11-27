@@ -596,6 +596,7 @@ private fun StickerSection(
                 }
                 if (localSticker != null) {
                     StickerAnimated(
+                        picker = true,
                         file = localSticker,
                         contentDescription = item.name,
                         contentScale = ContentScale.Fit,
@@ -607,6 +608,7 @@ private fun StickerSection(
                 } else if (thumb != null) {
                     MotionImage(
                         model = thumb,
+                        sticker = true, picker = true,
                         contentDescription = item.name,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -684,6 +686,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.rowStickers(
             if (fileOk) {
                 // Раунд 170: анимированные стикеры (gif/webp/webm) живут в сетке.
                 StickerAnimated(
+                    picker = true,
                     file = entry.file,
                     contentDescription = entry.name,
                     contentScale = ContentScale.Fit,
@@ -702,6 +705,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.rowStickers(
                 if (thumb != null) {
                     MotionImage(
                         model = thumb,
+                        sticker = true, picker = true,
                         contentDescription = entry.name,
                         contentScale = ContentScale.Fit,
                         alpha = 0.45f,
