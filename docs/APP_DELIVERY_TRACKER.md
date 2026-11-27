@@ -1,12 +1,12 @@
-> **Текущий выпуск:** [v11.74.575](https://github.com/vzhem/APUMIR/releases/tag/v11.74.575) (Latest,
-> commit `c198cb8b270ac8f887eb55c2cb83784a03320685`). Tag-build
-> [`45813326231`](https://github.com/vzhem/APUMIR/actions/runs/45813326231) прошёл: 2 396 JVM-тестов,
-> оба APK, подписи и девять feature packs собраны. Независимая проверка draft-assets,
-> контрольных сумм и совместимости подписи [`45817567899`](https://github.com/vzhem/APUMIR/actions/runs/45817567899)
-> прошла до публикации; синхронизация сайта и проверка фактических публичных байтов
-> [`45819857371`](https://github.com/vzhem/APUMIR/actions/runs/45819857371) тоже завершились успешно.
-> Эффект на батарею не подтверждён; диагноз и ограничения замеров см. ниже и в
-> `docs/DEVICE_LOAD_AUDIT.md`.
+> **Текущий выпуск:** [v11.74.576](https://github.com/vzhem/APUMIR/releases/tag/v11.74.576) (Latest,
+> commit `4b70d1f808c9addfbc1b74efba8a2b45d5aba26f`). Tag-build
+> [`45892402352`](https://github.com/vzhem/APUMIR/actions/runs/45892402352) и независимая
+> проверка закрытого черновика [`45925947376`](https://github.com/vzhem/APUMIR/actions/runs/45925947376)
+> прошли. Публикация сайта [`45926062097`](https://github.com/vzhem/APUMIR/actions/runs/45926062097)
+> успешна; независимая проверка публичного сайта запущена отдельно. Нагрузка и
+> доставка на реальных телефонах ещё не проверены; push по-прежнему выключен.
+>
+> **Предыдущий выпуск:** [v11.74.575](https://github.com/vzhem/APUMIR/releases/tag/v11.74.575).
 
 > **Предыдущий выпуск:** [v11.74.573](https://github.com/vzhem/APUMIR/releases/tag/v11.74.573).
 > Тег v11.74.574 оставлен неизменным: его tag-build не обнаружил JVM-тестов и не создал APK;
