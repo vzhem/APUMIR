@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.chat
 
+import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import com.vladimir.messenger.ui.components.messageAppearance
 import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ConversationHeader
@@ -80,7 +81,6 @@ fun ChatDetailScreen(
     var showWallpaper by remember { mutableStateOf(false) }
     if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
         scope = "direct:$chatId", onDismiss = { showWallpaper = false })
-
     val scheduledAll by com.vladimir.messenger.data.schedule.ScheduledSendStore.items.collectAsStateWithLifecycle()
     val storeContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(storeContext) {
@@ -583,7 +583,7 @@ fun ChatDetailScreen(
                                     val pinnedIndex = chatRows.indexOfFirst { it.message?.id == m.id }
                                     val rowModifier = if (pinnedIndex >= 0) {
                                         Modifier.fillMaxWidth().clickable {
-                                            feedScope.launch { listState.animateScrollToItem(pinnedIndex) }
+                                            feedScope.launch { listState.scrollToItemWithMotion(pinnedIndex) }
                                         }
                                     } else {
                                         Modifier.fillMaxWidth()

@@ -1,7 +1,7 @@
 package com.vladimir.messenger.ui.screens.channels
 
+import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import com.vladimir.messenger.ui.components.ApuBackButton
-
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
 import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.R
@@ -607,7 +607,7 @@ fun ChannelScreen(
                                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                         modifier = if (pinnedIndex >= 0) {
                                             Modifier.fillMaxWidth().clickable {
-                                                feedScope.launch { listState.animateScrollToItem(pinnedIndex) }
+                                                feedScope.launch { listState.scrollToItemWithMotion(pinnedIndex) }
                                             }
                                         } else {
                                             Modifier.fillMaxWidth()

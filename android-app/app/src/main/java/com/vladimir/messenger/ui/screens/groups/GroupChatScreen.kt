@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.groups
 
+import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import com.vladimir.messenger.ui.components.ApuBackButton
 
 // Группа: горизонтальные темы под шапкой, переписка на всю ширину.
@@ -675,7 +676,7 @@ fun GroupChatScreen(
                 previousLastMessageId = last.id
                 if (previousId != null && previousId != last.id && last.isFromMe) {
                     val offset = if (uiState.moreComments > 0) 1 else 0
-                    feedListState.animateScrollToItem(offset + uiState.messages.size - 1)
+                    feedListState.scrollToItemWithMotion(offset + uiState.messages.size - 1)
                 }
             }
             val feedRemaining by remember(uiState.messages.size, uiState.moreComments) {
@@ -701,7 +702,7 @@ fun GroupChatScreen(
                     return
                 }
                 val offset = if (uiState.moreComments > 0) 1 else 0
-                feedScope.launch { feedListState.animateScrollToItem(offset + index) }
+                feedScope.launch { feedListState.scrollToItemWithMotion(offset + index) }
             }
 
     // Владелец 2026-11-18: низ экрана выглядел срезанным - поле ввода и
@@ -1014,7 +1015,7 @@ fun GroupChatScreen(
                                 val rowModifier = if (pinnedIndex >= 0) {
                                     Modifier.fillMaxWidth().clickable {
                                         feedScope.launch {
-                                            feedListState.animateScrollToItem(pinnedIndex)
+                                            feedListState.scrollToItemWithMotion(pinnedIndex)
                                         }
                                     }
                                 } else {
@@ -1383,7 +1384,7 @@ fun GroupChatScreen(
                         .apuPremiumThread(shape = RoundedCornerShape(16.dp), inset = 14.dp)
                         .clickable {
                             feedScope.launch {
-                                feedListState.animateScrollToItem(lastIndex.coerceAtLeast(0))
+                                feedListState.scrollToItemWithMotion(lastIndex.coerceAtLeast(0))
                             }
                         }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -1917,7 +1918,7 @@ private fun TopicTabs(
     val state = rememberLazyListState()
     val selectedIndex = topics.indexOfFirst { it.id == currentTopicId }
     LaunchedEffect(currentTopicId, selectedIndex) {
-        if (selectedIndex >= 0) state.animateScrollToItem(selectedIndex)
+        if (selectedIndex >= 0) state.scrollToItemWithMotion(selectedIndex)
     }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)

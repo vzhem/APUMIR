@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.saved
 
+import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import com.vladimir.messenger.ui.components.ApuSettingsHeader
 import com.vladimir.messenger.ui.components.ApuBackButton
 
@@ -278,7 +279,7 @@ fun SavedScreen(
                                 onTap = { id ->
                                     val idx = uiState.items.indexOfFirst { it.id == id }
                                     if (idx >= 0) scope.launch {
-                                        scrollState.animateScrollToItem(idx)
+                                        scrollState.scrollToItemWithMotion(idx)
                                     }
                                 },
                                 onUnpin = { viewModel.togglePin(it) },

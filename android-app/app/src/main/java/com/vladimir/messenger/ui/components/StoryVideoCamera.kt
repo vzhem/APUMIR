@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.components
 
+import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import android.Manifest
 import android.content.pm.PackageManager
 import android.util.Log
@@ -751,7 +752,7 @@ private fun StoryFilterPicker(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Частей много, ряд прокручивается. Выбранная часть всегда в поле зрения.
         val partsState = rememberLazyListState()
-        LaunchedEffect(part) { partsState.animateScrollToItem(FilterPart.entries.indexOf(part)) }
+        LaunchedEffect(part) { partsState.scrollToItemWithMotion(FilterPart.entries.indexOf(part)) }
         LazyRow(
             state = partsState,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
