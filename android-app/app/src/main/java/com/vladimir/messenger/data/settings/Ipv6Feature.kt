@@ -19,4 +19,7 @@ package com.vladimir.messenger.data.settings
 object Ipv6Feature {
     /** Показывать ли раздел IPv6 в настройках и применять ли IPv6-прокси. */
     const val AVAILABLE: Boolean = false
+
+    /** Only controls the direct-transport switch in the network dialog; it does not change IPv6 routing. */
+    const val SHOW_DIRECT_TRANSPORT_SWITCH: Boolean = false
 }

@@ -16,6 +16,9 @@ EXPECTED = {
         "videoStoryStopIsOptInIndependentAndPersists",
         "stoppedVideoShowsFallbackAndCanBePlayedOnce",
     },
+    "MessagesNetworkDialogInstrumentedTest": {
+        "ipv6SwitchIsHiddenWithoutChangingSavedPolicy",
+    },
     "DirectMessageDeletionInstrumentedTest": {
         "incomingCanOnlyBeDeletedLocally",
         "outgoingStillOffersBothDeletionChoices",

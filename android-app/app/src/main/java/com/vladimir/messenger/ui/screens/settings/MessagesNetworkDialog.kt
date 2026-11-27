@@ -57,7 +57,6 @@ fun MessagesNetworkDialog(
     // по нажатию, поэтому поток состояния здесь не нужен.
     var relayOnly by remember { mutableStateOf(NetworkPathSettings.relayOnly(context)) }
     var saveTraffic by remember { mutableStateOf(NetworkPathSettings.saveTraffic(context)) }
-    var ipv6 by remember { mutableStateOf(NetworkPathSettings.ipv6Enabled(context)) }
     // Свой брокер: хранится в prefs, применяется сразу (см. BrokerSettings).
     var ownBroker by remember { mutableStateOf(BrokerSettings.text(context)) }
     var editingBroker by remember { mutableStateOf(false) }
@@ -109,15 +108,19 @@ fun MessagesNetworkDialog(
                         NetworkPathSettings.setSaveTraffic(context, it)
                     },
                 )
-                PathSwitchRow(
-                    title = stringResource(R.string.settings_network_ipv6_title),
-                    subtitle = stringResource(R.string.settings_network_ipv6_sub),
-                    checked = ipv6,
-                    onCheckedChange = {
-                        ipv6 = it
-                        NetworkPathSettings.setIpv6Enabled(context, it)
-                    },
-                )
+                // Hide only the control; retain the person's saved direct-network policy.
+                if (com.vladimir.messenger.data.settings.Ipv6Feature.SHOW_DIRECT_TRANSPORT_SWITCH) {
+                    var ipv6 by remember { mutableStateOf(NetworkPathSettings.ipv6Enabled(context)) }
+                    PathSwitchRow(
+                        title = stringResource(R.string.settings_network_ipv6_title),
+                        subtitle = stringResource(R.string.settings_network_ipv6_sub),
+                        checked = ipv6,
+                        onCheckedChange = {
+                            ipv6 = it
+                            NetworkPathSettings.setIpv6Enabled(context, it)
+                        },
+                    )
+                }
                 BrokerRow(
                     value = ownBroker,
                     onChange = { editingBroker = true },

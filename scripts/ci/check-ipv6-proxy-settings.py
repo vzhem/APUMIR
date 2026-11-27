@@ -93,6 +93,17 @@ class Ipv6ProxySettingsContract(unittest.TestCase):
             settings.count("com.vladimir.messenger.data.settings.Ipv6Feature.AVAILABLE"), 3
         )
 
+    def test_direct_transport_switch_is_hidden_without_disabling_ipv6(self):
+        feature = read(JAVA / "data/settings/Ipv6Feature.kt")
+        dialog = read(JAVA / "ui/screens/settings/MessagesNetworkDialog.kt")
+        policy = read(JAVA / "data/swarm/NetworkPathSettings.kt")
+        self.assertIn("const val SHOW_DIRECT_TRANSPORT_SWITCH: Boolean = false", feature)
+        guard = dialog.index("if (com.vladimir.messenger.data.settings.Ipv6Feature.SHOW_DIRECT_TRANSPORT_SWITCH)")
+        self.assertLess(guard, dialog.index("R.string.settings_network_ipv6_title"))
+        self.assertLess(guard, dialog.index("NetworkPathSettings.setIpv6Enabled"))
+        self.assertNotIn("SHOW_DIRECT_TRANSPORT_SWITCH", policy)
+        self.assertIn("RustBridge.setIpv6Enabled(ipv6Enabled(app))", policy)
+
     def test_proxy_reapplication_does_not_masquerade_as_a_network_change(self):
         settings = read(JAVA / "data/swarm/Ipv6NetworkSettings.kt")
         runtime = read(JAVA / "data/swarm/Ipv6ProxyRuntime.kt")
