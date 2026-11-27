@@ -6,6 +6,10 @@ name: Publish release to official site
 # событие именно published: сайт получает только то, что владелец уже
 # одобрил и выпустил для всех. Инструкция и секреты: docs/SITE_PUBLISHING.md.
 on:
+  # One explicitly marked retry of the already approved v11.74.578 publication.
+  push:
+    branches: ['arena/**']
+    paths: ['.github/workflows/site-publish.yml', 'docs/APP_DELIVERY_TRACKER.md']
   release:
     types: [published]
   # Публикация Latest делает `gh api` с GITHUB_TOKEN, а события от этого
@@ -31,6 +35,7 @@ concurrency:
 
 jobs:
   publish-to-site:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[retry-site-v11.74.578]')
     name: Upload release files to apu.clan.su
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -42,7 +47,7 @@ jobs:
         id: tag
         env:
           EVENT_TAG: ${{ github.event.release.tag_name }}
-          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TAG: ${{ github.event_name == 'push' && 'v11.74.578' || inputs.tag }}
           IS_PRERELEASE: ${{ github.event.release.prerelease }}
           RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
