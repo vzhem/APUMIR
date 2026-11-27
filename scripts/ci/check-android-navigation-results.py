@@ -16,6 +16,9 @@ EXPECTED = {
         "videoStoryStopIsOptInIndependentAndPersists",
         "stoppedVideoShowsFallbackAndCanBePlayedOnce",
     },
+    "ChatDateSeparatorInstrumentedTest": {
+        "headersAppearOncePerDayIncludingTodayYesterdayAndOlderDates",
+    },
     "ContactsHeaderInstrumentedTest": {
         "headerActionsAreAccessibleAndWorkOnBothWallpapers",
     },

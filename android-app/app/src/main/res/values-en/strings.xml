@@ -1584,6 +1584,7 @@
     <string name="presence_pattern_time">HH:mm</string>
     <string name="presence_pattern_date">d MMMM \'at\' HH:mm</string>
     <string name="presence_pattern_date_year">d MMMM yyyy \'at\' HH:mm</string>
+    <string name="msg_today">Today</string>
     <string name="msg_yesterday">Yesterday</string>
     <string name="net_status_connected">Connected</string>
     <string name="period_daily">every day</string>

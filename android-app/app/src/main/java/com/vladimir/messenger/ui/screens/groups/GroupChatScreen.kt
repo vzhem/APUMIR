@@ -61,6 +61,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -1140,7 +1141,7 @@ fun GroupChatScreen(
             // (или внизу, если всё прочитано), ниже - остальные непрочитанные.
             // Строка поиска над лентой: фильтрует сообщения по тексту.
             val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(uiState.groupId to uiState.selectedTopicId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, uiState.selectedTopicId != null && uiState.loadedMessagesTopicId == uiState.selectedTopicId)
-            val shownMessages = remember(uiState.messages, searchQuery, textColorRevision) {
+            val dateRevision = com.vladimir.messenger.ui.components.rememberChatDateRevision(); val shownMessages = remember(uiState.messages, searchQuery, textColorRevision) {
                 val colourVisible = uiState.messages.filter { message ->
                     com.vladimir.messenger.data.textcolor.TextColorSettingsStore
                         .allowsMessage(textColorContext, message.textColor)
@@ -1205,8 +1206,8 @@ fun GroupChatScreen(
                         )
                     }
                 }
-                items(shownMessages, key = { it.id }) { message ->
-                    Column(modifier = Modifier.fillMaxWidth().messageAppearance(message.id in recentIds)) {
+                itemsIndexed(shownMessages, key = { _, message -> message.id }) { index, message ->
+                    Column(modifier = Modifier.fillMaxWidth()) { com.vladimir.messenger.ui.components.ChatDateSeparator(message.timestamp, shownMessages.getOrNull(index - 1)?.timestamp, dateRevision); Column(modifier = Modifier.fillMaxWidth().messageAppearance(message.id in recentIds)) {
                     if (message.id == unreadBoundaryMessageId && searchQuery.isBlank()) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1334,7 +1335,7 @@ fun GroupChatScreen(
                         onQuoteClick = { targetId -> scrollToMessage(targetId) },
                     )
                     } // Message bubble box
-                    } // Message row column
+                    } } // Message row columns
                 } // LazyColumn items
             } // LazyColumn
 

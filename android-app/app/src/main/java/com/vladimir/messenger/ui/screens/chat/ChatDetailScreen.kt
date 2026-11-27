@@ -23,7 +23,7 @@ import com.vladimir.messenger.ui.components.swipeBack
 import androidx.compose.foundation.layout.*
 import com.vladimir.messenger.ui.components.ChatWallpaper
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -627,7 +627,7 @@ fun ChatDetailScreen(
                             (row.message?.content ?: "").contains(searchQuery.trim(), ignoreCase = true)
                         }
                     }
-                    ChatLatestMessageScrollEffect(
+                    val dateRevision = com.vladimir.messenger.ui.components.rememberChatDateRevision(); ChatLatestMessageScrollEffect(
                         listState, uiState.scrollToBottom,
                         if (rowsSnapshot?.messages === uiState.messages && rowsSnapshot?.transfers === uiState.transfers) shownRows.size else 0,
                         viewModel::onScrolledToBottom,
@@ -649,11 +649,11 @@ fun ChatDetailScreen(
                         contentPadding = PaddingValues(vertical = 8.dp),
                         reverseLayout  = false,
                     ) {
-                        items(
+                        itemsIndexed(
                             items = shownRows,
-                            key   = { it.key },
-                        ) { row ->
-                            Box(modifier = Modifier.fillMaxWidth().messageAppearance(row.message?.id?.let { it in recentIds } == true)) {
+                            key   = { _, row -> row.key },
+                        ) { index, row ->
+                            Column { com.vladimir.messenger.ui.components.ChatDateSeparator(row.orderMs, shownRows.getOrNull(index - 1)?.orderMs, dateRevision); Box(modifier = Modifier.fillMaxWidth().messageAppearance(row.message?.id?.let { it in recentIds } == true)) {
                             val transfer = row.transfer
                             if (transfer != null) {
                                 FileTransferBubble(
@@ -892,7 +892,7 @@ fun ChatDetailScreen(
                                 }
                                 }
                             }
-                        }
+                        } }
                         }
                     }
                     } // Раунд 246: закрыли Column «закреп + лента».
