@@ -42,7 +42,13 @@ EXPECTED_NOTIFICATION = {
     "backupMergeRollsBackEveryTableWhenAnInsertFails",
     "stagedBackupSanitizerReadsWalAndLeavesTheOriginalUntouched",
 }
-EXPECTED = {CLASS: EXPECTED_NOTIFICATION, INCOMING_CLASS: {
+EXPECTED = {"com.vladimir.messenger.ui.screens.feedback.FeedbackScreenInstrumentedTest": {
+    "screenShowsRecipientAndEnablesDraftAfterComment",
+}, "com.vladimir.messenger.util.FeedbackMailInstrumentedTest": {
+    "draftWithTextAndAttachmentsHasRecipientAndReadableUris",
+    "missingAttachmentsFailInsteadOfBeingSilentlyOmitted",
+    "mediaCopiesStayBoundedAndPreserveType",
+}, CLASS: EXPECTED_NOTIFICATION, INCOMING_CLASS: {
     "rowPreviewUnreadAndNotificationCommitOnceAcrossReopen",
     "concurrentDuplicatesAndConflictingSenderNeverModifyTheWinner",
     "suppressedOrMissingChatDoesNotLeaveAnOrphanOrNotification",
