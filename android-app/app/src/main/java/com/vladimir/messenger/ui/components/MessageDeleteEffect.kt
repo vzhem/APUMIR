@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
 import android.view.View
+import android.view.ViewGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -30,7 +31,7 @@ import kotlin.math.min
 import kotlin.random.Random
 
 /** A short, local-only visual. It never delays or performs deletion or network work. */
-internal class MessageDeleteEffect(private val root: View) {
+internal class MessageDeleteEffect(private val root: ViewGroup) {
     private data class Bubble(val bounds: Rect, val color: Int)
     private val visible = mutableMapOf<String, Bubble>()
     private var animation: ValueAnimator? = null
@@ -102,7 +103,7 @@ internal class MessageDeleteEffect(private val root: View) {
 
 @Composable
 internal fun rememberMessageDeleteEffect(key: Any?): MessageDeleteEffect {
-    val root = LocalView.current.rootView
+    val root = LocalView.current.rootView as ViewGroup
     val owner = LocalLifecycleOwner.current
     val effect = remember(root, key) { MessageDeleteEffect(root) }
     val enabled = animationPreferences().deleteParticles
