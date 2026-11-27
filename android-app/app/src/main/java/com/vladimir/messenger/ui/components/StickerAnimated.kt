@@ -40,6 +40,9 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /** Максимальный размер кадра стикера: экономим память в сетках и лентах. */
 private const val STICKER_FRAME_SIZE = 256
@@ -69,7 +72,7 @@ fun StickerAnimated(
     if (com.vladimir.messenger.data.sticker.StickerLibrary.isWebmFile(file)) {
         WebmStickerFrames(file = file, contentDescription = contentDescription, modifier = modifier, contentScale = contentScale)
     } else {
-        AsyncImage(
+        MotionImage(
             model = file,
             contentDescription = contentDescription,
             contentScale = contentScale,
@@ -85,16 +88,17 @@ private fun WebmStickerFrames(
     modifier: Modifier,
     contentScale: ContentScale,
 ) {
+    val animate = com.vladimir.messenger.ui.motion.animationPreferences().media
     val path = file.absolutePath
     var frames by remember(path) { mutableStateOf(stickerFrameCache[path] ?: emptyList()) }
-    LaunchedEffect(path) {
-        if (frames.isEmpty()) {
+    LaunchedEffect(path, animate) {
+        if (frames.isEmpty() || (animate && frames.size == 1)) {
             val cached = stickerFrameCache[path]
             if (cached != null) {
                 frames = cached
             } else {
-                val extracted = withContext(Dispatchers.IO) { extractWebmFrames(file) }
-                if (extracted.isNotEmpty()) {
+                val extracted = withContext(Dispatchers.IO) { extractWebmFrames(file, animate) }
+                if (animate && extracted.isNotEmpty()) {
                     trimStickerFrameCache()
                     stickerFrameCache[path] = extracted
                 }
@@ -104,10 +108,14 @@ private fun WebmStickerFrames(
     }
     if (frames.isEmpty()) return
     var index by remember(path) { mutableIntStateOf(0) }
-    LaunchedEffect(path, frames.size) {
-        while (true) {
-            delay(STICKER_FRAME_DELAY_MS)
-            index = (index + 1) % frames.size
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(path, frames.size, animate, owner) {
+        if (!animate) { index = 0; return@LaunchedEffect }
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(STICKER_FRAME_DELAY_MS)
+                index = (index + 1) % frames.size
+            }
         }
     }
     Image(
@@ -127,7 +135,7 @@ private fun trimStickerFrameCache() {
 }
 
 /** Извлечь кадры видео-стикера: равномерно по длине, с прозрачным фоном. */
-private fun extractWebmFrames(src: File): List<Bitmap> {
+private fun extractWebmFrames(src: File, animate: Boolean): List<Bitmap> {
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(src.absolutePath)
@@ -135,9 +143,8 @@ private fun extractWebmFrames(src: File): List<Bitmap> {
             .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
             ?.toLongOrNull() ?: return emptyList()
         if (durationMs <= 0L) return emptyList()
-        val count = (durationMs / STICKER_FRAME_DELAY_MS)
-            .coerceIn(4L, 12L)
-            .toInt()
+        val count = if (animate) (durationMs / STICKER_FRAME_DELAY_MS)
+            .coerceIn(4L, 12L).toInt() else 1
         val frames = ArrayList<Bitmap>(count)
         for (i in 0 until count) {
             val atUs = durationMs * 1000L * i / count

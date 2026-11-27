@@ -2585,4 +2585,16 @@ The file is not on this phone</string>
     <string name="chat_clear_peer_queued">Clear request queued. It will take effect for the other person after delivery.</string>
     <string name="chat_clear_peer_empty">There are no messages on this device to include in the request.</string>
     <string name="chat_clear_peer_error">Could not queue the clear request. Please try again.</string>
+    <string name="motion_settings_title">Motion and battery</string>
+    <string name="motion_settings_hint">Animations can use more battery. Settings apply on this device.</string>
+    <string name="motion_all">All these effects</string>
+    <string name="motion_all_hint">Turn all the effects listed here on or off</string>
+    <string name="motion_decorations">Animated decorations</string>
+    <string name="motion_decorations_hint">Shine, icons, rings, medals and placeholders</string>
+    <string name="motion_avatars">Video avatars</string>
+    <string name="motion_avatars_hint">Play video avatars in visible lists and profiles</string>
+    <string name="motion_stories">Auto-advance stories</string>
+    <string name="motion_stories_hint">Automatically show the next story</string>
+    <string name="motion_media">GIFs and stickers</string>
+    <string name="motion_media_hint">Play animated images; otherwise show the first frame</string>
 </resources>

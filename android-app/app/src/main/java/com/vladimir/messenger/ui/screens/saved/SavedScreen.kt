@@ -435,7 +435,7 @@ fun SavedScreen(
                                         .height(86.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    coil.compose.AsyncImage(
+                                    com.vladimir.messenger.ui.components.MotionImage(
                                         model = entry.file,
                                         contentDescription = entry.name,
                                         contentScale = ContentScale.Fit,

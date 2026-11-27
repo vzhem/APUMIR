@@ -274,7 +274,7 @@ private fun ZoomablePhoto(
         contentAlignment = Alignment.Center,
     ) {
         if (isAnimatedGif) {
-            AsyncImage(
+            MotionImage(
                 model = (source as PhotoSource.File).path,
                 contentDescription = "GIF",
                 contentScale = ContentScale.Fit,

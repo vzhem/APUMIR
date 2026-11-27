@@ -24,8 +24,9 @@ fun ShinyEmoji(
 ) {
     // Статичный глянец: эмодзи может быть много в одном окне, бесконечная
     // пульсация каждого держала бы кадр даже в полном простое.
-    val pulse = 1f
-    val shine = 0f
+    val phase = com.vladimir.messenger.ui.motion.decorativePhase(0f, 4200)
+    val pulse = 1f + 0.05f * kotlin.math.sin(phase * 2f * kotlin.math.PI.toFloat())
+    val shine = kotlin.math.sin(phase * 2f * kotlin.math.PI.toFloat())
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,

@@ -74,7 +74,7 @@ private val GoldEdge = Color(0xFFFFF6D5)
 fun VipRing(modifier: Modifier = Modifier) {
     // Кольцо металлическое и в покое: фаза за пределами волны блеска,
     // поэтому список VIP-аватарок не запрашивает кадры без действия человека.
-    val lap = 2f
+    val lap = com.vladimir.messenger.ui.motion.decorativePhase(2f, 9000) * 3.6f
 
     Canvas(modifier) {
         val stroke = VipRingWidth.toPx()
@@ -196,7 +196,7 @@ fun PeerAvatar(
             }
             // Видеокружок собеседника поверх постера: пока ролик не приехал
             // (или его убрали), крутится нечего и слой просто не рисуется.
-            PeerVideoAvatarLayer(peerId = peerId, playVideo = playVideo)
+            PeerVideoAvatarLayer(peerId = peerId, playVideo = playVideo || com.vladimir.messenger.ui.motion.animationPreferences().avatars)
         }
         if (vip) {
             VipRing(Modifier.matchParentSize())
@@ -212,7 +212,7 @@ fun PeerAvatar(
  */
 @Composable
 private fun PeerVideoAvatarLayer(peerId: String?, playVideo: Boolean) {
-    if (peerId.isNullOrBlank()) return
+    if (peerId.isNullOrBlank() || !com.vladimir.messenger.ui.motion.animationPreferences().avatars) return
     val context = LocalContext.current
     val version by PeerVideoAvatarStore.changed.collectAsStateWithLifecycle()
     val video = remember(peerId, version) { PeerVideoAvatarStore.fileFor(context, peerId) }

@@ -236,7 +236,8 @@ private fun PickerEmoji(
 
     // Свой значок выделен размером и золотой рамкой, но не дышит постоянно:
     // открытая палитра реакций не должна греть телефон в простое.
-    val pulseScale = if (isMine) 1.12f else 1f
+    val phase = if (isMine) com.vladimir.messenger.ui.motion.decorativePhase(0f, 4000) else 0f
+    val pulseScale = if (isMine) 1.12f + 0.05f * kotlin.math.sin(phase * 2f * kotlin.math.PI.toFloat()) else 1f
     val tilt = 0f
 
     Text(

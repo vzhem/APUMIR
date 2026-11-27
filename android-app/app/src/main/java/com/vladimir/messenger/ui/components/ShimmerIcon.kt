@@ -67,7 +67,7 @@ fun ShimmerIcon(
 ) {
     // Покой: металлический градиент и блик на месте, но значок не
     // перерисовывается каждый кадр, пока меню просто открыто.
-    val shift = 0.35f
+    val shift = com.vladimir.messenger.ui.motion.decorativePhase(0.35f, durationMs)
     val glare = 0.5f
 
     Icon(

@@ -485,7 +485,9 @@ fun StoryViewerDialog(
     // Зритель, который был офлайн или открыл историю первым, просит сводку
     // откликов у автора. Просьба ограничена по частоте правилами очереди.
     LaunchedEffect(current.id) { onStoryShown?.invoke(current) }
-    LaunchedEffect(current.id, held, userPaused, confirmDelete, resumed, showReactionPicker, showComments) {
+    val autoAdvanceStories = com.vladimir.messenger.ui.motion.animationPreferences().storyAdvance
+    LaunchedEffect(current.id, held, userPaused, confirmDelete, resumed, showReactionPicker, showComments, autoAdvanceStories) {
+        if (!autoAdvanceStories) return@LaunchedEffect
         if (StoryPlayback.frozen(held || showReactionPicker || showComments, userPaused, confirmDelete, resumed)) {
             return@LaunchedEffect
         }
@@ -610,7 +612,7 @@ fun StoryViewerDialog(
                         androidx.compose.runtime.key(current.authorId, current.id) {
                             StoryVideoPlayer(current,
                                 paused = StoryPlayback.frozen(held || showReactionPicker || showComments, userPaused, confirmDelete, resumed),
-                                onProgress = { progress = it }, onEnded = { nextNow() })
+                                onProgress = { progress = it }, onEnded = { if (autoAdvanceStories) nextNow() })
                         }
                     } else Crossfade(targetState = current, label = "story-content") { story ->
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

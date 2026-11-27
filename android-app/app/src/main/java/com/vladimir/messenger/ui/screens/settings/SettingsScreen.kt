@@ -963,7 +963,6 @@ private fun SettingsTabContent(
 
             if (section == SettingsSection.Appearance) {
             // ----------------------------------------------------------------
-            // ОФОРМЛЕНИЕ: день / ночь / авто + обои
             // ----------------------------------------------------------------
             item { SettingsSectionTitle(stringResource(R.string.section_appearance)) }
             item {
@@ -1182,6 +1181,7 @@ private fun SettingsTabContent(
             item { MapAppSettingsCard() }
             }
             if (section == SettingsSection.Appearance) {
+            item { AnimationSettingsCard() }
             item { SettingsSectionTitle(stringResource(R.string.language_section)) }
             item {
                 SettingsCard {

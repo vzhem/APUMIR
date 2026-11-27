@@ -90,6 +90,7 @@ object SettingsResetStore {
 
     /** Appearance defaults: system theme, standard text and the normal APU look. */
     fun resetAppearance(context: Context) {
+        com.vladimir.messenger.ui.motion.AnimationSettings.set(context, com.vladimir.messenger.ui.motion.AnimationPreferences())
         ThemeModeHolder.set(context, ThemeMode.SYSTEM)
         AppFontSizeHolder.set(context, AppFontSize.STANDARD)
         WallpaperHolder.set(context, null)

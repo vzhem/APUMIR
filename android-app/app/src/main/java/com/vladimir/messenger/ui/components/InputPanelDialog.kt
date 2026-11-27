@@ -605,7 +605,7 @@ private fun StickerSection(
                             .padding(4.dp),
                     )
                 } else if (thumb != null) {
-                    AsyncImage(
+                    MotionImage(
                         model = thumb,
                         contentDescription = item.name,
                         contentScale = ContentScale.Fit,
@@ -700,7 +700,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.rowStickers(
                     StickerLibrary.tinyThumbFile(panelCtx, entry.sha256)
                 }
                 if (thumb != null) {
-                    coil.compose.AsyncImage(
+                    MotionImage(
                         model = thumb,
                         contentDescription = entry.name,
                         contentScale = ContentScale.Fit,

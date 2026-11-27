@@ -10,6 +10,9 @@ from pathlib import Path
 
 PACKAGE = "com.vladimir.messenger.ui.navigation."
 EXPECTED = {
+    "AnimationSettingsInstrumentedTest": {
+        "presetsAndIndividualChoicesPersistAndUpdateImmediately",
+    },
     "ContactsHeaderInstrumentedTest": {
         "headerActionsAreAccessibleAndWorkOnBothWallpapers",
     },

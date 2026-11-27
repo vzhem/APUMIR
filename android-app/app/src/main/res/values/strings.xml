@@ -2601,4 +2601,16 @@
     <string name="chat_clear_peer_queued">Запрос на очистку поставлен в очередь. У собеседника он выполнится после доставки.</string>
     <string name="chat_clear_peer_empty">На этом устройстве нет сообщений для отправки запроса.</string>
     <string name="chat_clear_peer_error">Не удалось поставить очистку в очередь. Попробуйте ещё раз.</string>
+    <string name="motion_settings_title">Движение и батарея</string>
+    <string name="motion_settings_hint">Анимации могут увеличить расход батареи. Настройки действуют на этом устройстве.</string>
+    <string name="motion_all">Все эти эффекты</string>
+    <string name="motion_all_hint">Включить или выключить все перечисленные эффекты</string>
+    <string name="motion_decorations">Анимация украшений</string>
+    <string name="motion_decorations_hint">Блеск, значки, кольца, медали и заглушки</string>
+    <string name="motion_avatars">Видеоаватарки</string>
+    <string name="motion_avatars_hint">Воспроизводить видеоаватарки в видимых списках и профилях</string>
+    <string name="motion_stories">Автопереход историй</string>
+    <string name="motion_stories_hint">После истории автоматически показывать следующую</string>
+    <string name="motion_media">GIF и стикеры</string>
+    <string name="motion_media_hint">Воспроизводить анимированные картинки; иначе показывать первый кадр</string>
 </resources>
