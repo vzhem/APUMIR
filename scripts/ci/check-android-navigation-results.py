@@ -18,6 +18,7 @@ EXPECTED = {
     },
     "ChatDateSeparatorInstrumentedTest": {
         "headersAppearOncePerDayIncludingTodayYesterdayAndOlderDates",
+        "dateStaysVisibleAsTheFeedScrollsAcrossDays",
     },
     "ContactsHeaderInstrumentedTest": {
         "headerActionsAreAccessibleAndWorkOnBothWallpapers",

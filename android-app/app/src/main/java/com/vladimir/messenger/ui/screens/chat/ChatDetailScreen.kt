@@ -642,10 +642,10 @@ fun ChatDetailScreen(
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
-                    LazyColumn(
+                    com.vladimir.messenger.ui.components.ChatFeedWithStickyDate(Modifier.weight(1f).fillMaxWidth(), listState, remember(shownRows) { shownRows.map { com.vladimir.messenger.ui.components.ChatDateEntry(it.key, it.orderMs) } }, dateRevision) { LazyColumn(
                         state          = listState,
                         // Раунд 246: лента занимает остаток Column под закрепом.
-                        modifier       = Modifier.weight(1f).fillMaxWidth(),
+                        modifier       = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(vertical = 8.dp),
                         reverseLayout  = false,
                     ) {
@@ -894,7 +894,7 @@ fun ChatDetailScreen(
                             }
                         } }
                         }
-                    }
+                    } }
                     } // Раунд 246: закрыли Column «закреп + лента».
                 }
             }

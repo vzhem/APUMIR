@@ -1162,7 +1162,7 @@ fun GroupChatScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
-            LazyColumn(
+            com.vladimir.messenger.ui.components.ChatFeedWithStickyDate(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp), feedListState, remember(shownMessages) { shownMessages.map { com.vladimir.messenger.ui.components.ChatDateEntry(it.id, it.timestamp) } }, dateRevision) { LazyColumn(
                 state = feedListState,
                 // Раунд 151: лента сжимается над клавиатурой. Подъём делает
                 // imePadding САМОГО Scaffold (он стоит на своём modifier выше),
@@ -1173,9 +1173,7 @@ fun GroupChatScreen(
                 // залазит не красиво»). Пузыри ввода больше не перекрывают
                 // переписку - запас под них задаёт contentPadding ниже.
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
+                    .fillMaxSize()
                     // Лёгкая подложка под пузырями: рисунок обоев мягко проступает
                     // сквозь полупрозрачную основу, текст читается ровнее.
                     .apuBubbleSurface(
@@ -1337,7 +1335,7 @@ fun GroupChatScreen(
                     } // Message bubble box
                     } } // Message row columns
                 } // LazyColumn items
-            } // LazyColumn
+            } } // LazyColumn и закреплённая дата
 
             } // else: лента темы
             } // правая колонка
