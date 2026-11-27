@@ -13,7 +13,7 @@ import com.vladimir.messenger.ui.motion.animationPreferences
 /** Coil's bitmap decoder reads only the first frame when motion is disabled. */
 @Composable
 fun MotionImage(model: Any?, contentDescription: String?, modifier: Modifier = Modifier,
-    contentScale: ContentScale = ContentScale.Fit) {
+    contentScale: ContentScale = ContentScale.Fit, alpha: Float = 1f) {
     val context = LocalContext.current
     val animate = animationPreferences().media
     val request = remember(context, model, animate) {
@@ -24,5 +24,5 @@ fun MotionImage(model: Any?, contentDescription: String?, modifier: Modifier = M
             }
         }.build()
     }
-    AsyncImage(model = request, contentDescription = contentDescription, modifier = modifier, contentScale = contentScale)
+    AsyncImage(model = request, contentDescription = contentDescription, modifier = modifier, contentScale = contentScale, alpha = alpha)
 }
