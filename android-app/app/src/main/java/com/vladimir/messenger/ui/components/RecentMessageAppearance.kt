@@ -14,8 +14,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
 
 /** Only additions after the previous tail, not history loads, sorting or search results. */
-internal fun appendedMessageIds(previous: List<String>, current: List<String>): Set<String> {
-    if (previous.isEmpty() || current.isEmpty()) return emptySet()
+internal fun appendedMessageIds(previous: List<String>?, current: List<String>): Set<String> {
+    if (previous == null || current.isEmpty()) return emptySet()
+    if (previous.isEmpty()) return current.toSet()
     val oldTail = previous.last()
     val index = current.indexOf(oldTail)
     if (index < 0) return emptySet() // a different snapshot or too large a jump
@@ -25,10 +26,11 @@ internal fun appendedMessageIds(previous: List<String>, current: List<String>): 
 
 /** Bounded snapshots; this visual bookkeeping never participates in send/delivery. */
 @Composable
-fun rememberRecentMessageIds(conversation: Any?, ids: List<String>, enabled: Boolean): Set<String> {
-    var previous by remember(conversation) { mutableStateOf<List<String>>(emptyList()) }
+fun rememberRecentMessageIds(conversation: Any?, ids: List<String>, enabled: Boolean, ready: Boolean = true): Set<String> {
+    var previous by remember(conversation) { mutableStateOf<List<String>?>(null) }
     var recent by remember(conversation) { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(conversation, ids, enabled) {
+    LaunchedEffect(conversation, ids, enabled, ready) {
+        if (!ready) { recent = emptySet(); return@LaunchedEffect }
         val next = ids.takeLast(20)
         recent = if (enabled) appendedMessageIds(previous, next) else emptySet()
         previous = next

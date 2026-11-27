@@ -22,6 +22,7 @@ data class GroupChatUiState(
     val topics: List<TopicSummary> = emptyList(),
     val selectedTopicId: String? = null,
     val messages: List<MessageEntity> = emptyList(),
+    val loadedMessagesTopicId: String? = null,
     val pinned: List<MessageEntity> = emptyList(),
     val members: List<MemberSummary> = emptyList(),
     val me: MemberSummary? = null,

@@ -76,7 +76,7 @@ fun ChatDetailScreen(
     onJoinByLink: (link: String) -> Unit = {},
     viewModel: ChatDetailViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }; val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, !uiState.isLoading && uiState.historyError == null)
     com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
     var showWallpaper by remember { mutableStateOf(false) }
     if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
@@ -613,7 +613,6 @@ fun ChatDetailScreen(
                             }
                         }
                     }
-                    val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(chatRows) { chatRows.takeLast(20).mapNotNull { it.message?.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance)
                     val shownRows = remember(chatRows, searchQuery, textColorRevision) {
                         // Истории не лежат в переписке: они открываются из профиля собеседника.
                         val visible = chatRows.filterNot { row ->

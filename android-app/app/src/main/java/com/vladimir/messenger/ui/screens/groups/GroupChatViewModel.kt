@@ -1246,7 +1246,7 @@ class GroupChatViewModel @Inject constructor(
         messagesJob = viewModelScope.launch {
             groupRepository.observeTopicMessages(groupId, topicId).collect { all ->
                 val list = TopicFeedMessages.visible(all)
-                _uiState.update { it.copy(messages = list, moreComments = moreComments(topicId, list.size)) }
+                _uiState.update { it.copy(messages = list, loadedMessagesTopicId = topicId, moreComments = moreComments(topicId, list.size)) }
                 // Только открытая лента на переднем плане считается чтением:
                 // из списка тем тревога SOS раньше гасла незамеченной.
                 if (!feedVisibility.canMarkRead(topicId)) return@collect

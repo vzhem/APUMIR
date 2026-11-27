@@ -1139,7 +1139,7 @@ fun GroupChatScreen(
             // Раунд 144: при входе в тема открывается на первом непрочитанном
             // (или внизу, если всё прочитано), ниже - остальные непрочитанные.
             // Строка поиска над лентой: фильтрует сообщения по тексту.
-            val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(uiState.groupId to uiState.selectedTopicId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance)
+            val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(uiState.groupId to uiState.selectedTopicId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, uiState.selectedTopicId != null && uiState.loadedMessagesTopicId == uiState.selectedTopicId)
             val shownMessages = remember(uiState.messages, searchQuery, textColorRevision) {
                 val colourVisible = uiState.messages.filter { message ->
                     com.vladimir.messenger.data.textcolor.TextColorSettingsStore
