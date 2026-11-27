@@ -166,6 +166,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.vladimir.messenger.ui.components.ApuPremiumContentButton
+import com.vladimir.messenger.ui.components.messageAppearance
 import com.vladimir.messenger.ui.components.ApuPremiumButton
 import com.vladimir.messenger.ui.components.ApuPremiumChip
 import com.vladimir.messenger.ui.components.ApuHeaderButton
@@ -191,7 +192,7 @@ fun GroupChatScreen(
     onJoinByLink: (link: String) -> Unit = {},
     viewModel: GroupChatViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(uiState.groupId) { mutableStateOf(0) }
     val textColorContext = LocalContext.current
     val textColorRevision by com.vladimir.messenger.data.textcolor.TextColorSettingsStore.revision
         .collectAsStateWithLifecycle()
@@ -518,7 +519,7 @@ fun GroupChatScreen(
                 showSendOptions = false
                 val at = choice.sendAtMs
                 if (at == null) {
-                    viewModel.send(uiState.draft, quiet = choice.quiet)
+                    val hasText = uiState.draft.isNotBlank(); viewModel.send(uiState.draft, quiet = choice.quiet); if (hasText) wallpaperPulse++
                 } else {
                     viewModel.scheduleSend(storeContext, at, choice.quiet)
                 }
@@ -710,7 +711,7 @@ fun GroupChatScreen(
     val composerDensity = androidx.compose.ui.platform.LocalDensity.current
     var composerHeight by remember { mutableStateOf(0.dp) }
     Box(modifier = Modifier.fillMaxSize()) {
-        ChatWallpaper(scope = "group:${uiState.groupId}", shared = uiState.group?.wallpaper)
+        ChatWallpaper(scope = "group:${uiState.groupId}", shared = uiState.group?.wallpaper); com.vladimir.messenger.ui.components.ChatSendGlow(wallpaperPulse)
         // Раунд 266: клавиатура не закрывает переписку - сообщения и лента
         // сжимаются над клавиатурой, последнее видно сразу.
         Scaffold(
@@ -1137,6 +1138,7 @@ fun GroupChatScreen(
             // Раунд 144: при входе в тема открывается на первом непрочитанном
             // (или внизу, если всё прочитано), ниже - остальные непрочитанные.
             // Строка поиска над лентой: фильтрует сообщения по тексту.
+            val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(uiState.groupId to uiState.selectedTopicId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance)
             val shownMessages = remember(uiState.messages, searchQuery, textColorRevision) {
                 val colourVisible = uiState.messages.filter { message ->
                     com.vladimir.messenger.data.textcolor.TextColorSettingsStore
@@ -1203,7 +1205,7 @@ fun GroupChatScreen(
                     }
                 }
                 items(shownMessages, key = { it.id }) { message ->
-                    Column(modifier = Modifier.fillMaxWidth().then(if (com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance) Modifier.animateItem() else Modifier)) {
+                    Column(modifier = Modifier.fillMaxWidth().messageAppearance(message.id in recentIds)) {
                     if (message.id == unreadBoundaryMessageId && searchQuery.isBlank()) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1663,7 +1665,7 @@ fun GroupChatScreen(
                 ) {
                     ApuPremiumButton(
                         label = if (slowWaitSeconds > 0L) stringResource(R.string.slow_wait_seconds, slowWaitSeconds) else stringResource(R.string.action_send),
-                        onClick = { viewModel.send(uiState.draft) },
+                        onClick = { val hasText = uiState.draft.isNotBlank(); viewModel.send(uiState.draft); if (hasText) wallpaperPulse++ },
                         style = DiagnosticsActionStyle.PRIMARY,
                         enabled = canSend,
                         modifier = Modifier.weight(1f),

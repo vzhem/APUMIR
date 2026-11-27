@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.chat
 
+import com.vladimir.messenger.ui.components.messageAppearance
 import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ConversationHeader
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
@@ -54,7 +55,6 @@ import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatDetailScreen(
@@ -613,7 +613,7 @@ fun ChatDetailScreen(
                             }
                         }
                     }
-                    // Строка поиска: фильтрует ленту по тексту сообщений.
+                    val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(chatRows) { chatRows.takeLast(20).mapNotNull { it.message?.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance)
                     val shownRows = remember(chatRows, searchQuery, textColorRevision) {
                         // Истории не лежат в переписке: они открываются из профиля собеседника.
                         val visible = chatRows.filterNot { row ->
@@ -654,7 +654,7 @@ fun ChatDetailScreen(
                             items = shownRows,
                             key   = { it.key },
                         ) { row ->
-                            Box(modifier = Modifier.fillMaxWidth().then(if (com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance) Modifier.animateItem() else Modifier)) {
+                            Box(modifier = Modifier.fillMaxWidth().messageAppearance(row.message?.id?.let { it in recentIds } == true)) {
                             val transfer = row.transfer
                             if (transfer != null) {
                                 FileTransferBubble(
