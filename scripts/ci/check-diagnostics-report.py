@@ -573,7 +573,7 @@ class DiagnosticsContractsTest(unittest.TestCase):
         ui = source(DIAG_UI)
         for marker in (
             "Brush.sweepGradient(",
-            "animationSpec = tween(durationMillis = 100)",
+            "animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 100 else 0)",
             "animateFloatAsState(",
             "collectIsPressedAsState()",
             "drawWithCache",
