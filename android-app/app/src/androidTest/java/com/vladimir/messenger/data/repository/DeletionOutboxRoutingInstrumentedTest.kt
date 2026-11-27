@@ -7,11 +7,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.vladimir.messenger.data.chatclear.ChatClearDelivery
 import com.vladimir.messenger.data.directpoll.DirectPollRepository
 import com.vladimir.messenger.data.local.AppDatabase
+import com.vladimir.messenger.data.local.entity.ChatEntity
+import com.vladimir.messenger.data.local.entity.MessageEntity
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,4 +76,27 @@ class DeletionOutboxRoutingInstrumentedTest {
             root.deleteRecursively()
         }
     }
+    @Test fun incomingDeleteForMeIsLocalAndCannotDeleteForAll() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val root = File(context.cacheDir, "deletion-local-${UUID.randomUUID()}")
+        try {
+            val peer = "peer-${UUID.randomUUID()}"
+            val id = "message-${UUID.randomUUID()}"
+            db.chatDao().insertChat(ChatEntity(id = "chat-a", contactId = peer, contactName = "Peer"))
+            db.chatDao().insertChat(ChatEntity(id = "chat-b", contactId = "other", contactName = "Other"))
+            db.messageDao().insertMessage(MessageEntity(id = id, chatId = "chat-a", senderId = peer, content = "incoming", timestamp = 10L))
+            val queue = DeletionOutbox(root)
+            val repo = repository(db, queue)
+            assertTrue(repo.deleteForAllDirect("chat-a", id).isFailure)
+            assertTrue(repo.deleteForMe("chat-b", id).isFailure)
+            assertNotNull(db.messageDao().getMessageById(id))
+            assertTrue(repo.deleteForMe("chat-a", id).isSuccess)
+            assertNull(db.messageDao().getMessageById(id))
+            assertTrue(queue.all().isEmpty())
+        } finally {
+            db.close()
+            root.deleteRecursively()
+        }
+    }
+
 }

@@ -28,7 +28,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.vladimir.messenger.ui.motion.animationPreferences
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.random.Random
 
 /** A short, local-only visual. It never delays or performs deletion or network work. */
 internal class MessageDeleteEffect(private val root: ViewGroup) {
@@ -50,11 +49,8 @@ internal class MessageDeleteEffect(private val root: ViewGroup) {
         if (root.width <= 0 || root.height <= 0 || bubble.bounds.width <= 0 || bubble.bounds.height <= 0) return
         stopAnimation()
         val rect = RectF(bubble.bounds.left, bubble.bounds.top, bubble.bounds.right, bubble.bounds.bottom)
-        val random = Random(id.hashCode())
         // Fixed particle count: no bitmap capture, message text or per-frame allocations.
-        val dots = List(90) {
-            Particle(random.nextFloat(), random.nextFloat(), random.nextFloat() - 0.5f, random.nextFloat(), random.nextFloat())
-        }
+        val dots = deletionParticles(id.hashCode())
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val density = root.resources.displayMetrics.density
         val effect = object : View(root.context) {
@@ -69,8 +65,8 @@ internal class MessageDeleteEffect(private val root: ViewGroup) {
                     val fade = (1f - t).coerceIn(0f, 1f)
                     paint.color = if (dot.tone < 0.32f) android.graphics.Color.WHITE else bubble.color
                     paint.alpha = (fade * (140 + 100 * dot.tone)).toInt().coerceIn(0, 255)
-                    val x = rect.left + rect.width() * dot.x + dot.drift * 30 * density * t
-                    val y = rect.top + rect.height() * dot.y + (12 + dot.speed * 42) * density * t
+                    val x = rect.left + rect.width() * dot.x + dot.velocityX * 54 * density * t
+                    val y = rect.top + rect.height() * dot.y + dot.velocityY * 54 * density * t
                     canvas.drawCircle(x, y, max(0.5f, (1f + dot.tone * 1.4f) * density * fade), paint)
                 }
             }
@@ -79,7 +75,7 @@ internal class MessageDeleteEffect(private val root: ViewGroup) {
         root.overlay.add(effect)
         overlay = effect
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 500
+            duration = DELETE_PARTICLE_DURATION_MS
             addUpdateListener { effect.progress = it.animatedValue as Float; effect.invalidate() }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
@@ -98,7 +94,6 @@ internal class MessageDeleteEffect(private val root: ViewGroup) {
         overlay?.let { root.overlay.remove(it) }
         overlay = null
     }
-    private data class Particle(val x: Float, val y: Float, val drift: Float, val speed: Float, val tone: Float)
 }
 
 @Composable

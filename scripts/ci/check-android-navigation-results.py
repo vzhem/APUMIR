@@ -16,6 +16,10 @@ EXPECTED = {
         "videoStoryStopIsOptInIndependentAndPersists",
         "stoppedVideoShowsFallbackAndCanBePlayedOnce",
     },
+    "DirectMessageDeletionInstrumentedTest": {
+        "incomingCanOnlyBeDeletedLocally",
+        "outgoingStillOffersBothDeletionChoices",
+    },
     "ChatDateSeparatorInstrumentedTest": {
         "headersAppearOncePerDayIncludingTodayYesterdayAndOlderDates",
         "dateStaysVisibleAsTheFeedScrollsAcrossDays",

@@ -1028,25 +1028,10 @@ fun ChatDetailScreen(
                             editTarget = message
                         }
                     }
-                    // Раунд 135: удаление своего сообщения - у себя и у всех.
-                    if (message.isFromMe) {
-                        com.vladimir.messenger.ui.components.ApuActionBubble(
-                            stringResource(R.string.chat_delete_for_me),
-                            androidx.compose.material.icons.Icons.Filled.Delete,
-                            destructive = true,
-                        ) {
-                            showCopyDialog = null
-                            viewModel.deleteMessageForMe(message.id); deleteEffect.play(message.id)
-                        }
-                        com.vladimir.messenger.ui.components.ApuActionBubble(
-                            stringResource(R.string.chat_delete_for_all),
-                            androidx.compose.material.icons.Icons.Filled.Delete,
-                            destructive = true,
-                        ) {
-                            showCopyDialog = null
-                            deleteForAllTarget = message
-                        }
-                    }
+                    DirectMessageDeletionActions(message.isFromMe,
+                        onDeleteForMe = { showCopyDialog = null; viewModel.deleteMessageForMe(message.id); deleteEffect.play(message.id) },
+                        onDeleteForAll = { showCopyDialog = null; deleteForAllTarget = message },
+                    )
                 }
             },
             confirmButton = {

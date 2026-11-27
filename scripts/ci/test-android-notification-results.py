@@ -125,7 +125,7 @@ class NotificationResultsTest(unittest.TestCase):
         source = (Path(__file__).resolve().parents[2] /
                   "android-app/app/src/androidTest/java/com/vladimir/messenger/data/repository/DeletionOutboxRoutingInstrumentedTest.kt").read_text(encoding="utf-8")
         methods = re.findall(r"@Test\s+fun\s+([A-Za-z_]\w*)\s*\(", source)
-        self.assertEqual(2, len(methods))
+        self.assertEqual(3, len(methods))
         self.assertEqual(checker.EXPECTED[checker.DELETION_OUTBOX_ROUTING_CLASS], set(methods))
         for name in methods:
             key = (checker.DELETION_OUTBOX_ROUTING_CLASS, name)

@@ -133,6 +133,7 @@ EXPECTED = {"com.vladimir.messenger.ui.screens.feedback.FeedbackScreenInstrument
 }, DELETION_OUTBOX_ROUTING_CLASS: {
     "legacyAckRouteRemovesOnlyTheNamedPeerRequest",
     "legacyAckRouteLeavesAmbiguousRequestsForRetry",
+    "incomingDeleteForMeIsLocalAndCannotDeleteForAll",
 }, CLEAR_LOOKUP_CLASS: {
     "survivesRestartAndScopesByOwnerAndPeer",
     "pagesAreStableAndOwnerScoped",
