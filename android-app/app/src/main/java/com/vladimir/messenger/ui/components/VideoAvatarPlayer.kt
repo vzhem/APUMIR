@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,7 +35,12 @@ import java.io.File
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun VideoAvatarPlayback(path: String, circle: Boolean, onLoadingFinished: () -> Unit = {}) {
-    if (!rememberAvatarVideoPermit()) return
+    if (!rememberAvatarVideoPermit()) {
+        // A budget-limited avatar is a poster, not a permanently loading video.
+        val finished by rememberUpdatedState(onLoadingFinished)
+        LaunchedEffect(Unit) { finished() }
+        return
+    }
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val loadingFinished by rememberUpdatedState(onLoadingFinished)
