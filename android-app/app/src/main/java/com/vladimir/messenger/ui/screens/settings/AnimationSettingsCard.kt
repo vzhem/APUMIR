@@ -54,7 +54,7 @@ internal fun AnimationSettingsCard() {
         ApuSettingsDivider()
         MotionSwitch(R.string.motion_auto_saving, R.string.motion_auto_saving_hint, settings.autoSaving) { AnimationSettings.set(context, settings.copy(autoSaving = it)) }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            if (settings.autoSaving && battery != null && battery!! <= settings.batteryThreshold) {
+            if (settings.autoSaving && battery != null && battery!! < settings.batteryThreshold) {
                 Text(stringResource(R.string.motion_saving_active), style = MaterialTheme.typography.bodySmall, color = ApuBubbleMutedColor)
             }
             val label = stringResource(R.string.motion_battery_threshold, settings.batteryThreshold)

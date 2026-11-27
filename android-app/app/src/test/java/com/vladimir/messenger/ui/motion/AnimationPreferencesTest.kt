@@ -13,15 +13,16 @@ class AnimationPreferencesTest {
         assertEquals(30, defaults.batteryThreshold)
     }
 
-    @Test fun savingAppliesAtChosenThresholdWithoutOverwritingChoices() {
+    @Test fun savingAppliesBelowChosenThresholdWithoutOverwritingChoices() {
         val chosen = AnimationPreferences.all(true).copy(autoSaving = true, batteryThreshold = 30)
         assertTrue(chosen.effective(31).allEnabled)
-        assertFalse(chosen.effective(30).allEnabled)
+        assertTrue(chosen.effective(30).allEnabled)
+        assertFalse(chosen.effective(29).allEnabled)
         assertEquals(chosen.withAllEffects(false), chosen.effective(0))
         assertEquals(chosen, chosen.effective(31))
         assertEquals(chosen, chosen.effective(null))
         assertTrue(chosen.copy(autoSaving = false).effective(1).allEnabled)
-        assertFalse(chosen.copy(batteryThreshold = 50).effective(50).allEnabled)
+        assertFalse(chosen.copy(batteryThreshold = 50).effective(49).allEnabled)
     }
 
     @Test fun presetsDoNotAlterBatteryPreferences() {

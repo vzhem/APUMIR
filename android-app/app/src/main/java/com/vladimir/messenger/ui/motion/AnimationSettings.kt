@@ -51,7 +51,7 @@ data class AnimationPreferences(
         reactions = enabled, sendAppearance = enabled, wallpaperEffect = enabled, storyMotion = enabled,
     )
     fun effective(batteryPercent: Int?): AnimationPreferences =
-        if (autoSaving && batteryPercent != null && batteryPercent in 0..batteryThreshold) withAllEffects(false) else this
+        if (autoSaving && batteryPercent != null && batteryPercent >= 0 && batteryPercent < batteryThreshold) withAllEffects(false) else this
 
     companion object { fun all(enabled: Boolean) = AnimationPreferences().withAllEffects(enabled) }
 }

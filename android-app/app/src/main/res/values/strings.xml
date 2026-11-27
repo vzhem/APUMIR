@@ -2633,7 +2633,7 @@
     <string name="motion_wallpaper_hint">Короткий перелив при отправке в личном чате</string>
     <string name="motion_auto_saving">Автоматическая экономия</string>
     <string name="motion_auto_saving_hint">При низком заряде временно выключать эффекты, не меняя ваш выбор</string>
-    <string name="motion_battery_threshold">Включать экономию при заряде %1$d%% и ниже</string>
+    <string name="motion_battery_threshold">Включать экономию при заряде ниже %1$d%%</string>
     <string name="motion_saving_active">Сейчас экономия включена; ваши выбранные эффекты восстановятся при повышении заряда.</string>
     <string name="motion_threshold_down">Меньше на 1%</string>
     <string name="motion_threshold_up">Больше на 1%</string>
