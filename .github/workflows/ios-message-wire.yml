@@ -43,7 +43,9 @@ jobs:
           text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
           # Report the actual compiler/linker error rather than the last generic exit 101.
           lines = text.splitlines()
-          hits = [i for i, line in enumerate(lines) if re.search(r"(^error(?:\[|:)|error:|fatal error:|FAILED|Could not)", line, re.I)]
+          text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+          lines = text.splitlines()
+          hits = [i for i, line in enumerate(lines) if re.search(r"(^error(?:\[|:)|error:|fatal error:|FAILED|Could not|Undefined symbols)", line, re.I)]
           selected = []
           for i in hits[-8:]:
               selected.extend(lines[max(0, i - 1):min(len(lines), i + 6)])
