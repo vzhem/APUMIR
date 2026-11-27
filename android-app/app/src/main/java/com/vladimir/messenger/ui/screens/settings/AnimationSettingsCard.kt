@@ -46,13 +46,13 @@ internal fun AnimationSettingsCard() {
         MotionSwitch(R.string.motion_sticker_chat, R.string.motion_sticker_chat_hint, settings.stickerChat) { AnimationSettings.set(context, settings.copy(stickerChat = it)) }
         MotionSwitch(R.string.motion_sticker_picker, R.string.motion_sticker_picker_hint, settings.stickerPicker) { AnimationSettings.set(context, settings.copy(stickerPicker = it)) }
         MotionSwitch(R.string.motion_stories, R.string.motion_stories_hint, settings.storyAdvance) { AnimationSettings.set(context, settings.copy(storyAdvance = it)) }
-        MotionSwitch(R.string.motion_stop_story_video, R.string.motion_stop_story_video_hint, settings.stopStoryVideo) { AnimationSettings.set(context, settings.copy(stopStoryVideo = it)) }
         MotionSwitch(R.string.motion_story_motion, R.string.motion_story_motion_hint, settings.storyMotion) { AnimationSettings.set(context, settings.copy(storyMotion = it)) }
         MotionSwitch(R.string.motion_transitions, R.string.motion_transitions_hint, settings.transitions) { AnimationSettings.set(context, settings.copy(transitions = it)) }
         MotionSwitch(R.string.motion_reactions, R.string.motion_reactions_hint, settings.reactions) { AnimationSettings.set(context, settings.copy(reactions = it)) }
         MotionSwitch(R.string.motion_message, R.string.motion_message_hint, settings.sendAppearance) { AnimationSettings.set(context, settings.copy(sendAppearance = it)) }
         MotionSwitch(R.string.motion_wallpaper, R.string.motion_wallpaper_hint, settings.wallpaperEffect) { AnimationSettings.set(context, settings.copy(wallpaperEffect = it)) }
         ApuSettingsDivider()
+        MotionSwitch(R.string.motion_stop_story_video, R.string.motion_stop_story_video_hint, settings.stopStoryVideo) { AnimationSettings.set(context, settings.copy(stopStoryVideo = it)) }
         MotionSwitch(R.string.motion_auto_saving, R.string.motion_auto_saving_hint, settings.autoSaving) { AnimationSettings.set(context, settings.copy(autoSaving = it)) }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (settings.autoSaving && battery != null && battery!! < settings.batteryThreshold) {

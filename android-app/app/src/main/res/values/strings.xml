@@ -2604,7 +2604,7 @@
     <string name="motion_settings_title">Движение и батарея</string>
     <string name="motion_settings_hint">Анимации могут увеличить расход батареи. Настройки действуют на этом устройстве.</string>
     <string name="motion_all">Все эти эффекты</string>
-    <string name="motion_all_hint">Включить или выключить все перечисленные эффекты</string>
+    <string name="motion_all_hint">Включить или выключить декоративные эффекты; остановка видеоисторий и автоэкономия настраиваются отдельно</string>
     <string name="motion_decorations">Анимация украшений</string>
     <string name="motion_decorations_hint">Блеск, значки, кольца, медали и заглушки</string>
     <string name="motion_avatars">Видеоаватарки</string>
