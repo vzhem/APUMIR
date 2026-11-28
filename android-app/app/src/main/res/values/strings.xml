@@ -2645,4 +2645,8 @@
     <string name="story_video_play_once">Воспроизвести эту историю</string>
     <string name="motion_delete">Растворение при удалении</string>
     <string name="motion_delete_hint">Облачко сообщения рассыпается на снежные крупинки.</string>
+    <string name="chat_invite_selection_count">Выбрано: %1$d из %2$d</string>
+    <string name="chat_invite_loading">Загружаем группы и каналы…</string>
+    <string name="chat_invite_failed">Не удалось добавить приглашение. Проверьте выбранные сообщества и попробуйте снова.</string>
+    <string name="chat_invite_queued">Приглашение добавлено в переписку</string>
 </resources>

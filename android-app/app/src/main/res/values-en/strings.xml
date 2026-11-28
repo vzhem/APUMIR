@@ -2629,4 +2629,8 @@ The file is not on this phone</string>
     <string name="story_video_play_once">Play this story</string>
     <string name="motion_delete">Delete dissolve</string>
     <string name="motion_delete_hint">The message bubble dissolves into snow-like particles.</string>
+    <string name="chat_invite_selection_count">Selected: %1$d of %2$d</string>
+    <string name="chat_invite_loading">Loading groups and channels…</string>
+    <string name="chat_invite_failed">Could not add the invitation. Check the selected communities and try again.</string>
+    <string name="chat_invite_queued">Invitation added to the conversation</string>
 </resources>

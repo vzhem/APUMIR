@@ -78,8 +78,8 @@ fun ChatDetailScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }; val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, !uiState.isLoading && uiState.historyError == null)
     val deleteEffect = com.vladimir.messenger.ui.components.rememberMessageDeleteEffect(chatId); com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
-    var showWallpaper by remember { mutableStateOf(false) }
-    if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
+    var showWallpaper by remember { mutableStateOf(false) }; var showCommunityInvite by remember(chatId) { mutableStateOf(false) }
+    if (showCommunityInvite) ChatCommunityInviteFlow(chatId, contactId, contactName) { showCommunityInvite = false }; if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
         scope = "direct:$chatId", onDismiss = { showWallpaper = false })
     val scheduledAll by com.vladimir.messenger.data.schedule.ScheduledSendStore.items.collectAsStateWithLifecycle()
     val storeContext = androidx.compose.ui.platform.LocalContext.current
@@ -386,7 +386,7 @@ fun ChatDetailScreen(
                         enabled = canCall && uiState.canCall, onClick = { onCallClick(contactId, contactName) }),
                     ApuAction(title = stringResource(R.string.menu_video_call), icon = Icons.Default.Videocam,
                         enabled = canCall && uiState.canVideoCall, onClick = { onVideoCallClick(contactId, contactName) }),
-                    if (contactId.isNotBlank()) ApuAction(title = stringResource(R.string.chat_rename),
+                    if (contactId.isNotBlank() && !uiState.isSelfChat) ApuAction(title = stringResource(R.string.contacts_invite_to_group_or_channel), icon = Icons.Default.GroupAdd, onClick = { showCommunityInvite = true }) else null, if (contactId.isNotBlank()) ApuAction(title = stringResource(R.string.chat_rename),
                         icon = Icons.Default.Edit, onClick = { onRenameClick(contactId, contactName) }) else null,
                     ApuAction(title = stringResource(R.string.conversation_wallpaper), icon = Icons.Default.Wallpaper,
                         onClick = { showWallpaper = true }),
