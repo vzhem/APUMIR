@@ -1284,9 +1284,9 @@
     <string name="ac_name_label">Contact name (optional)</string>
     <string name="ac_name_placeholder">For example, Anna</string>
     <string name="ac_find_title">Find by @username or code</string>
-    <string name="ac_find_hint">Enter an @username or short profile code (for example, 482-915).</string>
+    <string name="ac_find_hint">Enter an @username or profile code. Search uses profiles known to this device.</string>
     <string name="ac_username_placeholder">@username or 482-915</string>
-    <string name="ac_searching">Searching the APU network…</string>
+    <string name="ac_searching">Searching known profiles…</string>
     <string name="ac_scan_qr">Scan QR code</string>
     <string name="ac_scan_hint">Quickly add someone next to you</string>
     <string name="ac_open_scanner">Open scanner</string>
@@ -1425,7 +1425,7 @@
     <string name="pv_photo">Photo</string>
     <string name="std_select_hint">Select what you need</string>
     <string name="splash_core_cd">APU digital core and network servers</string>
-    <string name="ac_nobody_found">Nobody found. Check the spelling of the username or ask for an invite link.</string>
+    <string name="ac_nobody_found">No known profile found. Check the username or code, or ask for an invite link or QR code.</string>
     <string name="rc_hint_chat">Change the name this person is shown under in your chats and contacts.</string>
     <string name="qr_show_hint">Show this code to your friend: their phone camera opens the APU download page, and once the app is installed the same code adds you to contacts.</string>
     <string name="sp_send_link_hint">Send your friend the link. If APU is already installed, it opens adding a contact. If not, also send the APK link.</string>
@@ -2633,4 +2633,5 @@ The file is not on this phone</string>
     <string name="chat_invite_loading">Loading groups and channels…</string>
     <string name="chat_invite_failed">Could not add the invitation. Check the selected communities and try again.</string>
     <string name="chat_invite_queued">Invitation added to the conversation</string>
+    <string name="ac_search_error">Search failed. Please try again.</string>
 </resources>
