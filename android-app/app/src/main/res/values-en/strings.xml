@@ -2637,4 +2637,6 @@ The file is not on this phone</string>
     <string name="contacts_vip_only">VIP only</string>
     <string name="contacts_vip_clear">VIP · show all</string>
     <string name="contacts_no_vip">No VIP contacts</string>
+    <string name="profile_qr_install_hint">If APU is not installed, scan with your camera and download the app. After installation, scan this code again in APU to add the contact.</string>
+    <string name="profile_qr_unavailable">The profile QR code is not available yet. Wait for the app to start and try again.</string>
 </resources>

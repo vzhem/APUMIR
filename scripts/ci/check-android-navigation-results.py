@@ -31,6 +31,10 @@ EXPECTED = {
         "headerActionsAreAccessibleAndWorkOnBothWallpapers",
         "vipFilterCanBeToggledIndependentlyOfSort",
     },
+    "ProfileQrInstrumentedTest": {
+        "profileQrIsCameraReadableAndRestoresContact",
+        "unavailableIdentityDoesNotShowMisleadingQr",
+    },
     "BackButtonsInstrumentedTest": {
         "backButtonIsVisibleContrastingAndClickableOnLightAndDarkWallpapers",
         "deviceHeaderStaysVisibleWhilePairingContentScrolls",

@@ -9,6 +9,7 @@ import com.vladimir.messenger.data.repository.MtProxyRepository
 import com.vladimir.messenger.data.file.FileTransferRankPolicy
 import com.vladimir.messenger.data.referral.ReferralRankStore
 import com.vladimir.messenger.service.TelegramChannelScraper
+import kotlinx.coroutines.CancellationException
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
@@ -39,6 +40,17 @@ class ProxyCollectorWorker @AssistedInject constructor(
     }
 
     override suspend fun doWork(): Result {
+        // Existing WorkManager entries can survive an upgrade: check before
+        // scraping or touching the pool, independently of startup scheduling.
+        if (!com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE || !autopilot.tunnelEnabledByUser()) {
+            Log.i(TAG, "Automatic proxy collection disabled")
+            return Result.success()
+        }
+        if (com.vladimir.messenger.data.swarm.Ipv6NetworkSettings.isActive(applicationContext) ||
+            !com.vladimir.messenger.data.RustBridge.externalTransportAllowed()) {
+            Log.i(TAG, "Automatic proxy collection deferred by network policy")
+            return Result.success()
+        }
         val qualified = ReferralRankStore.qualifiedDirectCount(applicationContext)
         if (!FileTransferRankPolicy.canUseAutomaticProxy(qualified)) {
             Log.i(TAG, "Automatic proxy collection skipped: rank 20 required")
@@ -67,6 +79,8 @@ class ProxyCollectorWorker @AssistedInject constructor(
             Log.i(TAG, "Final pool size: $total proxies")
 
             Result.success()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Worker failed", e)
             Result.retry()

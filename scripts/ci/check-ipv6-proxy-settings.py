@@ -104,6 +104,17 @@ class Ipv6ProxySettingsContract(unittest.TestCase):
         self.assertNotIn("SHOW_DIRECT_TRANSPORT_SWITCH", policy)
         self.assertIn("RustBridge.setIpv6Enabled(ipv6Enabled(app))", policy)
 
+    def test_disabled_proxy_collector_is_not_scheduled_or_run(self):
+        app = read(JAVA / "MessengerApplication.kt")
+        worker = read(JAVA / "worker/ProxyCollectorWorker.kt")
+        scheduled = app.index("PeriodicWorkRequestBuilder<ProxyCollectorWorker>")
+        self.assertLess(app.index("ProxyFeature.AVAILABLE", app.index("// Automatic collection")), scheduled)
+        self.assertIn("cancelUniqueWork(ProxyCollectorWorker.WORK_NAME)", app)
+        guard = worker.index("!com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE")
+        self.assertLess(guard, worker.index("scraper.collectAll()"))
+        self.assertLess(worker.index("!autopilot.tunnelEnabledByUser()"), worker.index("scraper.collectAll()"))
+        self.assertIn("catch (cancelled: CancellationException)", worker)
+
     def test_proxy_reapplication_does_not_masquerade_as_a_network_change(self):
         settings = read(JAVA / "data/swarm/Ipv6NetworkSettings.kt")
         runtime = read(JAVA / "data/swarm/Ipv6ProxyRuntime.kt")

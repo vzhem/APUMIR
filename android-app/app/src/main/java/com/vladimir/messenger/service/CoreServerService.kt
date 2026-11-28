@@ -2897,7 +2897,6 @@ class CoreServerService : Service() {
             "error" -> Log.e(TAG, "Engine error: ${event.text}")
             "delivery_ack" -> {
                 val messageId = event.messageId ?: return
-                Log.i(TAG, "✅ DELIVERY_ACK received: msgId=$messageId from ${event.senderId}")
                 serviceScope.launch {
                     try {
                         markMessageDelivered(messageId, event.senderId)

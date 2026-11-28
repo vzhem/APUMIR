@@ -2653,4 +2653,6 @@
     <string name="contacts_vip_only">Только VIP</string>
     <string name="contacts_vip_clear">VIP · показать все</string>
     <string name="contacts_no_vip">Нет VIP-контактов</string>
+    <string name="profile_qr_install_hint">Если APU ещё не установлен, откройте код обычной камерой и скачайте приложение. После установки отсканируйте этот же код внутри APU, чтобы добавить контакт.</string>
+    <string name="profile_qr_unavailable">QR-код профиля пока недоступен. Дождитесь запуска приложения и попробуйте снова.</string>
 </resources>

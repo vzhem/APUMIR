@@ -238,7 +238,8 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         try {
             val qualified = ReferralRankStore.qualifiedDirectCount(applicationContext)
             val workManager = WorkManager.getInstance(applicationContext)
-            if (FileTransferRankPolicy.canUseAutomaticProxy(qualified)) {
+            if (com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE &&
+                FileTransferRankPolicy.canUseAutomaticProxy(qualified)) {
                 val constraints = Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
                     .build()
@@ -253,7 +254,7 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
                 Log.i("MessengerApp", "Rank-entitled proxy collector scheduled")
             } else {
                 workManager.cancelUniqueWork(ProxyCollectorWorker.WORK_NAME)
-                Log.i("MessengerApp", "Automatic proxy collector locked below rank 20")
+                Log.i("MessengerApp", "Automatic proxy collector disabled or locked below rank 20")
             }
         } catch (e: Exception) {
             Log.e("MessengerApp", "Failed to apply proxy collector entitlement", e)
