@@ -77,6 +77,7 @@ fun ContactsScreen(
     val contacts by viewModel.contacts.collectAsState()
     val sortOrder by viewModel.sortOrder.collectAsState()
     val vipPeerIds by viewModel.vipPeerIds.collectAsState()
+    var vipOnly by rememberSaveable { mutableStateOf(false) }
     // In contrast to the address book, a list row also needs the real chat:
     // message preview, time and unread badge live in the chats table.
     val contactChatRows by viewModel.sortedContactChatRows.collectAsState()
@@ -103,6 +104,8 @@ fun ContactsScreen(
         topBar = {
             ContactsHeader(
                 sortOrder = sortOrder,
+                vipOnly = vipOnly,
+                onVipFilterChange = { vipOnly = it },
                 onBack = onNavigateBack,
                 onSort = viewModel::setSortOrder,
                 onInvite = { showInviteShare = true },
@@ -118,14 +121,12 @@ fun ContactsScreen(
                 placeholder = stringResource(R.string.contacts_search_placeholder),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             )
-            val shown = remember(contactChatRows, query) {
-                val q = query.trim().lowercase()
-                val qNick = q.removePrefix("@")
-                if (q.isEmpty()) contactChatRows
-                else contactChatRows.filter { row ->
-                    row.contact.displayName.lowercase().contains(q) ||
-                        row.contact.username.lowercase().contains(qNick)
-                }
+            if (vipOnly) {
+                ApuTextAction(label = stringResource(R.string.contacts_vip_clear), onClick = { vipOnly = false },
+                    modifier = Modifier.padding(horizontal = 12.dp))
+            }
+            val shown = remember(contactChatRows, query, vipOnly, vipPeerIds) {
+                filterContacts(contactChatRows, query, vipOnly, vipPeerIds)
             }
             if (shown.isEmpty() && contactChatRows.isNotEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -133,7 +134,8 @@ fun ContactsScreen(
                     // ночной теме голый текст не читался.
                     HintBubble {
                         Text(
-                            stringResource(R.string.contacts_none_found, query),
+                            if (query.isBlank() && vipOnly) stringResource(R.string.contacts_no_vip)
+                            else stringResource(R.string.contacts_none_found, query),
                             style = MaterialTheme.typography.bodyMedium,
                             color = HintBubbleTextColor,
                             textAlign = TextAlign.Center,
@@ -203,9 +205,7 @@ fun ContactsScreen(
                             // VIP-статус абонента: золотой значок у имени, как
                             // на главной. Раньше адресная книга его не
                             // показывала, хотя ранг человека уже был известен.
-                            peerVip = com.vladimir.messenger.data.rank.RankWire
-                                .canonicalNodeId(row.chat.contactId)
-                                ?.let { it in vipPeerIds } ?: false,
+                            peerVip = isVipContact(row, vipPeerIds),
                             // Идём через viewModel: он находит настоящий чат.
                             // Прямая передача contact.id открывала «другой»
                             // чат - пустой и с вечными часиками при отправке.
@@ -359,6 +359,8 @@ internal fun ContactSortMenu(
     selected: ContactSortOrder,
     onDismiss: () -> Unit,
     onSelect: (ContactSortOrder) -> Unit,
+    vipOnly: Boolean = false,
+    onVipFilterChange: (Boolean) -> Unit = {},
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -464,6 +466,7 @@ internal fun ContactSortMenu(
                 }
             }
         }
+        VipFilterMenuItem(checked = vipOnly, onChange = onVipFilterChange)
     }
 }
 

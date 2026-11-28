@@ -29,6 +29,7 @@ EXPECTED = {
     },
     "ContactsHeaderInstrumentedTest": {
         "headerActionsAreAccessibleAndWorkOnBothWallpapers",
+        "vipFilterCanBeToggledIndependentlyOfSort",
     },
     "BackButtonsInstrumentedTest": {
         "backButtonIsVisibleContrastingAndClickableOnLightAndDarkWallpapers",

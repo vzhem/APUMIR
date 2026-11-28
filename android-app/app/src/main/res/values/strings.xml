@@ -2650,4 +2650,7 @@
     <string name="chat_invite_failed">Не удалось добавить приглашение. Проверьте выбранные сообщества и попробуйте снова.</string>
     <string name="chat_invite_queued">Приглашение добавлено в переписку</string>
     <string name="ac_search_error">Не удалось выполнить поиск. Попробуйте ещё раз.</string>
+    <string name="contacts_vip_only">Только VIP</string>
+    <string name="contacts_vip_clear">VIP · показать все</string>
+    <string name="contacts_no_vip">Нет VIP-контактов</string>
 </resources>

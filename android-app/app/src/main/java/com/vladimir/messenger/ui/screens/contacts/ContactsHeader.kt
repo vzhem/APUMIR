@@ -29,6 +29,8 @@ internal fun ContactsHeader(
     onSort: (ContactSortOrder) -> Unit,
     onInvite: () -> Unit,
     onAdd: () -> Unit,
+    vipOnly: Boolean = false,
+    onVipFilterChange: (Boolean) -> Unit = {},
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
     TopAppBar(
@@ -47,6 +49,8 @@ internal fun ContactsHeader(
                 ContactSortMenu(
                     expanded = sortMenuExpanded,
                     selected = sortOrder,
+                    vipOnly = vipOnly,
+                    onVipFilterChange = { onVipFilterChange(it); sortMenuExpanded = false },
                     onDismiss = { sortMenuExpanded = false },
                     onSelect = { order -> onSort(order); sortMenuExpanded = false },
                 )

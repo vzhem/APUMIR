@@ -2634,4 +2634,7 @@ The file is not on this phone</string>
     <string name="chat_invite_failed">Could not add the invitation. Check the selected communities and try again.</string>
     <string name="chat_invite_queued">Invitation added to the conversation</string>
     <string name="ac_search_error">Search failed. Please try again.</string>
+    <string name="contacts_vip_only">VIP only</string>
+    <string name="contacts_vip_clear">VIP · show all</string>
+    <string name="contacts_no_vip">No VIP contacts</string>
 </resources>

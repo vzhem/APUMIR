@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -69,4 +71,23 @@ class ContactsHeaderInstrumentedTest {
             assertEquals(ContactSortOrder.ALPHABETICAL, order.value)
         }
     }
+    @Test fun vipFilterCanBeToggledIndependentlyOfSort() {
+        val order = mutableStateOf(ContactSortOrder.LAST_ACTIVITY)
+        val vip = mutableStateOf(false)
+        compose.setContent {
+            MaterialTheme {
+                ContactsHeader(order.value, {}, { order.value = it }, {}, {},
+                    vipOnly = vip.value, onVipFilterChange = { vip.value = it })
+            }
+        }
+        fun open() = compose.onNodeWithContentDescription(
+            context.getString(R.string.contacts_sort_desc, text(order.value.titleRes))).performClick()
+        open()
+        compose.onNodeWithText(text(R.string.contacts_vip_only)).assertIsOff().performClick()
+        compose.runOnIdle { assertTrue(vip.value); assertEquals(ContactSortOrder.LAST_ACTIVITY, order.value) }
+        open()
+        compose.onNodeWithText(text(R.string.contacts_vip_only)).assertIsOn().performClick()
+        compose.runOnIdle { assertTrue(!vip.value) }
+    }
+
 }
