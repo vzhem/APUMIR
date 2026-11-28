@@ -240,23 +240,9 @@ class AddContactViewModel @Inject constructor(
             // is an explicit invalidation point so no new message uses the old
             // owner during that window.
             runCatching { swarmPeerDirectory.invalidate() }
-            val rawQuery = _uiState.value.nickQuery
-            val query = rawQuery.trim().removePrefix("@")
-            val refreshed = if (query.isBlank()) {
-                emptyList()
-            } else {
-                searchDirectoryByNickOrCallsign(rawQuery, query)
-            }
-            val refreshedSameDevice = refreshed.asSequence()
-                .map { it.ownerId }
-                .filter { it != current }
-                .filter { DeviceProfileBinding.belongsToThisPhysicalDevice(appContext, it) }
-                .toSet()
+            // The active Room observer refreshes results after the deletions.
             _uiState.update {
                 it.copy(
-                    nickResults = refreshed,
-                    currentOwnerId = current,
-                    sameDeviceOwnerIds = refreshedSameDevice,
                     notice = appContext.getString(
                         R.string.ac_cleanup_done,
                         removed,
