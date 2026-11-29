@@ -62,6 +62,17 @@ class AutomaticMaintenanceContracts(unittest.TestCase):
         for token in ("isSymbolicLink", "NOFOLLOW_LINKS", "deleted < 128", "examined < 4096", "modified > nowMs"):
             self.assertIn(token, sweep)
 
+    def test_invite_apk_cleanup_is_age_limited_and_coordinates_with_sharing(self):
+        cache = (APP / "data/maintenance/ShareApkCache.kt").read_text()
+        sharing = (APP / "util/AppShare.kt").read_text()
+        maintenance = (APP / "data/maintenance/AutomaticMaintenance.kt").read_text()
+        self.assertIn("depthLimit = 0", cache)
+        self.assertIn("synchronized(lock)", cache)
+        self.assertIn("synchronized(com.vladimir.messenger.data.maintenance.ShareApkCache.lock)", sharing)
+        self.assertIn("named.setLastModified(System.currentTimeMillis())", sharing)
+        self.assertIn("ShareApkCache.sweep", maintenance)
+        self.assertNotIn("dir.listFiles { file -> file.name.endsWith", sharing)
+
     def test_file_cleanup_is_fail_closed_and_coordinates_with_receiver_sender(self):
         router = (APP / "data/file/FileTransferRouter.kt").read_text()
         section = router[router.index("suspend fun purgeExpiredTransfers("):router.index("suspend fun cancelStalledOutgoing")]

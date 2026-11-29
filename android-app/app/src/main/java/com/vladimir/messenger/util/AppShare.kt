@@ -134,6 +134,7 @@ object AppShare {
 
     /** Приложить установленный APK к тексту приглашения. false - не вышло. */
     private fun shareApkWithText(context: Context, text: String, title: String): Boolean {
+        return synchronized(com.vladimir.messenger.data.maintenance.ShareApkCache.lock) {
         val src = File(context.applicationInfo.sourceDir)
         if (!src.isFile) return false
         // Раунд 200: versionName уже несёт «v» (v11.74.94) - не удваиваем.
@@ -143,7 +144,7 @@ object AppShare {
         val dir = File(context.cacheDir, "invite").apply { mkdirs() }
         val named = File(dir, "APU-v$version.apk")
         if (!named.isFile || named.length() != src.length()) {
-            // Свежая копия с понятным именем; старые версии заодно подчищаем.
+            // Свежая копия с понятным именем; старым выдаём срок для получателя.
             val tmp = File(dir, named.name + ".tmp")
             if (tmp.exists()) tmp.delete()
             src.copyTo(tmp, overwrite = false)
@@ -152,9 +153,10 @@ object AppShare {
                 tmp.delete()
                 return false
             }
-            dir.listFiles { file -> file.name.endsWith(".apk") && file != named }
-                ?.forEach { it.delete() }
         }
+        // Reuse grants a new seven-day grace period to the receiving app. If
+        // the timestamp cannot be refreshed, do not hand out an old copy.
+        if (!named.setLastModified(System.currentTimeMillis())) return false
         val uri = FileProvider.getUriForFile(
             context, "${context.packageName}.fileprovider", named,
         )
@@ -173,7 +175,8 @@ object AppShare {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(chooser)
-        return true
+        true
+        }
     }
 
     /** Поделиться произвольным текстом (например, ссылкой-приглашением в группу). */
