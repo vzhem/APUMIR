@@ -35,7 +35,10 @@ internal object StorageSizeReport {
                         } else partial = true
                     }
                 }
-            } catch (_: Exception) { partial = true }
+            } catch (_: Exception) {
+                partial = true
+                android.util.Log.w("StorageSizeReport", "bounded size scan incomplete")
+            }
         }
         return Size(bytes, partial)
     }

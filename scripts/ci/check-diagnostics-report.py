@@ -1676,6 +1676,18 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertEqual(len(pump), 2, "помпа досылки обязана брать оба состояния")
         self.assertIn("suspend fun getRetryableOutgoingMessages(limit: Int)", pump[1])
 
+    def test_group_handler_failure_never_turns_into_ack(self):
+        router = source(MAIN / "data/group/GroupRouter.kt")
+        block = router[router.index("return try {", router.index("val dedupeKey")):router.index("private val handledKeys")]
+        self.assertIn("groupPacketProcessed(", block)
+        self.assertIn("repository.handleIncoming(senderId, packet, messageId)", block)
+        self.assertIn("throw cancelled", block)
+        self.assertIn("throw e", block)
+        self.assertLess(block.index("Log.w(TAG, \"group packet handling failed; ACK withheld\", e)"), block.index("throw e"))
+        service = source(MAIN / "service/CoreServerService.kt")
+        group = service[service.index("groupRouter.routeIncoming(senderId, chatId, messageId, text)"):service.index("// Реакции на сообщения:")]
+        self.assertIn("IncomingAckDeduplicator.sendDeliveryAck", group)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
