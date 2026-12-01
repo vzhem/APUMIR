@@ -1284,6 +1284,7 @@
     <string name="ac_name_label">Contact name (optional)</string>
     <string name="ac_name_placeholder">For example, Anna</string>
     <string name="ac_find_title">Find by @username or code</string>
+    <string name="ac_incomplete_address">An incomplete address cannot be added. Ask for a current link or QR code.</string>
     <string name="ac_find_hint">Enter an @username or profile code. Search uses profiles known to this device.</string>
     <string name="ac_username_placeholder">@username or 482-915</string>
     <string name="ac_searching">Searching known profiles…</string>

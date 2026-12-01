@@ -256,6 +256,10 @@ class AddContactViewModel @Inject constructor(
     /** Add a live owner to contacts directly from nickname search. */
     fun onAddByNicknameClicked(entry: NicknameEntity) {
         val state = _uiState.value
+        if (!com.vladimir.messenger.util.NodeIds.isNodeId(entry.ownerId)) {
+            _uiState.update { it.copy(notice = appContext.getString(R.string.ac_incomplete_address)) }
+            return
+        }
         if (entry.ownerId == state.currentOwnerId) {
             _uiState.update { it.copy(notice = appContext.getString(R.string.ac_current_address)) }
             return

@@ -1378,6 +1378,7 @@
     <string name="ac_name_label">Имя контакта (необязательно)</string>
     <string name="ac_name_placeholder">Например, Анна</string>
     <string name="ac_find_title">Найти по @никнейму или коду</string>
+    <string name="ac_incomplete_address">Неполный адрес нельзя добавить. Попросите действующую ссылку или QR-код.</string>
     <string name="ac_find_hint">Введите @никнейм или код профиля. Поиск работает по известным этому устройству профилям.</string>
     <string name="ac_username_placeholder">@никнейм или 482-915</string>
     <string name="ac_searching">Ищем среди известных профилей…</string>

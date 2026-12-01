@@ -29,7 +29,20 @@ class ContactDirectorySearchTest {
     @Test fun exactMatchesPreserveAmbiguityAndResultsAreBounded() {
         val copy = bob.copy(ownerId = "pk_" + "3c".repeat(32), name = "BOB_12")
         assertEquals(2, exactContactDirectoryMatches(entries + copy, "@bob_12").size)
-        val many = (1..60).map { bob.copy(ownerId = "owner$it") }
+        val many = (1..60).map { bob.copy(ownerId = "pk_" + it.toString(16).padStart(32, '0')) }
         assertEquals(50, searchContactDirectory(many, "bob").size)
     }
+    @Test fun incompleteLegacyAddressIsNotAnAddableSearchResult() {
+        val old = alice.copy(ownerId = alice.ownerId.take(16) + "...")
+        assertEquals(listOf(alice), searchContactDirectory(listOf(old, alice), "али"))
+        assertTrue(searchContactDirectory(listOf(old), "али").isEmpty())
+        assertEquals(listOf(alice), exactContactDirectoryMatches(listOf(old, alice), "алиса"))
+    }
+
+    @Test fun distinctFullAddressesWithSameNameAreNeverMerged() {
+        val other = alice.copy(ownerId = "pk_" + "3c".repeat(32))
+        assertEquals(2, searchContactDirectory(listOf(alice, other), "али").size)
+        assertEquals(2, exactContactDirectoryMatches(listOf(alice, other), "алиса").size)
+    }
+
 }
