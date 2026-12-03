@@ -2049,7 +2049,6 @@ class CoreServerService : Service() {
             statusIntervalMs = POLL_INTERVAL_MS,
         ).start(serviceScope)
 
-
         // F3: periodic safety-net pump — resumes PREPARED/TRANSFERRING transfers after restart
         // and keeps multi-day offline retries alive. Live ACKs open the next bounded window
         // immediately; this cadence must not throttle an active transfer.
@@ -2129,6 +2128,7 @@ class CoreServerService : Service() {
                         hadWork = hadWork,
                         recentlyActive = DeliveryCadence.idleMs() < DeliveryCadence.ACTIVITY_WINDOW_MS,
                         onScreen = DeliveryCadence.isForeground(),
+                        serverMode = com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext),
                     ),
                 )
             }

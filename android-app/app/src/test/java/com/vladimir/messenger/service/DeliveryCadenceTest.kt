@@ -62,6 +62,15 @@ class DeliveryCadenceTest {
     }
 
     @Test
+    fun `client idle background checks are reduced without changing active or server cadence`() {
+        assertEquals(175_000L, ServiceIdleCadence.filePumpDelayMs(false, false, false, serverMode = false))
+        assertEquals(120_000L, ServiceIdleCadence.filePumpDelayMs(false, false, false, serverMode = true))
+        assertEquals(20_000L, ServiceIdleCadence.filePumpDelayMs(true, false, false, serverMode = false))
+        assertEquals(20_000L, ServiceIdleCadence.filePumpDelayMs(false, true, false, serverMode = false))
+        assertEquals(60_000L, ServiceIdleCadence.filePumpDelayMs(false, false, true, serverMode = false))
+    }
+
+    @Test
     fun `update barrier is not a 2_5 second spin`() {
         assertTrue(ServiceIdleCadence.UPDATE_BARRIER_MS >= 30_000L)
     }
