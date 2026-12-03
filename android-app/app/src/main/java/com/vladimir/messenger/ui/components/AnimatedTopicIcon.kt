@@ -91,9 +91,7 @@ fun TopicIconView(icon: String, size: Dp) {
 
 @Composable
 fun AnimatedTopicIcon(kind: String, modifier: Modifier = Modifier) {
-    // Покой: значок темы рисуется один раз. Бесконечный перелив на каждой
-    // строке списка держал GPU в кадре даже когда человек ничего не делал.
-    val t = REST_PHASE
+    val t = com.vladimir.messenger.ui.motion.decorativePhase(REST_PHASE, 6000)
     Canvas(modifier = modifier) {
         val drawer = DRAWERS[kind] ?: DRAWERS.getValue(TopicIconCatalog.DEFAULT)
         val idx = TopicIconCatalog.kinds.indexOf(kind)

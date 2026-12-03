@@ -45,8 +45,8 @@ fun NetworkStatusBar(
 
     AnimatedVisibility(
         visible = isVisible,
-        enter   = expandVertically(),
-        exit    = shrinkVertically(),
+        enter   = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) expandVertically() else androidx.compose.animation.EnterTransition.None,
+        exit    = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) shrinkVertically() else androidx.compose.animation.ExitTransition.None,
         modifier = modifier,
     ) {
         val (backgroundColor, icon, text) = when (status) {

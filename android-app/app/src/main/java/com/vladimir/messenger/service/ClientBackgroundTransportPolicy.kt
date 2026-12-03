@@ -16,7 +16,12 @@ internal object ClientBackgroundTransportPolicy {
 
 /** Build gates alone do not imply a usable route; require both tested push and its endpoint. */
 internal object ClientPushReceiveAvailability {
+    // Registration and a token do not prove real delivery on this installation.
+    // Until end-to-end push is verified, retain the ordinary receive transport.
+    private const val VERIFIED_PUSH_REPLACES_TRANSPORT = false
+
     fun isReady(context: android.content.Context): Boolean {
+        if (!VERIFIED_PUSH_REPLACES_TRANSPORT) return false
         if (com.vladimir.messenger.BuildConfig.DEBUG) return false
         val enabled = com.vladimir.messenger.data.push.PushServiceLocator.enabled(context)
         val endpoint = com.vladimir.messenger.data.push.PushServiceLocator.endpoint(context) != null

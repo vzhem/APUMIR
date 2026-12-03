@@ -26,6 +26,24 @@ class PiggybackTasksTest {
     }
 
     @Test
+    fun `conversation interrupts optional work and schedules another opportunity`() = runBlocking {
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val cancelled = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val activity = ConversationActivity({ 10L })
+        val deferred = AtomicInteger()
+        val unit = PiggybackTasks(budgetMs = 5_000, conversation = activity,
+            defer = { deferred.incrementAndGet() }, measure = { it() })
+        unit.launch(listOf("optional" to {
+            started.complete(Unit)
+            try { delay(5_000) } finally { cancelled.complete(Unit) }
+        }))
+        withTimeout(5_000) { started.await() }
+        activity.note()
+        withTimeout(5_000) { cancelled.await() }
+        assertEquals(1, deferred.get())
+    }
+
+    @Test
     fun `a slow task does not hold the others`() {
         val started = AtomicInteger()
         val concurrent = AtomicInteger()
@@ -49,7 +67,7 @@ class PiggybackTasksTest {
         // поднимает Handler главного потока. В JVM без Android он бросает
         // исключение, и шаг считается упавшим — с бесконечным бюджетом тест
         // «проходил» бы, ничего не проверив.
-        val unit = PiggybackTasks(budgetMs = 5_000, measure = { it() })
+        val unit = PiggybackTasks(conversation = ConversationActivity({ 0L }), defer = {}, budgetMs = 5_000, measure = { it() })
         unit.launch(
             listOf(
                 "stickers" to { enter(); delay(600); leave() },
@@ -70,7 +88,7 @@ class PiggybackTasksTest {
     @Test
     fun `a failing task does not cancel its neighbours`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks(budgetMs = 5_000, measure = { it() })
+        val unit = PiggybackTasks(conversation = ConversationActivity({ 0L }), defer = {}, budgetMs = 5_000, measure = { it() })
         unit.launch(
             listOf(
                 "stickers" to { started.incrementAndGet(); throw IllegalStateException("boom") },
@@ -84,7 +102,7 @@ class PiggybackTasksTest {
     @Test
     fun `a task over its budget is cut and reported without touching the rest`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks(budgetMs = 100, measure = { it() })
+        val unit = PiggybackTasks(conversation = ConversationActivity({ 0L }), defer = {}, budgetMs = 100, measure = { it() })
         unit.launch(
             listOf(
                 "stickers" to { delay(5_000); started.incrementAndGet() },
@@ -99,7 +117,7 @@ class PiggybackTasksTest {
     @Test
     fun `a second launch while running is ignored`() {
         val started = AtomicInteger()
-        val unit = PiggybackTasks(budgetMs = 5_000, measure = { it() })
+        val unit = PiggybackTasks(conversation = ConversationActivity({ 0L }), defer = {}, budgetMs = 5_000, measure = { it() })
         val plan = listOf<Pair<String, suspend () -> Unit>>("slow" to { started.incrementAndGet(); delay(300) })
         unit.launch(plan)
         unit.launch(plan)

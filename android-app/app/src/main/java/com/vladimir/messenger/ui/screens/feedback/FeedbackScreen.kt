@@ -6,8 +6,10 @@ import com.vladimir.messenger.ui.components.ApuBubbleField
 import com.vladimir.messenger.ui.components.ApuSettingsCard
 import android.net.Uri
 import android.os.Build
+import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,8 +64,8 @@ import java.io.File
 import kotlinx.coroutines.launch
 
 /**
- * «Написать разработчику»: описание, галочка для логов, скриншоты, которые
- * человек выбирает сам из галереи, и одна кнопка - письмо открывается в
+ * «Написать разработчику»: описание, логи и выбранные фотографии или видео;
+ * письмо открывается в
  * почтовом приложении.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,16 +83,26 @@ fun FeedbackScreen(onBackClick: () -> Unit) {
     )
     val shots = rememberSaveable(saver = shotsSaver) { mutableStateListOf<File>() }
 
-    val pickShots = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris: List<Uri> ->
+    val pickShots = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(FeedbackMail.MAX_ATTACHMENTS)) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             busy = true
-            val room = FeedbackMail.MAX_SCREENSHOTS - shots.size
-            val copied = uris.take(room).mapNotNull { FeedbackMail.copyScreenshot(context, it) }
-            shots.addAll(copied)
-            busy = false
-            if (copied.size < uris.take(room).size) {
-                Toast.makeText(context, context.getString(R.string.feedback_shot_failed), Toast.LENGTH_LONG).show()
+            try {
+                val room = (FeedbackMail.MAX_ATTACHMENTS - shots.size).coerceAtLeast(0)
+                var remaining = (FeedbackMail.MAX_MEDIA_BYTES - shots.sumOf { it.length() }).coerceAtLeast(0L)
+                var failed = uris.size > room
+                for (uri in uris.take(room)) {
+                    val copied = FeedbackMail.copyMedia(context, uri, remaining)
+                    if (copied == null) failed = true else {
+                        shots.add(copied)
+                        remaining -= copied.length()
+                    }
+                }
+                if (failed) {
+                    Toast.makeText(context, context.getString(R.string.feedback_shot_failed), Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                busy = false
             }
         }
     }
@@ -154,13 +166,22 @@ fun FeedbackScreen(onBackClick: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    stringResource(R.string.feedback_selected_count, shots.size, FeedbackMail.MAX_ATTACHMENTS),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 shots.forEachIndexed { index, file ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            stringResource(R.string.feedback_shot_item, index + 1),
+                            stringResource(
+                                if (file.name.startsWith("apu-video-")) R.string.feedback_video_item else R.string.feedback_photo_item,
+                                index + 1,
+                                Formatter.formatShortFileSize(context, file.length()),
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
@@ -176,9 +197,9 @@ fun FeedbackScreen(onBackClick: () -> Unit) {
                     }
                 }
                 ApuPremiumContentButton(
-                    onClick = { pickShots.launch("image/*") },
+                    onClick = { pickShots.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                     style = DiagnosticsActionStyle.GLASS,
-                    enabled = !busy && shots.size < FeedbackMail.MAX_SCREENSHOTS,
+                    enabled = !busy && shots.size < FeedbackMail.MAX_ATTACHMENTS,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.feedback_add_shots))
@@ -218,7 +239,9 @@ fun FeedbackScreen(onBackClick: () -> Unit) {
                                 if (logs != null) {
                                     files += logs
                                 } else {
+                                    busy = false
                                     Toast.makeText(context, context.getString(R.string.feedback_logs_failed), Toast.LENGTH_LONG).show()
+                                    return@launch
                                 }
                             }
                             busy = false

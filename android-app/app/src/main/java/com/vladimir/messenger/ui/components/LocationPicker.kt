@@ -122,7 +122,7 @@ fun LocationPickerDialog(
     }
 
     fun moveTo(lat: Double, lon: Double, own: Boolean, name: String?) {
-        mapView.controller.animateTo(GeoPoint(lat, lon))
+        if (com.vladimir.messenger.ui.motion.AnimationSettings.effectiveState.value.transitions) mapView.controller.animateTo(GeoPoint(lat, lon)) else mapView.controller.setCenter(GeoPoint(lat, lon))
         centerLat = lat
         centerLon = lon
         isOwnPoint = own

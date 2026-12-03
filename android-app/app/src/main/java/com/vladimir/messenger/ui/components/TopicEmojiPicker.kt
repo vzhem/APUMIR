@@ -258,6 +258,7 @@ private fun EmojiCell(emoji: String, selected: String, onPick: (String) -> Unit)
     // Раунд 258: при тапе эмодзи «подпрыгивает», как в Telegram: резкий
     // рост и пружинный возврат с лёгким перелётом.
     val scale = remember { androidx.compose.animation.core.Animatable(1f) }
+    val motion = com.vladimir.messenger.ui.motion.animationPreferences().transitions
     val scope = rememberCoroutineScope()
     Box(
         modifier = Modifier
@@ -274,7 +275,7 @@ private fun EmojiCell(emoji: String, selected: String, onPick: (String) -> Unit)
                 }
             )
             .clickable {
-                scope.launch {
+                if (motion) scope.launch {
                     scale.snapTo(1.35f)
                     scale.animateTo(
                         1f,

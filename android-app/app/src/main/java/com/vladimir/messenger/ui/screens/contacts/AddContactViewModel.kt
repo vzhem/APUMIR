@@ -20,9 +20,12 @@ import com.vladimir.messenger.util.ProfileCallsign
 import com.vladimir.messenger.util.VerifiedReferralInviteLink
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -36,6 +39,7 @@ data class AddContactUiState(
     val nickQuery: String = "",
     val nickResults: List<NicknameEntity> = emptyList(),
     val nickSearching: Boolean = false,
+    val nickSearchFailed: Boolean = false,
     /** Current profile address on this phone, if the engine is already up. */
     val currentOwnerId: String? = null,
     /** Only owners proven by the device-local Keystore history are eligible for cleanup. */
@@ -64,65 +68,47 @@ class AddContactViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AddContactUiState())
     val uiState = _uiState.asStateFlow()
 
-    /**
-     * Search the visible registry.  The local-history check is deliberately
-     * done separately from nickname equality: same @name is not proof that two
-     * owners are the same person or the same phone.
-     */
-    fun onNickQueryChanged(value: String) {
-        val clean = value.trim().removePrefix("@")
-        _uiState.update {
-            it.copy(
-                nickQuery = value,
-                nickSearching = clean.isNotBlank(),
-                notice = null,
-            )
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            val current = currentOwnerId()
-            repairLegacyCurrentOwner(current)
-            val found = if (clean.isBlank()) {
-                emptyList()
-            } else {
-                searchDirectoryByNickOrCallsign(value, clean)
-            }
-            val sameDevice = found.asSequence()
-                .map { it.ownerId }
-                .filter { it != current }
-                .filter { DeviceProfileBinding.belongsToThisPhysicalDevice(appContext, it) }
-                .toSet()
-            _uiState.update {
-                it.copy(
-                    nickResults = found,
-                    nickSearching = false,
-                    currentOwnerId = current,
-                    sameDeviceOwnerIds = sameDevice,
-                )
-            }
-        }
-    }
+    private var searchJob: Job? = null
+    private val searchGeneration = java.util.concurrent.atomic.AtomicLong()
 
-    private suspend fun searchDirectoryByNickOrCallsign(
-        rawInput: String,
-        cleanNickQuery: String,
-    ): List<NicknameEntity> {
-        return try {
-            val byNick = nicknameDao.search(cleanNickQuery.lowercase())
-            val byCallsign = if (ProfileCallsign.normalizeQuery(rawInput) != null) {
-                nicknameDao.allVisible().filter { ProfileCallsign.matches(it.ownerId, rawInput) }
-            } else {
-                emptyList()
+    /** Observe updates from the received registry and never show results for an old query. */
+    fun onNickQueryChanged(value: String) {
+        val generation = searchGeneration.incrementAndGet()
+        searchJob?.cancel()
+        val clean = value.trim().removePrefix("@").trim()
+        _uiState.update { it.copy(nickQuery = value, nickResults = emptyList(),
+            nickSearching = clean.isNotEmpty(), nickSearchFailed = false, notice = null) }
+        if (clean.isEmpty()) return
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                kotlinx.coroutines.delay(200)
+                val current = currentOwnerId()
+                repairLegacyCurrentOwner(current)
+                nicknameDao.observeAll().collect { entries ->
+                    val found = searchContactDirectory(entries, value)
+                    val activeIds = found.map { it.ownerId }.toHashSet()
+                    val visible = found.filter { entry ->
+                        val replacement = DeviceProfileBinding.replacementOf(appContext, entry.ownerId)
+                        replacement == null || replacement !in activeIds
+                    }
+                    val sameDevice = visible.asSequence().map { it.ownerId }
+                        .filter { it != current }
+                        .filter { DeviceProfileBinding.belongsToThisPhysicalDevice(appContext, it) }.toSet()
+                    _uiState.update { state ->
+                        if (state.nickQuery != value || searchGeneration.get() != generation) state else state.copy(
+                            nickResults = visible, nickSearching = false, nickSearchFailed = false,
+                            currentOwnerId = current, sameDeviceOwnerIds = sameDevice,
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Log.w(TAG, "directory search failed", e)
+                _uiState.update { state ->
+                    if (state.nickQuery != value || searchGeneration.get() != generation) state else state.copy(nickSearching = false, nickSearchFailed = true)
+                }
             }
-            val combined = (byCallsign + byNick).distinctBy { it.ownerId }
-            val activeIds = combined.map { it.ownerId }.toHashSet()
-            // Скрываем старые адреса, для которых на этом телефоне уже доказана живая замена.
-            combined.filter { entry ->
-                val replacement = DeviceProfileBinding.replacementOf(appContext, entry.ownerId)
-                replacement == null || replacement !in activeIds
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "directory search failed", e)
-            emptyList()
         }
     }
 
@@ -254,23 +240,9 @@ class AddContactViewModel @Inject constructor(
             // is an explicit invalidation point so no new message uses the old
             // owner during that window.
             runCatching { swarmPeerDirectory.invalidate() }
-            val rawQuery = _uiState.value.nickQuery
-            val query = rawQuery.trim().removePrefix("@")
-            val refreshed = if (query.isBlank()) {
-                emptyList()
-            } else {
-                searchDirectoryByNickOrCallsign(rawQuery, query)
-            }
-            val refreshedSameDevice = refreshed.asSequence()
-                .map { it.ownerId }
-                .filter { it != current }
-                .filter { DeviceProfileBinding.belongsToThisPhysicalDevice(appContext, it) }
-                .toSet()
+            // The active Room observer refreshes results after the deletions.
             _uiState.update {
                 it.copy(
-                    nickResults = refreshed,
-                    currentOwnerId = current,
-                    sameDeviceOwnerIds = refreshedSameDevice,
                     notice = appContext.getString(
                         R.string.ac_cleanup_done,
                         removed,
@@ -284,6 +256,10 @@ class AddContactViewModel @Inject constructor(
     /** Add a live owner to contacts directly from nickname search. */
     fun onAddByNicknameClicked(entry: NicknameEntity) {
         val state = _uiState.value
+        if (!com.vladimir.messenger.util.NodeIds.isNodeId(entry.ownerId)) {
+            _uiState.update { it.copy(notice = appContext.getString(R.string.ac_incomplete_address)) }
+            return
+        }
         if (entry.ownerId == state.currentOwnerId) {
             _uiState.update { it.copy(notice = appContext.getString(R.string.ac_current_address)) }
             return
@@ -377,12 +353,7 @@ class AddContactViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isLoading = true, error = null) }
             val current = currentOwnerId()
-            val clean = rawQuery.trim().removePrefix("@")
-            val matches = if (ProfileCallsign.isFullCodeQuery(rawQuery)) {
-                nicknameDao.allVisible().filter { ProfileCallsign.matches(it.ownerId, rawQuery) }
-            } else {
-                nicknameDao.byName(clean.lowercase())
-            }.filter { entry ->
+            val matches = exactContactDirectoryMatches(nicknameDao.allVisible(), rawQuery).filter { entry ->
                 entry.ownerId != current &&
                     !DeviceProfileBinding.belongsToThisPhysicalDevice(appContext, entry.ownerId)
             }

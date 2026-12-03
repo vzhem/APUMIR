@@ -43,6 +43,11 @@ internal class IncomingMessageStore(
             }
             true
         }
+        if (saved) {
+            // Only a committed, non-duplicate personal message signals a dialog;
+            // ACK and notification processing below are not paused.
+            com.vladimir.messenger.service.OutgoingPiggybackCoordinator.onUserIncoming()
+        }
         if (saved && message.notificationPending) {
             try {
                 // Scheduling is after commit and cannot undo the saved row. A

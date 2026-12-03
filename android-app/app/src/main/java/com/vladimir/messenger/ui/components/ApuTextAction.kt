@@ -105,12 +105,12 @@ private fun ApuTextActionFlat(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.97f else 1f,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 110 else 0),
         label = "apu-text-action-press",
     )
     val lift by animateDpAsState(
         targetValue = if (pressed && enabled) 1.dp else 5.dp,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 110 else 0),
         label = "apu-text-action-lift",
     )
     val shape = RoundedCornerShape(12.dp)

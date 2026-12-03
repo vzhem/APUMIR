@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 fun Modifier.apuSkeleton(): Modifier = composed {
     // Заглушка загрузки статична: если сеть долгая, она не должна крутить
     // бесконечный перелив и греть телефон.
-    val shift = 0.35f
+    val shift = com.vladimir.messenger.ui.motion.decorativePhase(0.35f, 1800)
     val base = Color(0xFFE6ECF3)
     val glow = Color.White.copy(alpha = 0.85f)
     background(

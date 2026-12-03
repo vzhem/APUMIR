@@ -42,6 +42,12 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun StoryVideoPlayer(story: StoryStore.Story, paused: Boolean,
     onProgress: (Float) -> Unit, onEnded: () -> Unit) {
+    val stopVideo = com.vladimir.messenger.ui.motion.animationPreferences().stopStoryVideo
+    var playOnce by remember(story.id, stopVideo) { mutableStateOf(false) }
+    if (stopVideo && !playOnce) {
+        StoryVideoStill(story, onPlay = { playOnce = true })
+        return
+    }
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var file by remember(story.id) { mutableStateOf<File?>(null) }

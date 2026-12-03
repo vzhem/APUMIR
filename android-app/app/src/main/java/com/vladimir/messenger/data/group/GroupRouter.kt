@@ -1,6 +1,7 @@
 package com.vladimir.messenger.data.group
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import com.vladimir.messenger.data.avatavideo.AvatarVideoCoordinator
 import com.vladimir.messenger.data.avatavideo.AvatarVideoWire
 import com.vladimir.messenger.data.contactreset.ContactResetCoordinator
@@ -80,17 +81,23 @@ class GroupRouter(
         if (synchronized(handledKeys) { handledKeys.containsKey(dedupeKey) }) return true
 
         return try {
-            ingressStageSuspend("grp_handle") {
-                repository.handleIncoming(senderId, packet, messageId)
-                repository.noteIncomingCorrespondent(senderId, packet)
-            }
-            // Помним только УСПЕШНО обработанный кадр: если обработчик упал,
-            // повтор должен иметь право пройти заново, а не потеряться.
-            synchronized(handledKeys) { handledKeys[dedupeKey] = Unit }
+            groupPacketProcessed(
+                handle = {
+                    ingressStageSuspend("grp_handle") {
+                        repository.handleIncoming(senderId, packet, messageId)
+                        repository.noteIncomingCorrespondent(senderId, packet)
+                    }
+                },
+                remember = { synchronized(handledKeys) { handledKeys[dedupeKey] = Unit } },
+            )
             true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
-            Log.w(TAG, "group packet handling failed from $senderId: ${e.message}")
-            true
+            // Returning true would make the caller ACK a failed operation.
+            // Propagate so it is consumed without ACK and can be retried.
+            Log.w(TAG, "group packet handling failed; ACK withheld", e)
+            throw e
         }
     }
 

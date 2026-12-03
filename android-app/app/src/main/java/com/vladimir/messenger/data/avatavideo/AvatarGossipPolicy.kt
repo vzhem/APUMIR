@@ -19,6 +19,10 @@ package com.vladimir.messenger.data.avatavideo
 // =============================================================================
 
 object AvatarGossipPolicy {
+    /** Periodic safety sweep only; explicit changes and incoming events stay immediate. */
+    fun periodicRetryMs(serverMode: Boolean, foreground: Boolean): Long =
+        if (!serverMode && !foreground) 10L * 60_000L else 5L * 60_000L
+
 
     /**
      * Обход контактов ради своего объявления — не чаще раза в 5 минут.

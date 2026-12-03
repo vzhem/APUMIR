@@ -52,7 +52,7 @@ fun SearchOrb(
     // Нажатие проседает — клавиша ощущается настоящей.
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.9f else 1f,
-        animationSpec = spring(),
+        animationSpec = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) spring() else androidx.compose.animation.core.snap(),
         label = "search-orb-press",
     )
     // Золото APU: тёплый металл, а не цвет темы, чтобы кнопка была своя.

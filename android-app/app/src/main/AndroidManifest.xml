@@ -58,6 +58,15 @@
          QUERY_ALL_PACKAGES. Availability is checked on demand; opening a real
          point additionally requires an explicit tap in APU. -->
     <queries>
+        <!-- Restrict feedback chooser to mail apps that can receive the draft. -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND_MULTIPLE" />
+            <data android:mimeType="message/rfc822" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="geo" />

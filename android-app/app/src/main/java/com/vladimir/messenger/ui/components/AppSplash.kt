@@ -63,11 +63,12 @@ private const val SPLASH_FADE_MILLIS = 420
  */
 @Composable
 fun AppSplash(onFinished: () -> Unit) {
+    val motion = com.vladimir.messenger.ui.motion.animationPreferences().transitions
     val coreStage by CoreStatus.stage.collectAsState()
     var leaving by remember { mutableStateOf(false) }
     val fade by animateFloatAsState(
         targetValue = if (leaving) 0f else 1f,
-        animationSpec = tween(SPLASH_FADE_MILLIS),
+        animationSpec = tween(if (motion) SPLASH_FADE_MILLIS else 0),
         label = "splash-fade",
     )
 
@@ -83,7 +84,7 @@ fun AppSplash(onFinished: () -> Unit) {
     }
     LaunchedEffect(leaving) {
         if (leaving) {
-            delay(SPLASH_FADE_MILLIS.toLong())
+            if (motion) delay(SPLASH_FADE_MILLIS.toLong())
             onFinished()
         }
     }
@@ -139,7 +140,7 @@ fun AppSplash(onFinished: () -> Unit) {
                 .navigationBarsPadding().padding(bottom = 28.dp, start = 24.dp, end = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Crossfade(targetState = coreStage, label = "splash-stage") { stage ->
+            Crossfade(targetState = coreStage, animationSpec = tween(if (motion) 220 else 0), label = "splash-stage") { stage ->
                 Text(
                     text = stage,
                     color = SplashGold,
@@ -169,10 +170,10 @@ fun CoreWarmBar() {
     val ready by CoreStatus.ready.collectAsState()
     androidx.compose.animation.AnimatedVisibility(
         visible = !ready,
-        enter = androidx.compose.animation.expandVertically() +
-            androidx.compose.animation.fadeIn(),
-        exit = androidx.compose.animation.shrinkVertically() +
-            androidx.compose.animation.fadeOut(),
+        enter = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) androidx.compose.animation.expandVertically() +
+            androidx.compose.animation.fadeIn() else androidx.compose.animation.EnterTransition.None,
+        exit = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) androidx.compose.animation.shrinkVertically() +
+            androidx.compose.animation.fadeOut() else androidx.compose.animation.ExitTransition.None,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

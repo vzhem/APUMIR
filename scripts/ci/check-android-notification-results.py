@@ -42,7 +42,13 @@ EXPECTED_NOTIFICATION = {
     "backupMergeRollsBackEveryTableWhenAnInsertFails",
     "stagedBackupSanitizerReadsWalAndLeavesTheOriginalUntouched",
 }
-EXPECTED = {CLASS: EXPECTED_NOTIFICATION, INCOMING_CLASS: {
+EXPECTED = {"com.vladimir.messenger.ui.screens.feedback.FeedbackScreenInstrumentedTest": {
+    "screenShowsRecipientAndEnablesDraftAfterComment",
+}, "com.vladimir.messenger.util.FeedbackMailInstrumentedTest": {
+    "draftWithTextAndAttachmentsHasRecipientAndReadableUris",
+    "missingAttachmentsFailInsteadOfBeingSilentlyOmitted",
+    "mediaCopiesStayBoundedAndPreserveType",
+}, CLASS: EXPECTED_NOTIFICATION, INCOMING_CLASS: {
     "rowPreviewUnreadAndNotificationCommitOnceAcrossReopen",
     "concurrentDuplicatesAndConflictingSenderNeverModifyTheWinner",
     "suppressedOrMissingChatDoesNotLeaveAnOrphanOrNotification",
@@ -127,6 +133,7 @@ EXPECTED = {CLASS: EXPECTED_NOTIFICATION, INCOMING_CLASS: {
 }, DELETION_OUTBOX_ROUTING_CLASS: {
     "legacyAckRouteRemovesOnlyTheNamedPeerRequest",
     "legacyAckRouteLeavesAmbiguousRequestsForRetry",
+    "incomingDeleteForMeIsLocalAndCannotDeleteForAll",
 }, CLEAR_LOOKUP_CLASS: {
     "survivesRestartAndScopesByOwnerAndPeer",
     "pagesAreStableAndOwnerScoped",
@@ -265,6 +272,7 @@ EXPECTED = {CLASS: EXPECTED_NOTIFICATION, INCOMING_CLASS: {
     "cancellationAfterSqliteCommitLeavesRemainingLeaseForRecovery",
     "eachPassIsBoundedAndUnprocessedRoutesRemainPending",
 }, PUSH_WORK_CLASS: {
+    "disabledPushCleanupCancelsLegacyClassTaggedWorkOnly",
     "independentSuccessorRunsBeforeOlderWorkerReturnsAndSurvivesItsFailure",
     "enqueueFailuresReleaseTheGateAndPreserveThePersistedSignal",
     "concurrentWorkersRetryWithoutOverlappingSyncAndPeriodicRecoveryRedrives",

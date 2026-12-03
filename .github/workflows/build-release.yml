@@ -144,18 +144,17 @@ jobs:
           python3 scripts/ci/test-push-deploy.py
           python3 scripts/ci/test-push-disabled-deploy.py
 
-      # Do not enable the experimental push path in public releases until the
-      # owner has verified end-to-end receipt on devices. Otherwise the ordinary
-      # client must keep its persistent transport for incoming messages.
-      - name: Keep unverified remote push disabled in a tagged build
-        if: github.ref_type == 'tag'
+      # Owner requested push even before end-to-end device verification. The
+      # ordinary receive transport remains enabled as a safety net; this is not
+      # a claim that FCM or the push service is currently operational.
+      - name: Enable experimental remote push
         run: |
           set -euo pipefail
-          echo "ORG_GRADLE_PROJECT_apuPushTested=false" >> "$GITHUB_ENV"
-          echo "ORG_GRADLE_PROJECT_apuPushEndpoint=" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_apuPushTested=true" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_apuPushEndpoint=https://apu-push.apuchat.workers.dev" >> "$GITHUB_ENV"
           echo "### Remote push in this build" >> "$GITHUB_STEP_SUMMARY"
-          echo "- APU_PUSH_TESTED: false (not device-verified)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- The ordinary client keeps its persistent transport for incoming messages." >> "$GITHUB_STEP_SUMMARY"
+          echo "- Experimental push enabled; ordinary receive transport retained." >> "$GITHUB_STEP_SUMMARY"
+          echo "- End-to-end device delivery still requires verification." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4

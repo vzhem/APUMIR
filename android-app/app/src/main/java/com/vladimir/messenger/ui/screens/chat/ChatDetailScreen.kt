@@ -1,5 +1,7 @@
 package com.vladimir.messenger.ui.screens.chat
 
+import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
+import com.vladimir.messenger.ui.components.messageAppearance
 import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ConversationHeader
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
@@ -20,8 +22,8 @@ import com.vladimir.messenger.ui.components.apuBubbleSurface
 import com.vladimir.messenger.ui.components.swipeBack
 import androidx.compose.foundation.layout.*
 import com.vladimir.messenger.ui.components.ChatWallpaper
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import com.vladimir.messenger.ui.components.bubbleModifier; import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -54,7 +56,6 @@ import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatDetailScreen(
@@ -75,12 +76,11 @@ fun ChatDetailScreen(
     onJoinByLink: (link: String) -> Unit = {},
     viewModel: ChatDetailViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
-    var showWallpaper by remember { mutableStateOf(false) }
-    if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }; val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, !uiState.isLoading && uiState.historyError == null)
+    val deleteEffect = com.vladimir.messenger.ui.components.rememberMessageDeleteEffect(chatId); com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
+    var showWallpaper by remember { mutableStateOf(false) }; var showCommunityInvite by remember(chatId) { mutableStateOf(false) }
+    if (showCommunityInvite) ChatCommunityInviteFlow(chatId, contactId, contactName) { showCommunityInvite = false }; if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
         scope = "direct:$chatId", onDismiss = { showWallpaper = false })
-
     val scheduledAll by com.vladimir.messenger.data.schedule.ScheduledSendStore.items.collectAsStateWithLifecycle()
     val storeContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(storeContext) {
@@ -353,7 +353,7 @@ fun ChatDetailScreen(
             // Смахивание вправо работает как «Назад».
             .swipeBack(onBack = onBackClick),
     ) {
-        ChatWallpaper(scope = "direct:$chatId")
+        ChatWallpaper(scope = "direct:$chatId"); com.vladimir.messenger.ui.components.ChatSendGlow(wallpaperPulse)
         // Раунд 266: клавиатура не закрывает переписку - список сообщений
         // сжимается над клавиатурой, последние сообщения видны сразу.
         Scaffold(
@@ -386,7 +386,7 @@ fun ChatDetailScreen(
                         enabled = canCall && uiState.canCall, onClick = { onCallClick(contactId, contactName) }),
                     ApuAction(title = stringResource(R.string.menu_video_call), icon = Icons.Default.Videocam,
                         enabled = canCall && uiState.canVideoCall, onClick = { onVideoCallClick(contactId, contactName) }),
-                    if (contactId.isNotBlank()) ApuAction(title = stringResource(R.string.chat_rename),
+                    if (contactId.isNotBlank() && !uiState.isSelfChat) ApuAction(title = stringResource(R.string.contacts_invite_to_group_or_channel), icon = Icons.Default.GroupAdd, onClick = { showCommunityInvite = true }) else null, if (contactId.isNotBlank()) ApuAction(title = stringResource(R.string.chat_rename),
                         icon = Icons.Default.Edit, onClick = { onRenameClick(contactId, contactName) }) else null,
                     ApuAction(title = stringResource(R.string.conversation_wallpaper), icon = Icons.Default.Wallpaper,
                         onClick = { showWallpaper = true }),
@@ -418,11 +418,11 @@ fun ChatDetailScreen(
             MessageInputBar(
                 text         = uiState.inputText,
                 onTextChange = viewModel::onInputTextChanged,
-                onSend       = { viewModel.onSendMessage() },
+                onSend       = { val hasText = uiState.inputText.isNotBlank(); viewModel.onSendMessage(); if (hasText) wallpaperPulse++ },
                 onSendChoice = { choice ->
                     val sendAt = choice.sendAtMs
                     if (sendAt == null) {
-                        viewModel.onSendMessage(quiet = choice.quiet)
+                        val hasText = uiState.inputText.isNotBlank(); viewModel.onSendMessage(quiet = choice.quiet); if (hasText) wallpaperPulse++
                     } else {
                         val text = uiState.inputText.trim()
                         if (text.isNotEmpty()) {
@@ -583,7 +583,7 @@ fun ChatDetailScreen(
                                     val pinnedIndex = chatRows.indexOfFirst { it.message?.id == m.id }
                                     val rowModifier = if (pinnedIndex >= 0) {
                                         Modifier.fillMaxWidth().clickable {
-                                            feedScope.launch { listState.animateScrollToItem(pinnedIndex) }
+                                            feedScope.launch { listState.scrollToItemWithMotion(pinnedIndex) }
                                         }
                                     } else {
                                         Modifier.fillMaxWidth()
@@ -613,7 +613,6 @@ fun ChatDetailScreen(
                             }
                         }
                     }
-                    // Строка поиска: фильтрует ленту по тексту сообщений.
                     val shownRows = remember(chatRows, searchQuery, textColorRevision) {
                         // Истории не лежат в переписке: они открываются из профиля собеседника.
                         val visible = chatRows.filterNot { row ->
@@ -628,7 +627,7 @@ fun ChatDetailScreen(
                             (row.message?.content ?: "").contains(searchQuery.trim(), ignoreCase = true)
                         }
                     }
-                    ChatLatestMessageScrollEffect(
+                    val dateRevision = com.vladimir.messenger.ui.components.rememberChatDateRevision(); ChatLatestMessageScrollEffect(
                         listState, uiState.scrollToBottom,
                         if (rowsSnapshot?.messages === uiState.messages && rowsSnapshot?.transfers === uiState.transfers) shownRows.size else 0,
                         viewModel::onScrolledToBottom,
@@ -643,18 +642,18 @@ fun ChatDetailScreen(
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
-                    LazyColumn(
+                    com.vladimir.messenger.ui.components.ChatFeedWithStickyDate(Modifier.weight(1f).fillMaxWidth(), listState, remember(shownRows) { shownRows.map { com.vladimir.messenger.ui.components.ChatDateEntry(it.key, it.orderMs) } }, dateRevision) { LazyColumn(
                         state          = listState,
                         // Раунд 246: лента занимает остаток Column под закрепом.
-                        modifier       = Modifier.weight(1f).fillMaxWidth(),
+                        modifier       = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(vertical = 8.dp),
                         reverseLayout  = false,
                     ) {
-                        items(
+                        itemsIndexed(
                             items = shownRows,
-                            key   = { it.key },
-                        ) { row ->
-                            Box(modifier = Modifier.fillMaxWidth().animateItem()) {
+                            key   = { _, row -> row.key },
+                        ) { index, row ->
+                            Column { com.vladimir.messenger.ui.components.ChatDateSeparator(row.orderMs, shownRows.getOrNull(index - 1)?.orderMs, dateRevision); Box(modifier = Modifier.fillMaxWidth().messageAppearance(row.message?.id?.let { it in recentIds } == true)) {
                             val transfer = row.transfer
                             if (transfer != null) {
                                 FileTransferBubble(
@@ -837,7 +836,7 @@ fun ChatDetailScreen(
                                     )
                                     }
                                     else -> MessageBubble(
-                                    message = message,
+                                    message = message, bubbleModifier = deleteEffect.bubbleModifier(message.id, if (message.isFromMe) com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOwn else com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOther),
                                     isSelected = activeMessage?.id == message.id,
                                     linkColor = ApuBubbleLinkColor,
                                     onContactInvite = onAddContactInvite,
@@ -893,9 +892,9 @@ fun ChatDetailScreen(
                                 }
                                 }
                             }
+                        } }
                         }
-                        }
-                    }
+                    } }
                     } // Раунд 246: закрыли Column «закреп + лента».
                 }
             }
@@ -1029,25 +1028,10 @@ fun ChatDetailScreen(
                             editTarget = message
                         }
                     }
-                    // Раунд 135: удаление своего сообщения - у себя и у всех.
-                    if (message.isFromMe) {
-                        com.vladimir.messenger.ui.components.ApuActionBubble(
-                            stringResource(R.string.chat_delete_for_me),
-                            androidx.compose.material.icons.Icons.Filled.Delete,
-                            destructive = true,
-                        ) {
-                            showCopyDialog = null
-                            viewModel.deleteMessageForMe(message.id)
-                        }
-                        com.vladimir.messenger.ui.components.ApuActionBubble(
-                            stringResource(R.string.chat_delete_for_all),
-                            androidx.compose.material.icons.Icons.Filled.Delete,
-                            destructive = true,
-                        ) {
-                            showCopyDialog = null
-                            deleteForAllTarget = message
-                        }
-                    }
+                    DirectMessageDeletionActions(message.isFromMe,
+                        onDeleteForMe = { showCopyDialog = null; viewModel.deleteMessageForMe(message.id); deleteEffect.play(message.id) },
+                        onDeleteForAll = { showCopyDialog = null; deleteForAllTarget = message },
+                    )
                 }
             },
             confirmButton = {
@@ -1139,7 +1123,7 @@ fun ChatDetailScreen(
                     label = stringResource(R.string.action_delete),
                     onClick = {
                     deleteForAllTarget = null
-                    viewModel.deleteMessageForAll(target.id)
+                    viewModel.deleteMessageForAll(target.id); deleteEffect.play(target.id)
                 },
                     danger = true,
                 )

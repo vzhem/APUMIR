@@ -271,13 +271,15 @@ class StoryFeedbackUiContracts(unittest.TestCase):
         viewer = source(MAIN / "ui/components/Stories.kt")
         self.assertIn(
             "LaunchedEffect(current.id, held, userPaused, confirmDelete, resumed, "
-            "showReactionPicker, showComments)",
+            "showReactionPicker, showComments, autoAdvanceStories)",
             viewer,
         )
         self.assertIn(
             "StoryPlayback.frozen(held || showReactionPicker || showComments, userPaused, confirmDelete, resumed)",
             viewer,
         )
+        self.assertIn("if (!autoAdvanceStories) return@LaunchedEffect", viewer)
+        self.assertIn("onEnded = { if (autoAdvanceStories) nextNow() }", viewer)
         # Правила воспроизведения не менялись: их тест живёт отдельно.
         playback = source(MAIN / "ui/components/StoryPlayback.kt")
         self.assertIn(

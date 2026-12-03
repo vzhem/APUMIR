@@ -18,6 +18,15 @@ class HeartSyncPolicyTest {
     }
 
     @Test
+    fun clientHeartSyncIsDailyServerKeepsSixHours() {
+        assertEquals(24 * hour, HeartSyncPolicy.intervalMs(false))
+        assertEquals(6 * hour, HeartSyncPolicy.intervalMs(true))
+        assertFalse(HeartSyncPolicy.isDue(1_000L, 1_000L + 23 * hour, HeartSyncPolicy.intervalMs(false)))
+        assertTrue(HeartSyncPolicy.isDue(1_000L, 1_000L + 24 * hour, HeartSyncPolicy.intervalMs(false)))
+        assertFalse(HeartSyncPolicy.newcomerAllowed(1_000L, 0L, 1_000L + 7 * hour, HeartSyncPolicy.intervalMs(false)))
+    }
+
+    @Test
     fun clockMovedBackwardsCountsAsDue() {
         assertTrue(HeartSyncPolicy.isDue(10 * hour, 1 * hour))
     }

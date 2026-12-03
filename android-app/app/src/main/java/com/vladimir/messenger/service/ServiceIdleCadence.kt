@@ -16,15 +16,23 @@ object ServiceIdleCadence {
     /** Приложение на экране, но в покое: проверки реже. */
     const val FILE_PUMP_IDLE_FOREGROUND_MS = 60_000L
 
+    /** Абонент на экране без недавних действий: меньше пустых обходов. */
+    const val CLIENT_IDLE_FOREGROUND_MS = 90_000L
+
     /** Экран погас и тишина: самый редкий шаг страховки. */
     const val FILE_PUMP_IDLE_BACKGROUND_MS = 120_000L
+
+    /** Только абонент в тихом фоне: до 50% меньше периодических кругов относительно серверного шага. */
+    const val CLIENT_IDLE_BACKGROUND_MS = 240_000L
 
     /** Барьер официальных загрузок APK: не чаще раза в полминуты. */
     const val UPDATE_BARRIER_MS = 30_000L
 
-    fun filePumpDelayMs(hadWork: Boolean, recentlyActive: Boolean, onScreen: Boolean): Long = when {
+    fun filePumpDelayMs(hadWork: Boolean, recentlyActive: Boolean, onScreen: Boolean, serverMode: Boolean = true): Long = when {
         hadWork || recentlyActive -> FILE_PUMP_ACTIVE_MS
-        onScreen -> FILE_PUMP_IDLE_FOREGROUND_MS
-        else -> FILE_PUMP_IDLE_BACKGROUND_MS
+        onScreen && serverMode -> FILE_PUMP_IDLE_FOREGROUND_MS
+        onScreen -> CLIENT_IDLE_FOREGROUND_MS
+        serverMode -> FILE_PUMP_IDLE_BACKGROUND_MS
+        else -> CLIENT_IDLE_BACKGROUND_MS
     }
 }

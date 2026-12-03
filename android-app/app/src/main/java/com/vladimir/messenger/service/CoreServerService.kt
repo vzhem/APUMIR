@@ -67,7 +67,7 @@ class CoreServerService : Service() {
 
     /** Досылка офлайн-очереди своим ритмом: коротким шагом, пока есть что слать. */
     private val chatOutboxPump: ChatOutboxPump by lazy {
-        ChatOutboxPump(appDatabase.messageDao(), appDatabase.chatDao(), chatRepository, coreWorkWakeLock)
+        ChatOutboxPump(appDatabase.messageDao(), appDatabase.chatDao(), chatRepository, coreWorkWakeLock) { com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext) }
     }
     @Inject lateinit var contactRepository: ContactRepository
     @Inject lateinit var mtProxyRepository: MtProxyRepository
@@ -118,6 +118,7 @@ class CoreServerService : Service() {
     private var unregisterPiggyback: (() -> Unit)? = null
     /** Попутные задачи после отправки: свой бюджет у каждой (см. [PiggybackTasks]). */
     private val piggybackTasks = PiggybackTasks()
+    private val clientProfileSync = SubscriberPeriodicCadence(60 * 60_000L); private val clientGifSync = SubscriberPeriodicCadence(60 * 60_000L); private val clientStickerSync = SubscriberPeriodicCadence(60 * 60_000L)
 
     private val coreWorkWakeLock by lazy { CoreWorkWakeLock(applicationContext) }
     private val callWorkWakeLock by lazy { CallWorkWakeLock(applicationContext) }
@@ -614,7 +615,6 @@ class CoreServerService : Service() {
             }
         }
 
-        
         presence.start(serviceScope)
         unregisterPiggyback?.invoke()
         unregisterPiggyback = OutgoingPiggybackCoordinator.registerFlushListener {
@@ -630,19 +630,20 @@ class CoreServerService : Service() {
             "heart" to { heartGameNetwork.broadcastIfNeeded() },
             "rank" to { peerRankBroadcaster.broadcastIfNeeded() },
             "profile" to { if (core) publishMyProfile() },
-            "gif" to { if (core) gifLibraryBootstrap() },
-            "stickers" to { if (core) stickerLibrary.syncWithSwarm(chatRepository, force = false) },
+            "gif" to { if (core && clientGifSync.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) gifLibraryBootstrap() },
+            "stickers" to { if (core && clientStickerSync.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) stickerLibrary.syncWithSwarm(chatRepository, force = false) },
             "proxy" to { if (core) proxyAutopilot.cycle() },
             "address-share" to { if (core) addressBookBackup.swarmHourlyTick() },
             "address-backup" to { if (core) addressBookBackup.backupIfDue() },
         )
     })
 
-    /** Профиль одной задачей: контракт check-birthday.py ждёт вызовы в этом файле. */
     private suspend fun publishMyProfile() {
-        groupRepository.publishMyNickname(); groupRepository.publishMyDirectory()
-        groupRepository.publishMyAvatar(); groupRepository.publishMyBirthday()
-        groupRepository.publishMyEmojiStatus(); groupRepository.publishMyCapabilities()
+        groupRepository.publishMyDirectory(); groupRepository.publishMyCapabilities()
+        if (clientProfileSync.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) {
+            groupRepository.publishMyNickname(); groupRepository.publishMyAvatar()
+            groupRepository.publishMyBirthday(); groupRepository.publishMyEmojiStatus()
+        }
     }
 
     private suspend fun registerInDirectoryIfDue() {
@@ -2049,46 +2050,44 @@ class CoreServerService : Service() {
             statusIntervalMs = POLL_INTERVAL_MS,
         ).start(serviceScope)
 
-
         // F3: periodic safety-net pump — resumes PREPARED/TRANSFERRING transfers after restart
         // and keeps multi-day offline retries alive. Live ACKs open the next bounded window
         // immediately; this cadence must not throttle an active transfer.
         filePumpJob = serviceScope.launch {
             kotlinx.coroutines.delay(INITIAL_FILE_PUMP_DELAY_MS)
             chatOutboxPump.start(serviceScope)
+            val storyCadence = StoryPeriodicCadence()
+            val fileCadence = SubscriberPeriodicCadence(); val groupFileCadence = SubscriberPeriodicCadence()
+            val apkCadence = SubscriberPeriodicCadence(); val featureCadence = SubscriberPeriodicCadence()
+            var fileWasActive = false
             while (isActive) {
                 val lease = coreWorkWakeLock.acquire()
                 var hadWork = false
                 try {
-                try {
-                    val summary = RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP, "periodic") { fileTransferRouter.pumpOutgoing() }
-                    hadWork = summary != null && (summary.packetsSent > 0 || summary.transfersPumped > 0)
-                } catch (ex: Exception) {
-                    Log.w(TAG, "File pump error: ${ex.message}")
+                if (fileCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime(), fileWasActive)) {
+                    try {
+                        val summary = RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP, "periodic") { fileTransferRouter.pumpOutgoing() }
+                        hadWork = summary != null && (summary.packetsSent > 0 || summary.transfersPumped > 0)
+                        fileWasActive = hadWork
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (ex: Exception) { fileWasActive = false; Log.w(TAG, "File pump error: ${ex.message}") }
                 }
-                try {
-                    RuntimeDiagnostics.measure(DiagnosticOperation.STORY_PUMP) { chatRepository.pumpStoryOutbox() }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (_: Exception) { TransferDiagnostics.recordWarning("story", "цикл досылки истории не завершён; повтор при следующем цикле") }
-                // Отклики на истории досылаются своим насосом: значок или
-                // комментарий зрителя уходит автору, автор рассылает сводку
-                // остальным зрителям. Плановый цикл - страховка; основной
-                // толчок репозиторий делает сам, сразу после действия человека.
-                try {
-                    RuntimeDiagnostics.measure(DiagnosticOperation.STORY_PUMP) { storyFeedback.pump() }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (_: Exception) { TransferDiagnostics.recordWarning("story", "цикл досылки откликов истории не завершён; повтор при следующем цикле") }
-                // Файлы группы роем (этап 9): повторить свои просьбы, отдать
-                // из очереди, освободить куски отданного.
-                try {
+                if (storyCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) {
+                    try {
+                        RuntimeDiagnostics.measure(DiagnosticOperation.STORY_PUMP) { chatRepository.pumpStoryOutbox() }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { TransferDiagnostics.recordWarning("story", "цикл досылки истории не завершён; повтор при следующем цикле") }
+                    try {
+                        RuntimeDiagnostics.measure(DiagnosticOperation.STORY_PUMP) { storyFeedback.pump() }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { TransferDiagnostics.recordWarning("story", "цикл досылки откликов истории не завершён; повтор при следующем цикле") }
+                }
+                if (groupFileCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) try {
                     RuntimeDiagnostics.measure(DiagnosticOperation.GROUP_FILE_PUMP) { groupFiles.pump() }
                 } catch (ex: Exception) {
                     Log.w(TAG, "Group file pump error: ${ex.message}")
                 }
-                // Рой APK (docs/UPDATE_SEEDING.md): повторить просьбы о
-                // новой версии, обновить карточку «Обновления», объявить
-                // о своей раздаче.
-                try {
+                if (apkCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) try {
                     RuntimeDiagnostics.measure(DiagnosticOperation.APK_PUMP) { apkSeeder.pump() }
                 } catch (ex: Exception) {
                     Log.w(TAG, "Apk seeder pump error: ${ex.message}")
@@ -2096,7 +2095,7 @@ class CoreServerService : Service() {
                 // Раздача пакетов функций роем (docs/FEATURE_PACKS.md):
                 // двигать просьбу о пакете, при тишине роя — официальный
                 // сайт, и объявлять соседям свои установленные пакеты.
-                try {
+                if (featureCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) try {
                     RuntimeDiagnostics.measure(DiagnosticOperation.FEATURE_PACK_PUMP) { featurePackSeeder.pump() }
                 } catch (ex: Exception) {
                     Log.w(TAG, "Feature pack seeder pump error: ${ex.message}")
@@ -2129,6 +2128,7 @@ class CoreServerService : Service() {
                         hadWork = hadWork,
                         recentlyActive = DeliveryCadence.idleMs() < DeliveryCadence.ACTIVITY_WINDOW_MS,
                         onScreen = DeliveryCadence.isForeground(),
+                        serverMode = com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext),
                     ),
                 )
             }
@@ -2897,7 +2897,6 @@ class CoreServerService : Service() {
             "error" -> Log.e(TAG, "Engine error: ${event.text}")
             "delivery_ack" -> {
                 val messageId = event.messageId ?: return
-                Log.i(TAG, "✅ DELIVERY_ACK received: msgId=$messageId from ${event.senderId}")
                 serviceScope.launch {
                     try {
                         markMessageDelivered(messageId, event.senderId)

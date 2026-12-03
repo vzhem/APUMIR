@@ -1,5 +1,5 @@
 package com.vladimir.messenger.ui.screens.groups
-
+import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import com.vladimir.messenger.ui.components.ApuBackButton
 
 // Группа: горизонтальные темы под шапкой, переписка на всю ширину.
@@ -58,8 +58,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
+import com.vladimir.messenger.ui.components.bubbleModifier
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -166,6 +168,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.vladimir.messenger.ui.components.ApuPremiumContentButton
+import com.vladimir.messenger.ui.components.messageAppearance
 import com.vladimir.messenger.ui.components.ApuPremiumButton
 import com.vladimir.messenger.ui.components.ApuPremiumChip
 import com.vladimir.messenger.ui.components.ApuHeaderButton
@@ -191,7 +194,7 @@ fun GroupChatScreen(
     onJoinByLink: (link: String) -> Unit = {},
     viewModel: GroupChatViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(uiState.groupId) { mutableStateOf(0) }
     val textColorContext = LocalContext.current
     val textColorRevision by com.vladimir.messenger.data.textcolor.TextColorSettingsStore.revision
         .collectAsStateWithLifecycle()
@@ -323,7 +326,7 @@ fun GroupChatScreen(
     // несколькими сообщениями, случайный тап должен стоить ещё один осознанный.
     var showSosConfirm by remember { mutableStateOf(false) }
     // Модальное окно удаления и модерации сообщений (одиночное или пакетное).
-    var deleteForAllTarget by remember { mutableStateOf<com.vladimir.messenger.data.local.entity.MessageEntity?>(null) }
+    val deleteEffect = com.vladimir.messenger.ui.components.rememberMessageDeleteEffect(uiState.groupId to uiState.selectedTopicId); var deleteForAllTarget by remember { mutableStateOf<com.vladimir.messenger.data.local.entity.MessageEntity?>(null) }
     var groupEditTarget by remember { mutableStateOf<com.vladimir.messenger.data.local.entity.MessageEntity?>(null) }
     var showBulkModeration by remember { mutableStateOf(false) }
 
@@ -457,7 +460,7 @@ fun GroupChatScreen(
                 val ids = moderationMessages.map { it.id }
                 deleteForAllTarget = null
                 showBulkModeration = false
-                viewModel.applyModeration(ids, targetAuthorId, result)
+                viewModel.applyModeration(ids, targetAuthorId, result); if (ids.size == 1 && !result.deleteAllInGroup && !result.deleteAllFromAuthor) deleteEffect.play(ids.first())
             },
         )
     }
@@ -518,7 +521,7 @@ fun GroupChatScreen(
                 showSendOptions = false
                 val at = choice.sendAtMs
                 if (at == null) {
-                    viewModel.send(uiState.draft, quiet = choice.quiet)
+                    val hasText = uiState.draft.isNotBlank(); viewModel.send(uiState.draft, quiet = choice.quiet); if (hasText) wallpaperPulse++
                 } else {
                     viewModel.scheduleSend(storeContext, at, choice.quiet)
                 }
@@ -674,7 +677,7 @@ fun GroupChatScreen(
                 previousLastMessageId = last.id
                 if (previousId != null && previousId != last.id && last.isFromMe) {
                     val offset = if (uiState.moreComments > 0) 1 else 0
-                    feedListState.animateScrollToItem(offset + uiState.messages.size - 1)
+                    feedListState.scrollToItemWithMotion(offset + uiState.messages.size - 1)
                 }
             }
             val feedRemaining by remember(uiState.messages.size, uiState.moreComments) {
@@ -700,7 +703,7 @@ fun GroupChatScreen(
                     return
                 }
                 val offset = if (uiState.moreComments > 0) 1 else 0
-                feedScope.launch { feedListState.animateScrollToItem(offset + index) }
+                feedScope.launch { feedListState.scrollToItemWithMotion(offset + index) }
             }
 
     // Владелец 2026-11-18: низ экрана выглядел срезанным - поле ввода и
@@ -710,7 +713,7 @@ fun GroupChatScreen(
     val composerDensity = androidx.compose.ui.platform.LocalDensity.current
     var composerHeight by remember { mutableStateOf(0.dp) }
     Box(modifier = Modifier.fillMaxSize()) {
-        ChatWallpaper(scope = "group:${uiState.groupId}", shared = uiState.group?.wallpaper)
+        ChatWallpaper(scope = "group:${uiState.groupId}", shared = uiState.group?.wallpaper); com.vladimir.messenger.ui.components.ChatSendGlow(wallpaperPulse)
         // Раунд 266: клавиатура не закрывает переписку - сообщения и лента
         // сжимаются над клавиатурой, последнее видно сразу.
         Scaffold(
@@ -1013,7 +1016,7 @@ fun GroupChatScreen(
                                 val rowModifier = if (pinnedIndex >= 0) {
                                     Modifier.fillMaxWidth().clickable {
                                         feedScope.launch {
-                                            feedListState.animateScrollToItem(pinnedIndex)
+                                            feedListState.scrollToItemWithMotion(pinnedIndex)
                                         }
                                     }
                                 } else {
@@ -1137,7 +1140,8 @@ fun GroupChatScreen(
             // Раунд 144: при входе в тема открывается на первом непрочитанном
             // (или внизу, если всё прочитано), ниже - остальные непрочитанные.
             // Строка поиска над лентой: фильтрует сообщения по тексту.
-            val shownMessages = remember(uiState.messages, searchQuery, textColorRevision) {
+            val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(uiState.groupId to uiState.selectedTopicId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, uiState.selectedTopicId != null && uiState.loadedMessagesTopicId == uiState.selectedTopicId)
+            val dateRevision = com.vladimir.messenger.ui.components.rememberChatDateRevision(); val shownMessages = remember(uiState.messages, searchQuery, textColorRevision) {
                 val colourVisible = uiState.messages.filter { message ->
                     com.vladimir.messenger.data.textcolor.TextColorSettingsStore
                         .allowsMessage(textColorContext, message.textColor)
@@ -1158,7 +1162,7 @@ fun GroupChatScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
-            LazyColumn(
+            com.vladimir.messenger.ui.components.ChatFeedWithStickyDate(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp), feedListState, remember(shownMessages) { shownMessages.map { com.vladimir.messenger.ui.components.ChatDateEntry(it.id, it.timestamp) } }, dateRevision) { LazyColumn(
                 state = feedListState,
                 // Раунд 151: лента сжимается над клавиатурой. Подъём делает
                 // imePadding САМОГО Scaffold (он стоит на своём modifier выше),
@@ -1169,9 +1173,7 @@ fun GroupChatScreen(
                 // залазит не красиво»). Пузыри ввода больше не перекрывают
                 // переписку - запас под них задаёт contentPadding ниже.
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
+                    .fillMaxSize()
                     // Лёгкая подложка под пузырями: рисунок обоев мягко проступает
                     // сквозь полупрозрачную основу, текст читается ровнее.
                     .apuBubbleSurface(
@@ -1202,8 +1204,8 @@ fun GroupChatScreen(
                         )
                     }
                 }
-                items(shownMessages, key = { it.id }) { message ->
-                    Column(modifier = Modifier.fillMaxWidth().animateItem()) {
+                itemsIndexed(shownMessages, key = { _, message -> message.id }) { index, message ->
+                    Column(modifier = Modifier.fillMaxWidth()) { com.vladimir.messenger.ui.components.ChatDateSeparator(message.timestamp, shownMessages.getOrNull(index - 1)?.timestamp, dateRevision); Column(modifier = Modifier.fillMaxWidth().messageAppearance(message.id in recentIds)) {
                     if (message.id == unreadBoundaryMessageId && searchQuery.isBlank()) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1257,7 +1259,7 @@ fun GroupChatScreen(
                     val resolvedSenderName = senderNames[message.senderId]?.takeIf { it.isNotBlank() }
                         ?: stringResource(R.string.member_fallback, message.senderId.takeLast(4))
                     MessageBubble(
-                        message = message,
+                        message = message, bubbleModifier = deleteEffect.bubbleModifier(message.id, if (message.isFromMe) com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOwn else com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOther),
                         senderName = resolvedSenderName,
                         senderVip = message.senderId.lowercase() in uiState.vipNodeIds,
                         senderAntiCount = uiState.antiRatings[message.senderId] ?: 0,
@@ -1318,7 +1320,7 @@ fun GroupChatScreen(
                         onRemoveReaction = { viewModel.removeReaction(message.id) },
                         fileCard = cardState,
                         onEnsureGif = { sha -> viewModel.ensureGifRef(sha) },
-                        onDeleteForMe = { viewModel.deleteMessageForMe(message.id) },
+                        onDeleteForMe = { viewModel.deleteMessageForMe(message.id); deleteEffect.play(message.id) },
                         onDeleteForAll = { deleteForAllTarget = message },
                         onEdit = { groupEditTarget = message },
                         // ── р250: ответы и опросы ──
@@ -1331,9 +1333,9 @@ fun GroupChatScreen(
                         onQuoteClick = { targetId -> scrollToMessage(targetId) },
                     )
                     } // Message bubble box
-                    } // Message row column
+                    } } // Message row columns
                 } // LazyColumn items
-            } // LazyColumn
+            } } // LazyColumn и закреплённая дата
 
             } // else: лента темы
             } // правая колонка
@@ -1381,7 +1383,7 @@ fun GroupChatScreen(
                         .apuPremiumThread(shape = RoundedCornerShape(16.dp), inset = 14.dp)
                         .clickable {
                             feedScope.launch {
-                                feedListState.animateScrollToItem(lastIndex.coerceAtLeast(0))
+                                feedListState.scrollToItemWithMotion(lastIndex.coerceAtLeast(0))
                             }
                         }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -1663,7 +1665,7 @@ fun GroupChatScreen(
                 ) {
                     ApuPremiumButton(
                         label = if (slowWaitSeconds > 0L) stringResource(R.string.slow_wait_seconds, slowWaitSeconds) else stringResource(R.string.action_send),
-                        onClick = { viewModel.send(uiState.draft) },
+                        onClick = { val hasText = uiState.draft.isNotBlank(); viewModel.send(uiState.draft); if (hasText) wallpaperPulse++ },
                         style = DiagnosticsActionStyle.PRIMARY,
                         enabled = canSend,
                         modifier = Modifier.weight(1f),
@@ -1915,7 +1917,7 @@ private fun TopicTabs(
     val state = rememberLazyListState()
     val selectedIndex = topics.indexOfFirst { it.id == currentTopicId }
     LaunchedEffect(currentTopicId, selectedIndex) {
-        if (selectedIndex >= 0) state.animateScrollToItem(selectedIndex)
+        if (selectedIndex >= 0) state.scrollToItemWithMotion(selectedIndex)
     }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
@@ -2233,7 +2235,7 @@ private fun isSameDay(a: Long, b: Long): Boolean {
 @Composable
 private fun MessageBubble(
     // Картинки и гифки в темах показываем так же, как в личном чате.
-    message: MessageEntity,
+    message: MessageEntity, bubbleModifier: Modifier = Modifier,
     senderName: String,
     /**
      * Автор сообщения — элита: у аватарки объёмное золотое кольцо. Ранг он
@@ -2326,7 +2328,7 @@ private fun MessageBubble(
             else TextColorPalette.colorOr(message.textColor, defaultBubbleTextColor)
         val senderLabelColor = TextColorPalette.colorOr(message.senderNameColor, bubbleTextColor)
         ApuBubbleCard(
-            modifier = Modifier
+            modifier = bubbleModifier
                 .widthIn(max = 340.dp)
                 .combinedClickable(
                     // В режиме выбора клик отмечает сообщение; иначе - реакции / меню действий.
@@ -2694,9 +2696,9 @@ private fun NewTopicDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 // Раунд 258: превью значка «подпрыгивает» при смене, как в Telegram.
-                val iconPop = remember { androidx.compose.animation.core.Animatable(1f) }
-                androidx.compose.runtime.LaunchedEffect(icon) {
-                    iconPop.snapTo(1.25f)
+                val iconPop = remember { androidx.compose.animation.core.Animatable(1f) }; val iconMotion = com.vladimir.messenger.ui.motion.animationPreferences().transitions
+                androidx.compose.runtime.LaunchedEffect(icon, iconMotion) {
+                    if (!iconMotion) { iconPop.snapTo(1f); return@LaunchedEffect }; iconPop.snapTo(1.25f)
                     iconPop.animateTo(
                         1f,
                         androidx.compose.animation.core.spring(

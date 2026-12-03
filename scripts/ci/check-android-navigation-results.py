@@ -10,6 +10,31 @@ from pathlib import Path
 
 PACKAGE = "com.vladimir.messenger.ui.navigation."
 EXPECTED = {
+    "AnimationSettingsInstrumentedTest": {
+        "presetsAndIndividualChoicesPersistAndUpdateImmediately",
+        "automaticSavingIsOptInAndThresholdCanBeChanged",
+        "videoStoryStopIsOptInIndependentAndPersists",
+        "stoppedVideoShowsFallbackAndCanBePlayedOnce",
+    },
+    "MessagesNetworkDialogInstrumentedTest": {
+        "ipv6SwitchIsHiddenWithoutChangingSavedPolicy",
+    },
+    "DirectMessageDeletionInstrumentedTest": {
+        "incomingCanOnlyBeDeletedLocally",
+        "outgoingStillOffersBothDeletionChoices",
+    },
+    "ChatDateSeparatorInstrumentedTest": {
+        "headersAppearOncePerDayIncludingTodayYesterdayAndOlderDates",
+        "dateStaysVisibleAsTheFeedScrollsAcrossDays",
+    },
+    "ContactsHeaderInstrumentedTest": {
+        "headerActionsAreAccessibleAndWorkOnBothWallpapers",
+        "vipFilterCanBeToggledIndependentlyOfSort",
+    },
+    "ProfileQrInstrumentedTest": {
+        "profileQrIsCameraReadableAndRestoresContact",
+        "unavailableIdentityDoesNotShowMisleadingQr",
+    },
     "BackButtonsInstrumentedTest": {
         "backButtonIsVisibleContrastingAndClickableOnLightAndDarkWallpapers",
         "deviceHeaderStaysVisibleWhilePairingContentScrolls",

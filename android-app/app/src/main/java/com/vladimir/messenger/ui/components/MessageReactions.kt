@@ -88,7 +88,9 @@ private fun ReactionChip(
     // Animatable, а не animateFloatAsState: нужен именно толчок «сжался -
     // разжался с отскоком», а не плавный переход между двумя значениями.
     val bounce = remember(item.emoji) { Animatable(0.7f) }
-    LaunchedEffect(item.emoji, item.count, item.mine) {
+    val reactionMotion = com.vladimir.messenger.ui.motion.animationPreferences().reactions
+    LaunchedEffect(item.emoji, item.count, item.mine, reactionMotion) {
+        if (!reactionMotion) { bounce.snapTo(1f); return@LaunchedEffect }
         bounce.snapTo(0.7f)
         bounce.animateTo(
             targetValue = 1f,
@@ -222,7 +224,9 @@ private fun PickerEmoji(
     val view = LocalView.current
     var spot by remember { mutableStateOf(0f to 0f) }
     val appear = remember(emoji) { Animatable(0f) }
-    LaunchedEffect(emoji) {
+    val motionEnabled = com.vladimir.messenger.ui.motion.animationPreferences().reactions
+    LaunchedEffect(emoji, motionEnabled) {
+        if (!motionEnabled) { appear.snapTo(1f); return@LaunchedEffect }
         // Волна: 20 значков за примерно четверть секунды, дальше анимации нет.
         delay(orderIndex * 12L)
         appear.animateTo(
@@ -236,7 +240,8 @@ private fun PickerEmoji(
 
     // Свой значок выделен размером и золотой рамкой, но не дышит постоянно:
     // открытая палитра реакций не должна греть телефон в простое.
-    val pulseScale = if (isMine) 1.12f else 1f
+    val phase = if (isMine) com.vladimir.messenger.ui.motion.decorativePhase(0f, 4000) else 0f
+    val pulseScale = if (isMine) 1.12f + 0.05f * kotlin.math.sin(phase * 2f * kotlin.math.PI.toFloat()) else 1f
     val tilt = 0f
 
     Text(

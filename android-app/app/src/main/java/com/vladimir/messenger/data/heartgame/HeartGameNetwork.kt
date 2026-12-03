@@ -82,9 +82,9 @@ class HeartGameNetwork @Inject constructor(
 
     /** Общая рассылка раз в [HeartSyncPolicy.SYNC_INTERVAL_MS] всем контактам и участникам групп. */
     suspend fun broadcastIfNeeded(nowMs: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
-        if (!com.vladimir.messenger.service.OutgoingPiggybackCoordinator.isWindowActive(nowMs)) return@withContext 0
+        if (!com.vladimir.messenger.service.OutgoingPiggybackCoordinator.isAuxiliaryWindowActive(nowMs)) return@withContext 0
         sendLock.withLock {
-            if (!HeartSyncPolicy.isDue(HeartSyncPrefs.lastGlobal(context), nowMs)) return@withLock 0
+            if (!HeartSyncPolicy.isDue(HeartSyncPrefs.lastGlobal(context), nowMs, HeartSyncPolicy.intervalMs(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(context)))) return@withLock 0
             if (!canSendNow()) return@withLock 0
             val id = HeartGameStore.ownId() ?: return@withLock 0
             val envelope = buildEnvelope(id, nowMs) ?: return@withLock 0
@@ -98,11 +98,11 @@ class HeartGameNetwork @Inject constructor(
     /** Точечная отправка новенькому, который только что появился в сети. Антиспам — в [HeartSyncPolicy]. */
     suspend fun syncWithNewcomer(contactId: String, nowMs: Long = System.currentTimeMillis()): Int =
         withContext(Dispatchers.IO) {
-            if (!com.vladimir.messenger.service.OutgoingPiggybackCoordinator.isWindowActive(nowMs)) return@withContext 0
+            if (!com.vladimir.messenger.service.OutgoingPiggybackCoordinator.isAuxiliaryWindowActive(nowMs)) return@withContext 0
             sendLock.withLock {
                 val peerLast = HeartSyncPrefs.lastPeer(context, contactId)
                 val lastNewcomer = HeartSyncPrefs.lastNewcomer(context)
-                if (!HeartSyncPolicy.newcomerAllowed(peerLast, lastNewcomer, nowMs)) return@withLock 0
+                if (!HeartSyncPolicy.newcomerAllowed(peerLast, lastNewcomer, nowMs, HeartSyncPolicy.intervalMs(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(context)), if (com.vladimir.messenger.data.swarm.ServerMode.isEnabled(context)) HeartSyncPolicy.NEWCOMER_MIN_GAP_MS else HeartSyncPolicy.CLIENT_SYNC_INTERVAL_MS)) return@withLock 0
                 if (!canSendNow()) return@withLock 0
                 val id = HeartGameStore.ownId() ?: return@withLock 0
                 val node = RankWire.canonicalNodeId(contactId) ?: return@withLock 0

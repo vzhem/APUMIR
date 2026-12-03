@@ -1,0 +1,66 @@
+name: iOS core and message wire tests
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios-app/**'
+      - 'rust-core/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/ios-message-wire.yml'
+  pull_request:
+    paths:
+      - 'ios-app/**'
+      - 'rust-core/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/ios-message-wire.yml'
+permissions:
+  contents: read
+jobs:
+  swift-tests:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test message wire package
+        run: swift test --package-path ios-app
+  ios-core:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - name: Build core framework and Swift bindings
+        run: |
+          set -o pipefail
+          if ios-app/scripts/build-core.sh 2>&1 | tee "$RUNNER_TEMP/ios-core-build.log"; then
+            echo "iOS core build completed"
+          else
+            python3 - "$RUNNER_TEMP/ios-core-build.log" <<'PYLOG'
+          import pathlib, re, sys
+          text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+          # Report the actual compiler/linker error rather than the last generic exit 101.
+          lines = text.splitlines()
+          text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+          lines = text.splitlines()
+          hits = [i for i, line in enumerate(lines) if re.search(r"(^error(?:\[|:)|error:|fatal error:|FAILED|Could not|Undefined symbols)", line, re.I)]
+          selected = []
+          for i in hits[-8:]:
+              selected.extend(lines[max(0, i - 1):min(len(lines), i + 6)])
+          message = "\n".join(selected or lines[-40:])[-7000:]
+          message = re.sub(r"https?://[^\s]+", "<redacted-url>", message)
+          message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=iOS core build failed::{message}")
+          PYLOG
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-core-unsigned
+          path: |
+            ios-app/build/P2PCore.xcframework
+            ios-app/build/bindings/p2p_core.swift
+          if-no-files-found: error
+          retention-days: 7

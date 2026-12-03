@@ -162,7 +162,7 @@ class VideoAvatarContract(unittest.TestCase):
         # Флаг явный: по умолчанию постер, иначе плеер заводился бы на каждом
         # мелком аватаре (отклики, просмотр истории) и сажал батарею.
         self.assertIn("playVideo: Boolean = false", self.avatar)
-        self.assertIn("if (video != null && playVideo)", self.avatar)
+        self.assertIn("if (video != null && com.vladimir.messenger.ui.motion.animationPreferences().avatars)", self.avatar)
         stories = read(JAVA / "ui/components/Stories.kt")
         # Ни одна ячейка ленты не должна запускать декодер.
         bubble = stories.split("private fun StoryBubble(")[1].split("\n@Composable")[0]
@@ -270,7 +270,7 @@ class VideoAvatarContract(unittest.TestCase):
     def test_peer_video_avatars_play_in_profile_and_use_posters_in_lists(self):
         self.assertIn("peerId: String? = null", self.peer)
         self.assertIn("playVideo: Boolean = false", self.peer)
-        self.assertIn("PeerVideoAvatarLayer(peerId = peerId, playVideo = playVideo)", self.peer)
+        self.assertIn("PeerVideoAvatarLayer(peerId = peerId, playVideo = playVideo || com.vladimir.messenger.ui.motion.animationPreferences().avatars)", self.peer)
         self.assertIn("if (!playVideo) return", self.peer)
         profile = read(JAVA / "ui/components/PeerProfileSheet.kt")
         self.assertIn("playVideo = true", profile)

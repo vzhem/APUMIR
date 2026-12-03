@@ -3,6 +3,7 @@ package com.vladimir.messenger.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -41,7 +42,7 @@ fun ApuHeaderButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.92f else 1f,
-        animationSpec = tween(durationMillis = 110),
+        animationSpec = tween(durationMillis = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 110 else 0),
         label = "headerButtonScale",
     )
     val shape = androidx.compose.foundation.shape.CircleShape
@@ -50,7 +51,8 @@ fun ApuHeaderButton(
             .size(size)
             .scale(scale)
             .apuPremiumLift(4.dp, shape)
-            .apuBubbleSurface(color = Color.White.copy(alpha = if (enabled) 0.94f else 0.6f), shape = shape)
+            .apuBubbleSurface(color = Color(0xFFFFF8E8).copy(alpha = if (enabled) 0.97f else 0.75f), shape = shape)
+            .border(1.5.dp, ApuGold.copy(alpha = if (enabled) 0.8f else 0.35f), shape)
             .apuPremiumGloss(shape, intensity = 0.35f, topFraction = 0.55f)
             .clickable(
                 interactionSource = interaction,
@@ -65,8 +67,7 @@ fun ApuHeaderButton(
         Icon(
             icon,
             contentDescription = null,
-            // Кружок всегда белый, поэтому значок всегда тёмный: цвет «по теме»
-            // в тёмной теме светлый, и кнопка пропадала (белое на белом).
+            // Тёмный знак на светлой золотистой поверхности читается в обеих темах.
             tint = ApuBubbleTextColor.copy(alpha = if (enabled) 0.86f else 0.38f),
             modifier = Modifier.size(size * 0.5f),
         )

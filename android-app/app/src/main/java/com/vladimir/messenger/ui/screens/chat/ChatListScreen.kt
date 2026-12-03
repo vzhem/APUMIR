@@ -8,6 +8,7 @@ package com.vladimir.messenger.ui.screens.chat
 // FAB для добавления нового контакта.
 // =============================================================================
 
+import com.vladimir.messenger.ui.motion.scrollToPageWithMotion
 import com.vladimir.messenger.data.heartgame.HeartGameStore
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
 import com.vladimir.messenger.ui.components.HeartGameLeaderboardDialog
@@ -92,7 +93,6 @@ import com.vladimir.messenger.ui.components.InviteAttachDialog
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
 import com.vladimir.messenger.ui.components.ApuPremiumContentButton
 import com.vladimir.messenger.ui.components.ApuPremiumFloatingActionButton
-
 private data class NotificationMuteTarget(
     val id: String,
     val title: String,
@@ -208,7 +208,7 @@ fun ChatListScreen(
     // закрывается как обычно, только когда уже стоишь на «Все»
     // (владелец, 2026-09-17).
     BackHandler(enabled = !storyComposer && pagerState.settledPage != 0) {
-        pagerScope.launch { pagerState.animateScrollToPage(0) }
+        pagerScope.launch { pagerState.scrollToPageWithMotion(0) }
     }
 
     // Подложка на весь экран, в том числе под верхней панелью.
@@ -346,7 +346,7 @@ fun ChatListScreen(
                     selectedIndex = pagerState.currentPage,
                     offsetFraction = pagerState.currentPageOffsetFraction,
                     onSelect = { index ->
-                        pagerScope.launch { pagerState.animateScrollToPage(index) }
+                        pagerScope.launch { pagerState.scrollToPageWithMotion(index) }
                     },
                     badges = uiState.sections.map { sec ->
                         if (sec == InboxSection.Unread) uiState.unreadCount else 0

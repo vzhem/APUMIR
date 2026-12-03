@@ -13,6 +13,7 @@
 | [`AUDIT_2026-10-26.md`](AUDIT_2026-10-26.md) | Полный аудит кода и приложения: находки P0–P2 и что из них закрыто | 2026-10-26 |
 | [`RELEASE_PUBLICATION_POLICY.md`](RELEASE_PUBLICATION_POLICY.md) | Что можно и нельзя писать в публичном описании выпуска | постоянно |
 | [`RELEASE_LINEAGE_SAFETY.md`](RELEASE_LINEAGE_SAFETY.md) | Как проверяется линия релизов и восстановление | постоянно |
+| [`PUSH_SUBSCRIBER_POWER_INVESTIGATION.md`](PUSH_SUBSCRIBER_POWER_INVESTIGATION.md) | Экономия энергии абонента и проверка push | по мере надобности |
 | [`PHONE_TEST_CHECKLIST.md`](PHONE_TEST_CHECKLIST.md) | Что проверять на реальных телефонах перед выпуском | по мере надобности |
 
 `AGENTS.md` в корне репозитория задаёт правила работы (назначенная ветка, обновление

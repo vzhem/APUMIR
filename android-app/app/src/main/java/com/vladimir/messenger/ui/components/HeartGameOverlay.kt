@@ -60,6 +60,7 @@ fun HeartGameOverlay(network: HeartGameNetwork) {
     val revision by HeartGameStore.revision.collectAsStateWithLifecycle()
     val id = remember(ready, revision) { if (ready) HeartGameStore.ownId() else null } ?: return
     val enabled = remember(id, revision) { HeartGameStore.enabled(context, id) }
+    val motion = com.vladimir.messenger.ui.motion.animationPreferences().transitions
     val progress = remember { Animatable(0f) }
     var ticket by remember { mutableStateOf<Long?>(null) }
     var lane by remember { mutableFloatStateOf(0.5f) }
@@ -68,7 +69,7 @@ fun HeartGameOverlay(network: HeartGameNetwork) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    LaunchedEffect(id, enabled, owner) {
+    LaunchedEffect(id, enabled, owner, motion) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (!enabled) return@repeatOnLifecycle
             // Рассылку ведёт CoreServerService раз в 6 часов (см. HeartSyncPolicy); здесь только игра.
@@ -84,7 +85,7 @@ fun HeartGameOverlay(network: HeartGameNetwork) {
                     ticket = HeartGameStore.policy.start(SystemClock.elapsedRealtime())
                     // Real lifetime and spawn interval must not shrink when OS animations are disabled.
                     val animation = launch {
-                        if (coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor == 0f) {
+                        if (!motion || coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor == 0f) {
                             progress.snapTo(.25f)
                         } else progress.animateTo(1f, tween(HeartGamePolicy.FALL_MS.toInt(), easing = LinearEasing))
                     }
@@ -205,8 +206,9 @@ internal fun SculptedHeart(modifier: Modifier = Modifier) {
 @Composable
 private fun HeartGameBurst(modifier: Modifier, onFinished: () -> Unit) {
     val t = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        if (coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor == 0f) delay(1100)
+    val motion = com.vladimir.messenger.ui.motion.animationPreferences().transitions
+    LaunchedEffect(motion) {
+        if (!motion || coroutineContext[androidx.compose.ui.MotionDurationScale]?.scaleFactor == 0f) delay(1100)
         else t.animateTo(1f, tween(1100))
         onFinished()
     }

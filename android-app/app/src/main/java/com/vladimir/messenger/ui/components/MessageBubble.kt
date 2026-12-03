@@ -61,6 +61,7 @@ private val URL_REGEX = Regex(
 fun MessageBubble(
     message: Message,
     modifier: Modifier = Modifier,
+    bubbleModifier: Modifier = Modifier,
     isSelected: Boolean = false,
     linkColor: Color = ApuBubbleLinkColor,
     onTap: () -> Unit = {},
@@ -114,7 +115,7 @@ fun MessageBubble(
             Spacer(Modifier.width(3.dp))
         }
         Box(
-            modifier = Modifier
+            modifier = bubbleModifier
                 .widthIn(min = 80.dp, max = 280.dp)
                 .apuBubbleSurface(
                     color = if (isOwn) messenger.messageBubbleOwn else messenger.messageBubbleOther,
@@ -346,7 +347,6 @@ fun MessageBubble(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    val yesterdayLabel = stringResource(R.string.msg_yesterday)
                     if (message.editedAtMs > 0) {
                         Text(
                             stringResource(R.string.msg_edited) + " · ",
@@ -356,11 +356,8 @@ fun MessageBubble(
                         )
                     }
                     Text(
-                        // Раунд 184 (аудит-5): SimpleDateFormat+Calendar создавались
-                        // заново на каждую перерисовку каждого пузыря. remember
-                        // кэширует результат; часовой маркер - «Вчера» обновится.
-                        text = remember(message.timestamp, yesterdayLabel, System.currentTimeMillis() / 3_600_000L) {
-                            formatMessageTime(message.timestamp, yesterdayLabel)
+                        text = remember(message.timestamp, androidx.compose.ui.platform.LocalConfiguration.current, TimeZone.getDefault().id) {
+                            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestamp))
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isOwn) messenger.messageBubbleOwnText.copy(alpha = 0.7f)
@@ -450,22 +447,6 @@ private fun MessageStatusIcon(status: MessageStatus, tint: Color) {
         modifier = Modifier.size(14.dp),
     )
 }
-
-private fun formatMessageTime(timestamp: Long, yesterdayLabel: String): String {
-    val date = Date(timestamp)
-    val today = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
-    }
-    val yesterday = Calendar.getInstance().apply {
-        add(Calendar.DAY_OF_YEAR, -1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
-    }
-    return when {
-        timestamp > today.timeInMillis -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(date)
-        timestamp > yesterday.timeInMillis -> yesterdayLabel
-        else -> SimpleDateFormat("d MMM", Locale("ru")).format(date)
-    }
-}
-
 
 /**
  * Раунд 176: карточка контакта внутри сообщения-приглашения:

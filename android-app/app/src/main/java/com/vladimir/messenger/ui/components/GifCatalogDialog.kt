@@ -292,7 +292,8 @@ fun GifCatalogBody(
                         modifier = myCellModifier,
                     ) {
                         if (preview != null) {
-                            AsyncImage(
+                            MotionImage(
+                                picker = true,
                                 model = java.io.File(preview),
                                 contentDescription = entry.displayName,
                                 contentScale = ContentScale.Crop,
@@ -330,7 +331,8 @@ fun GifCatalogBody(
                     ) {
                         val shown = thumb
                         if (shown != null) {
-                            AsyncImage(
+                            MotionImage(
+                                picker = true,
                                 model = shown,
                                 contentDescription = stringResource(R.string.gif_network_cd),
                                 contentScale = ContentScale.Crop,
@@ -360,7 +362,8 @@ fun GifCatalogBody(
                                 }
                             },
                     ) {
-                        AsyncImage(
+                        MotionImage(
+                                picker = true,
                             model = item.preview,
                             contentDescription = item.id,
                             contentScale = ContentScale.Crop,
@@ -418,7 +421,7 @@ fun GifCatalogBody(
 @Composable
 private fun NetDot(modifier: Modifier = Modifier) {
     // Статичная метка «уже в нашей сети»: каталог может быть открыт долго.
-    val glow = 0.85f
+    val glow = 0.85f + 0.15f * kotlin.math.sin(com.vladimir.messenger.ui.motion.decorativePhase(0f, 3000) * 2f * kotlin.math.PI.toFloat())
     val tint = Color(0xFF5B9DF2)
     Box(
         modifier = modifier

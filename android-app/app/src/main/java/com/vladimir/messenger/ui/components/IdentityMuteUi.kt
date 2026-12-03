@@ -72,7 +72,7 @@ fun IdentityMuteRow(
     val body = stringResource(bodyRes)
     AnimatedVisibility(
         visibleState = shown,
-        enter = fadeIn() + scaleIn(initialScale = 0.92f),
+        enter = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) fadeIn() + scaleIn(initialScale = 0.92f) else androidx.compose.animation.EnterTransition.None,
     ) {
         ApuBubbleCard(
             modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),

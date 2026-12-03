@@ -89,7 +89,7 @@ fun MyAvatar(
                 Avatar(name = displayName, modifier = Modifier.fillMaxSize(), size = size)
             }
             val video = videoPath
-            if (video != null && playVideo) {
+            if (video != null && com.vladimir.messenger.ui.motion.animationPreferences().avatars) {
                 // key: при смене видео плеер создаётся заново под новый файл.
                 androidx.compose.runtime.key(video, videoCircle) {
                     VideoAvatarPlayback(path = video, circle = videoCircle)

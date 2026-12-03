@@ -59,6 +59,7 @@ object AutomaticMaintenance {
             }
             // Known top-level import leftovers only; never descend into voice/cache libraries.
             val extra = listOf(
+                ShareApkCache.sweep(File(app.cacheDir, "invite"), now),
                 TemporaryFileSweep.sweep(app.cacheDir, now, depthLimit = 0, acceptName = {
                     (it.startsWith("apu_pick_") && it.endsWith(".apk")) ||
                         (it.startsWith("gif-mirror-") && it.endsWith(".gif"))
@@ -89,6 +90,7 @@ object AutomaticMaintenance {
             "deleted=${prefs.getInt("deleted", 0)}; freed_bytes=${prefs.getLong("freed_bytes", 0)}; " +
             "failed=${prefs.getInt("failed", 0)}; total_deleted=${prefs.getLong("total_deleted", 0)}; " +
             "total_freed_bytes=${prefs.getLong("total_freed_bytes", 0)}\n" +
+            StorageSizeReport.render(context.applicationContext) +
             "Политика: временные копии старше 7 суток; голосовые, история, полученные документы, резервные копии и ключи не очищаются.\n"
     }
 }

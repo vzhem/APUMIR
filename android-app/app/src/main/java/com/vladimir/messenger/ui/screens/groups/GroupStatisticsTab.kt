@@ -224,7 +224,7 @@ private fun StatisticsActivity(groupId: String, days: List<GroupStatDay>, isChan
                 val chosen = day.dayKey == selected.dayKey
                 val fraction by animateFloatAsState(
                     targetValue = day.messageCount.toFloat() / max,
-                    animationSpec = tween(350),
+                    animationSpec = tween(if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) 350 else 0),
                     label = "dailyStatisticsBar",
                 )
                 val dayDesc = stringResource(R.string.stat_day_desc, longDay(day.dayKey), stringResource(if (isChannel) R.string.stat_unit_posts else R.string.stat_unit_messages), day.messageCount.toString(), day.senderCount.toString())

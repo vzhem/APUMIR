@@ -125,7 +125,7 @@ class NotificationResultsTest(unittest.TestCase):
         source = (Path(__file__).resolve().parents[2] /
                   "android-app/app/src/androidTest/java/com/vladimir/messenger/data/repository/DeletionOutboxRoutingInstrumentedTest.kt").read_text(encoding="utf-8")
         methods = re.findall(r"@Test\s+fun\s+([A-Za-z_]\w*)\s*\(", source)
-        self.assertEqual(2, len(methods))
+        self.assertEqual(3, len(methods))
         self.assertEqual(checker.EXPECTED[checker.DELETION_OUTBOX_ROUTING_CLASS], set(methods))
         for name in methods:
             key = (checker.DELETION_OUTBOX_ROUTING_CLASS, name)
@@ -220,7 +220,7 @@ class NotificationResultsTest(unittest.TestCase):
 
     def test_every_push_workmanager_case_is_required(self):
         names = checker.EXPECTED[checker.PUSH_WORK_CLASS]
-        self.assertEqual(5, len(names))
+        self.assertEqual(6, len(names))
         for name in names:
             key = (checker.PUSH_WORK_CLASS, name)
             self.assertEqual(1, self.run_report([case for case in self.all_cases() if case[:2] != key]))

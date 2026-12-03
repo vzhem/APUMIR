@@ -66,7 +66,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -81,11 +80,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -124,7 +121,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import com.vladimir.messenger.util.QrCodeGenerator
 import com.vladimir.messenger.ui.components.ApuPremiumRadioButton
 import com.vladimir.messenger.ui.components.ApuPremiumSlider
 import com.vladimir.messenger.ui.components.ApuPremiumSwitch
@@ -327,43 +323,8 @@ fun SettingsScreen(
         )
     }
 
-    // Диалог «Мой QR-код».
     if (showMyQrDialog) {
-        // Тот же генератор, что и везде: свой ZXing-блок здесь рисовал код с
-        // другими настройками, поэтому «Мой QR-код» отличался от QR в контактах.
-        val qrBitmap = remember(uiState.inviteLink) {
-            QrCodeGenerator.generateQrCode(uiState.inviteLink)
-        }
-
-        ApuSettingsDialog(
-            onDismissRequest = { showMyQrDialog = false },
-            title = { Text(stringResource(R.string.settings_my_qr)) },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (qrBitmap != null) {
-                        Image(
-                            bitmap = qrBitmap.asImageBitmap(),
-                            contentDescription = stringResource(R.string.settings_qr_desc),
-                            modifier = Modifier.size(280.dp),
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                    }
-                    Text(
-                        text = uiState.inviteLink,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontFamily = FontFamily.Monospace,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = {
-                ApuTextAction(label = stringResource(R.string.action_close), onClick = { showMyQrDialog = false })
-            },
-        )
+        ProfileQrDialog(uiState.inviteLink) { showMyQrDialog = false }
     }
 
 }
@@ -963,7 +924,6 @@ private fun SettingsTabContent(
 
             if (section == SettingsSection.Appearance) {
             // ----------------------------------------------------------------
-            // ОФОРМЛЕНИЕ: день / ночь / авто + обои
             // ----------------------------------------------------------------
             item { SettingsSectionTitle(stringResource(R.string.section_appearance)) }
             item {
@@ -1182,6 +1142,7 @@ private fun SettingsTabContent(
             item { MapAppSettingsCard() }
             }
             if (section == SettingsSection.Appearance) {
+            item { AnimationSettingsCard() }
             item { SettingsSectionTitle(stringResource(R.string.language_section)) }
             item {
                 SettingsCard {

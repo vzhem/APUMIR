@@ -65,13 +65,15 @@ fun ApuPremiumSpinner(
     color: Color = ApuGold,
     strokeWidth: Dp = 3.dp,
 ) {
-    val transition = rememberInfiniteTransition(label = "apu-spinner")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
-        label = "apu-spinner-angle",
-    )
+    val angle = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) {
+        val transition = rememberInfiniteTransition(label = "apu-spinner")
+        val animated by transition.animateFloat(
+            initialValue = 0f, targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
+            label = "apu-spinner-angle",
+        )
+        animated
+    } else 0f
     Canvas(modifier = modifier) {
         val stroke = strokeWidth.toPx()
         val inset = stroke / 2f

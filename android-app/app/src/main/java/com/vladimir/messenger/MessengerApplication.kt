@@ -222,6 +222,9 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
             android.util.Log.i("MessengerApp", "early core start deferred: ordinary client waits for foreground or push")
         }
 
+        // Remove old self-enqueued wake jobs even if identity is not ready.
+        com.vladimir.messenger.data.push.DisabledPushWorkCleanup.onStartup(applicationContext)
+
         // Remote push: a no-op in every released build. Only a build that is
         // Firebase-configured, explicitly marked as a push test build *and* has
         // a reviewed endpoint host installs the periodic repair job and asks for
@@ -235,7 +238,8 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         try {
             val qualified = ReferralRankStore.qualifiedDirectCount(applicationContext)
             val workManager = WorkManager.getInstance(applicationContext)
-            if (FileTransferRankPolicy.canUseAutomaticProxy(qualified)) {
+            if (com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE &&
+                FileTransferRankPolicy.canUseAutomaticProxy(qualified)) {
                 val constraints = Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
                     .build()
@@ -250,7 +254,7 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
                 Log.i("MessengerApp", "Rank-entitled proxy collector scheduled")
             } else {
                 workManager.cancelUniqueWork(ProxyCollectorWorker.WORK_NAME)
-                Log.i("MessengerApp", "Automatic proxy collector locked below rank 20")
+                Log.i("MessengerApp", "Automatic proxy collector disabled or locked below rank 20")
             }
         } catch (e: Exception) {
             Log.e("MessengerApp", "Failed to apply proxy collector entitlement", e)

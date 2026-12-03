@@ -142,6 +142,9 @@ class DeliveryCadenceContractTest(unittest.TestCase):
         idle = read(SERVICE / "ServiceIdleCadence.kt")
         self.assertIn("FILE_PUMP_IDLE_FOREGROUND_MS = 60_000L", idle)
         self.assertIn("FILE_PUMP_IDLE_BACKGROUND_MS = 120_000L", idle)
+        self.assertIn("CLIENT_IDLE_FOREGROUND_MS = 90_000L", idle)
+        self.assertIn("onScreen && serverMode -> FILE_PUMP_IDLE_FOREGROUND_MS", idle)
+        self.assertIn("onScreen -> CLIENT_IDLE_FOREGROUND_MS", idle)
         self.assertIn("ServiceIdleCadence.filePumpDelayMs(", self.service)
         self.assertIn("ServiceIdleCadence.UPDATE_BARRIER_MS", self.service)
         self.assertNotIn("kotlinx.coroutines.delay(2_500L)", self.service)
@@ -157,6 +160,14 @@ class DeliveryCadenceContractTest(unittest.TestCase):
         for name in ("AnimatedTopicIcon.kt", "RankMedal.kt", "ApuVipRing.kt", "ShinyEmoji.kt",
                      "ShimmerIcon.kt", "ApuSkeleton.kt", "GifCatalogDialog.kt", "MessageReactions.kt"):
             self.assertNotIn("rememberInfiniteTransition", read(ui / name), name)
+
+    def test_opt_in_decoration_stops_outside_resumed_screen(self):
+        motion = read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/motion/AnimationSettings.kt")
+        self.assertIn("val decorations: Boolean = false", motion)
+        self.assertIn("if (!enabled || !resumed) return rest", motion)
+        self.assertIn("Lifecycle.State.RESUMED", motion)
+        for name in ("AnimatedTopicIcon.kt", "RankMedal.kt", "ApuVipRing.kt", "ShinyEmoji.kt", "ShimmerIcon.kt", "ApuSkeleton.kt"):
+            self.assertIn("decorativePhase(", read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/components" / name), name)
 
     def test_first_retry_is_seconds_not_a_minute(self):
         self.assertIn("FOREGROUND_LADDER_MS = longArrayOf(5_000L, 10_000L, 30_000L, 60_000L)", self.cadence)

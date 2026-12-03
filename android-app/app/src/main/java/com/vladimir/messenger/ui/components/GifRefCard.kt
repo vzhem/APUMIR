@@ -96,7 +96,7 @@ fun GifRefCard(
         Box(modifier = Modifier.fillMaxWidth()) {
         if (shownFile != null) {
             // Гифка на месте - живёт и анимирует, как обычная гифка в чате.
-            AsyncImage(
+            MotionImage(
                 model = shownFile,
                 contentDescription = stringResource(R.string.cd_gif),
                 contentScale = ContentScale.Fit,

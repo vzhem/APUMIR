@@ -70,3 +70,7 @@ android-app/rebuild_hilt_log.txt
 
 # Монтажка-превью генератора пресетов (регенерируется скриптом)
 tools/avatar_presets/preview.png
+
+# Swift Package Manager local outputs
+ios-app/.build/
+ios-app/.swiftpm/

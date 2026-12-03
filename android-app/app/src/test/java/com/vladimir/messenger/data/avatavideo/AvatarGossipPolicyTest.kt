@@ -14,6 +14,13 @@ import org.junit.Test
  * запросы привязки не должны повторяться на каждый чужой кадр.
  */
 class AvatarGossipPolicyTest {
+    @Test
+    fun `client background periodic sweep is halved without affecting server or foreground`() {
+        assertEquals(600_000L, AvatarGossipPolicy.periodicRetryMs(false, false))
+        assertEquals(300_000L, AvatarGossipPolicy.periodicRetryMs(true, false))
+        assertEquals(300_000L, AvatarGossipPolicy.periodicRetryMs(false, true))
+    }
+
 
     private val t0 = 1_000_000L
 

@@ -84,11 +84,14 @@ class DeleteReadTest(unittest.TestCase):
 
     def test_delete_action_is_based_on_ownership_or_moderation_not_read(self):
         ui = source("ui/screens/chat/ChatDetailScreen.kt")
-        block = ui[ui.index("// Раунд 135: удаление своего сообщения"):]
-        block = block[:block.index("confirmButton =")]
-        self.assertIn("if (message.isFromMe)", block)
-        self.assertIn("R.string.chat_delete_for_all", block)
-        self.assertNotRegex(block, r'\.(?:status|isRead|readAt)\b')
+        self.assertIn("DirectMessageDeletionActions(message.isFromMe", ui)
+        actions = source("ui/screens/chat/DirectMessageDeletionActions.kt")
+        local = actions.index("R.string.chat_delete_for_me")
+        gate = actions.index("if (isFromMe)")
+        remote = actions.index("R.string.chat_delete_for_all")
+        self.assertLess(local, gate)
+        self.assertLess(gate, remote)
+        self.assertNotRegex(actions, r'\.(?:status|isRead|readAt)\b')
         for path in ("ui/screens/groups/GroupChatScreen.kt", "ui/screens/channels/ChannelScreen.kt"):
             self.assertIn("canDeleteForAll = uiState.canModerate || isAuthorMe", source(path))
 

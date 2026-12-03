@@ -65,7 +65,7 @@ class PeerRankBroadcaster @Inject constructor(
             if (!RankBroadcastPrefs.shouldBroadcast(app, qualified, nowMs)) {
                 return@withContext 0
             }
-            if (!com.vladimir.messenger.service.OutgoingPiggybackCoordinator.isWindowActive(nowMs)) {
+            if (!com.vladimir.messenger.service.OutgoingPiggybackCoordinator.isAuxiliaryWindowActive(nowMs)) {
                 com.vladimir.messenger.service.OutgoingPiggybackCoordinator.markDirty(nowMs)
                 return@withContext 0
             }
@@ -190,7 +190,7 @@ class PeerRankBroadcaster @Inject constructor(
         val prefs = app.getSharedPreferences(REPLY_PREFS, Context.MODE_PRIVATE)
         val key = "ask_" + peer.hashCode()
         val nowMs = System.currentTimeMillis()
-        if (!com.vladimir.messenger.service.OutgoingPiggybackCoordinator.isWindowActive(nowMs)) {
+        if (!com.vladimir.messenger.service.OutgoingPiggybackCoordinator.isAuxiliaryWindowActive(nowMs)) {
             return@withContext false
         }
         if (nowMs - prefs.getLong(key, 0L) < REQUEST_MIN_INTERVAL_MS) {
