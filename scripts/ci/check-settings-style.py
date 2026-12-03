@@ -287,7 +287,10 @@ class SettingsStyleTest(unittest.TestCase):
         self.assertIn("ProfileIdentityBadge(", text)
         self.assertIn("uiState.fingerprint", text)
         self.assertIn("uiState.heartCount", text)
-        self.assertIn("QrCodeGenerator.generateQrCode(uiState.inviteLink)", text)
+        self.assertIn("ProfileQrDialog(uiState.inviteLink)", text)
+        qr_dialog = source("screens/settings/ProfileQrDialog.kt")
+        self.assertIn("QrCodeGenerator.generateQrCode(it)", qr_dialog)
+        self.assertIn("remember(webLink)", qr_dialog)
 
     def test_preferences_and_account_actions_keep_the_original_handlers(self):
         text = source("screens/settings/SettingsScreen.kt")
