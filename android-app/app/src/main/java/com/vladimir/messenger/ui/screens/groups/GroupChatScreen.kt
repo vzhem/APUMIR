@@ -1,5 +1,4 @@
 package com.vladimir.messenger.ui.screens.groups
-
 import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import com.vladimir.messenger.ui.components.ApuBackButton
 
