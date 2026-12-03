@@ -67,7 +67,10 @@ class DeliveryCadenceTest {
         assertEquals(120_000L, ServiceIdleCadence.filePumpDelayMs(false, false, false, serverMode = true))
         assertEquals(20_000L, ServiceIdleCadence.filePumpDelayMs(true, false, false, serverMode = false))
         assertEquals(20_000L, ServiceIdleCadence.filePumpDelayMs(false, true, false, serverMode = false))
-        assertEquals(60_000L, ServiceIdleCadence.filePumpDelayMs(false, false, true, serverMode = false))
+        assertEquals(90_000L, ServiceIdleCadence.filePumpDelayMs(false, false, true, serverMode = false))
+        assertEquals(60_000L, ServiceIdleCadence.filePumpDelayMs(false, false, true, serverMode = true))
+        assertEquals(20_000L, ServiceIdleCadence.filePumpDelayMs(false, true, true, serverMode = false))
+        assertEquals(20_000L, ServiceIdleCadence.filePumpDelayMs(true, false, true, serverMode = false))
     }
 
     @Test
