@@ -2056,15 +2056,20 @@ class CoreServerService : Service() {
             kotlinx.coroutines.delay(INITIAL_FILE_PUMP_DELAY_MS)
             chatOutboxPump.start(serviceScope)
             val storyCadence = StoryPeriodicCadence()
+            val fileCadence = SubscriberPeriodicCadence(); val groupFileCadence = SubscriberPeriodicCadence()
+            val apkCadence = SubscriberPeriodicCadence(); val featureCadence = SubscriberPeriodicCadence()
+            var fileWasActive = false
             while (isActive) {
                 val lease = coreWorkWakeLock.acquire()
                 var hadWork = false
                 try {
-                try {
-                    val summary = RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP, "periodic") { fileTransferRouter.pumpOutgoing() }
-                    hadWork = summary != null && (summary.packetsSent > 0 || summary.transfersPumped > 0)
-                } catch (ex: Exception) {
-                    Log.w(TAG, "File pump error: ${ex.message}")
+                if (fileCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime(), fileWasActive)) {
+                    try {
+                        val summary = RuntimeDiagnostics.measure(DiagnosticOperation.FILE_PUMP, "periodic") { fileTransferRouter.pumpOutgoing() }
+                        hadWork = summary != null && (summary.packetsSent > 0 || summary.transfersPumped > 0)
+                        fileWasActive = hadWork
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (ex: Exception) { fileWasActive = false; Log.w(TAG, "File pump error: ${ex.message}") }
                 }
                 if (storyCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) {
                     try {
@@ -2076,17 +2081,12 @@ class CoreServerService : Service() {
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (_: Exception) { TransferDiagnostics.recordWarning("story", "цикл досылки откликов истории не завершён; повтор при следующем цикле") }
                 }
-                // Файлы группы роем (этап 9): повторить свои просьбы, отдать
-                // из очереди, освободить куски отданного.
-                try {
+                if (groupFileCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) try {
                     RuntimeDiagnostics.measure(DiagnosticOperation.GROUP_FILE_PUMP) { groupFiles.pump() }
                 } catch (ex: Exception) {
                     Log.w(TAG, "Group file pump error: ${ex.message}")
                 }
-                // Рой APK (docs/UPDATE_SEEDING.md): повторить просьбы о
-                // новой версии, обновить карточку «Обновления», объявить
-                // о своей раздаче.
-                try {
+                if (apkCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) try {
                     RuntimeDiagnostics.measure(DiagnosticOperation.APK_PUMP) { apkSeeder.pump() }
                 } catch (ex: Exception) {
                     Log.w(TAG, "Apk seeder pump error: ${ex.message}")
@@ -2094,7 +2094,7 @@ class CoreServerService : Service() {
                 // Раздача пакетов функций роем (docs/FEATURE_PACKS.md):
                 // двигать просьбу о пакете, при тишине роя — официальный
                 // сайт, и объявлять соседям свои установленные пакеты.
-                try {
+                if (featureCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) try {
                     RuntimeDiagnostics.measure(DiagnosticOperation.FEATURE_PACK_PUMP) { featurePackSeeder.pump() }
                 } catch (ex: Exception) {
                     Log.w(TAG, "Feature pack seeder pump error: ${ex.message}")
