@@ -118,6 +118,7 @@ class CoreServerService : Service() {
     private var unregisterPiggyback: (() -> Unit)? = null
     /** Попутные задачи после отправки: свой бюджет у каждой (см. [PiggybackTasks]). */
     private val piggybackTasks = PiggybackTasks()
+    private val clientProfileSync = SubscriberPeriodicCadence(60 * 60_000L); private val clientGifSync = SubscriberPeriodicCadence(60 * 60_000L); private val clientStickerSync = SubscriberPeriodicCadence(60 * 60_000L)
 
     private val coreWorkWakeLock by lazy { CoreWorkWakeLock(applicationContext) }
     private val callWorkWakeLock by lazy { CallWorkWakeLock(applicationContext) }
@@ -614,7 +615,6 @@ class CoreServerService : Service() {
             }
         }
 
-        
         presence.start(serviceScope)
         unregisterPiggyback?.invoke()
         unregisterPiggyback = OutgoingPiggybackCoordinator.registerFlushListener {
@@ -630,19 +630,20 @@ class CoreServerService : Service() {
             "heart" to { heartGameNetwork.broadcastIfNeeded() },
             "rank" to { peerRankBroadcaster.broadcastIfNeeded() },
             "profile" to { if (core) publishMyProfile() },
-            "gif" to { if (core) gifLibraryBootstrap() },
-            "stickers" to { if (core) stickerLibrary.syncWithSwarm(chatRepository, force = false) },
+            "gif" to { if (core && clientGifSync.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) gifLibraryBootstrap() },
+            "stickers" to { if (core && clientStickerSync.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) stickerLibrary.syncWithSwarm(chatRepository, force = false) },
             "proxy" to { if (core) proxyAutopilot.cycle() },
             "address-share" to { if (core) addressBookBackup.swarmHourlyTick() },
             "address-backup" to { if (core) addressBookBackup.backupIfDue() },
         )
     })
 
-    /** Профиль одной задачей: контракт check-birthday.py ждёт вызовы в этом файле. */
     private suspend fun publishMyProfile() {
-        groupRepository.publishMyNickname(); groupRepository.publishMyDirectory()
-        groupRepository.publishMyAvatar(); groupRepository.publishMyBirthday()
-        groupRepository.publishMyEmojiStatus(); groupRepository.publishMyCapabilities()
+        groupRepository.publishMyDirectory(); groupRepository.publishMyCapabilities()
+        if (clientProfileSync.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) {
+            groupRepository.publishMyNickname(); groupRepository.publishMyAvatar()
+            groupRepository.publishMyBirthday(); groupRepository.publishMyEmojiStatus()
+        }
     }
 
     private suspend fun registerInDirectoryIfDue() {

@@ -17,6 +17,8 @@ import com.vladimir.messenger.data.diagnostics.DiagnosticOperation
  */
 object HeartSyncPolicy {
     const val SYNC_INTERVAL_MS = 6L * 60 * 60 * 1000
+    const val CLIENT_SYNC_INTERVAL_MS = 24L * 60 * 60 * 1000
+    fun intervalMs(serverMode: Boolean): Long = if (serverMode) SYNC_INTERVAL_MS else CLIENT_SYNC_INTERVAL_MS
     const val NEWCOMER_MIN_GAP_MS = 2L * 60 * 1000
 
     /** Как часто ядро спрашивает политику. Сама рассылка всё равно не чаще [SYNC_INTERVAL_MS]. */
@@ -45,7 +47,7 @@ object HeartSyncPolicy {
         BUSY_OPERATIONS.sumOf { inFlightByOperation[it] ?: 0 }
 
     /** Можно ли отправить новенькому: и его личный интервал, и общий антиспам-зазор. */
-    fun newcomerAllowed(peerLastAtMs: Long, lastNewcomerAtMs: Long, nowMs: Long): Boolean =
-        isDue(lastNewcomerAtMs, nowMs, NEWCOMER_MIN_GAP_MS) &&
-            isDue(peerLastAtMs, nowMs, SYNC_INTERVAL_MS)
+    fun newcomerAllowed(peerLastAtMs: Long, lastNewcomerAtMs: Long, nowMs: Long, intervalMs: Long = SYNC_INTERVAL_MS, newcomerGapMs: Long = NEWCOMER_MIN_GAP_MS): Boolean =
+        isDue(lastNewcomerAtMs, nowMs, newcomerGapMs) &&
+            isDue(peerLastAtMs, nowMs, intervalMs)
 }

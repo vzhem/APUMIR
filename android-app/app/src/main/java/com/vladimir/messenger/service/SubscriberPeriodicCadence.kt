@@ -4,6 +4,7 @@ package com.vladimir.messenger.service
 internal class SubscriberPeriodicCadence(private val intervalMs: Long = 10 * 60_000L) {
     private var lastClientSweepMs: Long? = null
 
+    @Synchronized
     fun shouldRun(serverMode: Boolean, nowMs: Long, active: Boolean = false): Boolean {
         if (serverMode) return true
         if (active) { lastClientSweepMs = nowMs; return true }
