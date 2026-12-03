@@ -2055,6 +2055,7 @@ class CoreServerService : Service() {
         filePumpJob = serviceScope.launch {
             kotlinx.coroutines.delay(INITIAL_FILE_PUMP_DELAY_MS)
             chatOutboxPump.start(serviceScope)
+            val storyCadence = StoryPeriodicCadence()
             while (isActive) {
                 val lease = coreWorkWakeLock.acquire()
                 var hadWork = false
@@ -2065,18 +2066,16 @@ class CoreServerService : Service() {
                 } catch (ex: Exception) {
                     Log.w(TAG, "File pump error: ${ex.message}")
                 }
-                try {
-                    RuntimeDiagnostics.measure(DiagnosticOperation.STORY_PUMP) { chatRepository.pumpStoryOutbox() }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (_: Exception) { TransferDiagnostics.recordWarning("story", "цикл досылки истории не завершён; повтор при следующем цикле") }
-                // Отклики на истории досылаются своим насосом: значок или
-                // комментарий зрителя уходит автору, автор рассылает сводку
-                // остальным зрителям. Плановый цикл - страховка; основной
-                // толчок репозиторий делает сам, сразу после действия человека.
-                try {
-                    RuntimeDiagnostics.measure(DiagnosticOperation.STORY_PUMP) { storyFeedback.pump() }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (_: Exception) { TransferDiagnostics.recordWarning("story", "цикл досылки откликов истории не завершён; повтор при следующем цикле") }
+                if (storyCadence.shouldRun(com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext), android.os.SystemClock.elapsedRealtime())) {
+                    try {
+                        RuntimeDiagnostics.measure(DiagnosticOperation.STORY_PUMP) { chatRepository.pumpStoryOutbox() }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { TransferDiagnostics.recordWarning("story", "цикл досылки истории не завершён; повтор при следующем цикле") }
+                    try {
+                        RuntimeDiagnostics.measure(DiagnosticOperation.STORY_PUMP) { storyFeedback.pump() }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { TransferDiagnostics.recordWarning("story", "цикл досылки откликов истории не завершён; повтор при следующем цикле") }
+                }
                 // Файлы группы роем (этап 9): повторить свои просьбы, отдать
                 // из очереди, освободить куски отданного.
                 try {
