@@ -19,8 +19,8 @@ object ServiceIdleCadence {
     /** Экран погас и тишина: самый редкий шаг страховки. */
     const val FILE_PUMP_IDLE_BACKGROUND_MS = 120_000L
 
-    /** Только абонент в тихом фоне: ~31% меньше периодических кругов. */
-    const val CLIENT_IDLE_BACKGROUND_MS = 175_000L
+    /** Только абонент в тихом фоне: до 50% меньше периодических кругов относительно серверного шага. */
+    const val CLIENT_IDLE_BACKGROUND_MS = 240_000L
 
     /** Барьер официальных загрузок APK: не чаще раза в полминуты. */
     const val UPDATE_BARRIER_MS = 30_000L

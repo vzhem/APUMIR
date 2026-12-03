@@ -63,11 +63,20 @@ class DeliveryCadenceTest {
 
     @Test
     fun `client idle background checks are reduced without changing active or server cadence`() {
-        assertEquals(175_000L, ServiceIdleCadence.filePumpDelayMs(false, false, false, serverMode = false))
+        assertEquals(240_000L, ServiceIdleCadence.filePumpDelayMs(false, false, false, serverMode = false))
         assertEquals(120_000L, ServiceIdleCadence.filePumpDelayMs(false, false, false, serverMode = true))
         assertEquals(20_000L, ServiceIdleCadence.filePumpDelayMs(true, false, false, serverMode = false))
         assertEquals(20_000L, ServiceIdleCadence.filePumpDelayMs(false, true, false, serverMode = false))
         assertEquals(60_000L, ServiceIdleCadence.filePumpDelayMs(false, false, true, serverMode = false))
+    }
+
+    @Test
+    fun `client background retries reduce frequency without slowing progress or servers`() {
+        assertEquals(33_334L, OutboxCadence.nextDelayMs(true, 0, 1, false, serverMode = false))
+        assertEquals(30_000L, OutboxCadence.nextDelayMs(true, 0, 1, false, serverMode = true))
+        assertEquals(2_000L, OutboxCadence.nextDelayMs(true, 1, 1, false, serverMode = false))
+        assertEquals(5_000L, OutboxCadence.nextDelayMs(true, 0, 1, false, moreToScan = true, serverMode = false))
+        assertEquals(10_000L, OutboxCadence.nextDelayMs(true, 0, 1, true, serverMode = false))
     }
 
     @Test

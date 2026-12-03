@@ -103,7 +103,10 @@ class AvatarVideoCoordinator @Inject constructor(
         // Ограничение на каждую пару контакт+ролик — внутри requestVideo.
         scope.launch {
             while (true) {
-                delay(RETRY_PUMP_MS)
+                delay(AvatarGossipPolicy.periodicRetryMs(
+                    serverMode = com.vladimir.messenger.data.swarm.ServerMode.isEnabled(context),
+                    foreground = com.vladimir.messenger.service.DeliveryCadence.isForeground(),
+                ))
                 if (!RustBridge.isRunning()) continue
                 try {
                     catchUpRequests()
@@ -476,7 +479,6 @@ class AvatarVideoCoordinator @Inject constructor(
          * час: ключ принесёт ремонт привязки, а не частота попыток.
          */
         const val READY_DEAD_KEY_BACKOFF_MS = 60L * 60 * 1000
-        const val RETRY_PUMP_MS = 5L * 60_000L
         /** Срок строки передачи — сутки, как у файла видеоистории. */
         const val TRANSFER_TTL_MS = 24L * 60 * 60 * 1000
     }

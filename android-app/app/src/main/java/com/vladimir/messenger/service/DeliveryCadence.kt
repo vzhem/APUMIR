@@ -97,6 +97,7 @@ object OutboxCadence {
      */
     fun nextDelayMs(
         hasQueued: Boolean, sent: Int, failures: Int, onScreen: Boolean, moreToScan: Boolean = false,
+        serverMode: Boolean = true,
     ): Long {
         if (!hasQueued) return EMPTY_CHECK_MS
         if (sent > 0) return DRAIN_MS
@@ -104,7 +105,10 @@ object OutboxCadence {
         // of examining other recipients behind an unavailable oldest chat.
         if (moreToScan) return if (onScreen) DRAIN_MS else 5_000L
         val ladder = if (onScreen) FOREGROUND_LADDER_MS else BACKGROUND_LADDER_MS
-        return ladder[failures.coerceIn(0, ladder.lastIndex)]
+        val delay = ladder[failures.coerceIn(0, ladder.lastIndex)]
+        // Only a complete unsuccessful background sweep on a client: ~10%
+        // fewer retry rounds. Immediate sends, progress and servers stay fast.
+        return if (!serverMode && !onScreen) (delay * 10L + 8L) / 9L else delay
     }
 
     /** Счётчик неудач: успех сбрасывает лестницу в начало. */

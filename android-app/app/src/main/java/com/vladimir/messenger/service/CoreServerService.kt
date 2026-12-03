@@ -67,7 +67,7 @@ class CoreServerService : Service() {
 
     /** Досылка офлайн-очереди своим ритмом: коротким шагом, пока есть что слать. */
     private val chatOutboxPump: ChatOutboxPump by lazy {
-        ChatOutboxPump(appDatabase.messageDao(), appDatabase.chatDao(), chatRepository, coreWorkWakeLock)
+        ChatOutboxPump(appDatabase.messageDao(), appDatabase.chatDao(), chatRepository, coreWorkWakeLock) { com.vladimir.messenger.data.swarm.ServerMode.isEnabled(applicationContext) }
     }
     @Inject lateinit var contactRepository: ContactRepository
     @Inject lateinit var mtProxyRepository: MtProxyRepository

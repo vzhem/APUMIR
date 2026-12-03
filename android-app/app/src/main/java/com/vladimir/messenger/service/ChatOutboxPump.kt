@@ -39,6 +39,7 @@ class ChatOutboxPump(
     chatDao: ChatDao,
     private val chatRepository: ChatRepository,
     private val wakeLock: CoreWorkWakeLock? = null,
+    private val serverMode: () -> Boolean = { true },
 ) {
     private val unconfirmedOutbox = UnconfirmedOutboxPump(messageDao, chatDao, chatRepository.replyAwareOutboxSender::send)
     private val custodyReconciler = RelayCustodyReconciler(RustBridge::relayCustodySnapshot, messageDao::terminalOutgoingIds)
@@ -173,6 +174,7 @@ class ChatOutboxPump(
                     failures = failures,
                     onScreen = DeliveryCadence.isForeground(),
                     moreToScan = moreToScan,
+                    serverMode = serverMode(),
                 )
                 if (queued > 0 || OutgoingPiggybackCoordinator.isWindowActive()) {
                     delay(baseDelay)
