@@ -95,6 +95,39 @@ pub fn own_restore_admitted(created_at_ms: i64, now_ms: i64) -> bool {
     now_ms.saturating_sub(created_at_ms) <= ttl_to_ms(MAX_OWN_RESTORE_AGE)
 }
 
+/// Признак кадра-адреса ящика: `push1-…` или открытый `APUTYP1|APUPUSH1|`.
+pub fn is_own_address_record(msg_id: &str, payload: &[u8]) -> bool {
+    msg_id.starts_with(crate::network::traffic_priority::ID_HINT_WAKE)
+        || payload.starts_with(b"APUTYP1|APUPUSH1|")
+}
+
+/// Возвращать ли СВОЮ запись из склада в RAM после перезапуска.
+///
+/// Адрес ящика — исключение из [`MAX_OWN_RESTORE_AGE`] (два часа), и это
+/// исправляет реальный изъян доставки. Запечатанный адрес и раньше лежал на
+/// диске неделю, но на старте в RAM не возвращался, если ему было больше двух
+/// часов. Значит телефон, чей собеседник сутки или трое был в сети без него,
+/// уже не мог сам пере-предложить ему адрес: только при следующей отправке
+/// человеком. В отчёте 2026-12-03 (CUBOT KINGKONG X) это и видно — регистрация
+/// свежая, 10 маршрутов, прямых соседей ноль, очередь не убывает.
+///
+/// Окно живости адреса — недельный relay-TTL ([`DEFAULT_RELAY_TTL`]), потому что
+/// ровно он добавляется ко времени записи; просроченную запись всё равно
+/// вычищает `purge_expired_encrypted`. Переписка исключением не является: её
+/// строка в телефоне почти всегда уже закрыта, и грузить её значит занимать
+/// резерв записью, которую никто не ждёт.
+pub fn own_restore_admitted_kind(
+    created_at_ms: i64,
+    now_ms: i64,
+    msg_id: &str,
+    payload: &[u8],
+) -> bool {
+    if is_own_address_record(msg_id, payload) {
+        return now_ms.saturating_sub(created_at_ms) <= ttl_to_ms(DEFAULT_RELAY_TTL);
+    }
+    own_restore_admitted(created_at_ms, now_ms)
+}
+
 /// Срок жизни СИГНАЛОВ транспорта: NAT-пробивание (`APUUDP1`), локальная сеть
 /// (`APULAN1`/`APULANHS1`), «печатает…» (`APUTYP1`).
 ///
@@ -2011,6 +2044,33 @@ mod tests {
             (age - 90_000).abs() < 5_000,
             "возраст старейшего своего: {age} мс"
         );
+    }
+
+    /// Адрес ящика переживает офлайн собеседника, а не окно переписки.
+    ///
+    /// Отчёт 2026-12-03: свежая регистрация, 10 маршрутов, 0 прямых соседей,
+    /// очередь не убывает. Запечатанный адрес лежал на диске неделю, но на
+    /// старте в RAM не возвращался старше двух часов — и телефон мог
+    /// пере-предложить его только со следующей отправкой человеком.
+    #[test]
+    fn an_address_survives_the_restart_window_that_skips_correspondence() {
+        let now = 10_000_000_000i64;
+        let hours = |n: i64| n * 3_600_000;
+        let address = b"APUTYP1|APUPUSH1|offer|1|aa|bb|cc";
+        for age in [hours(24), hours(72), hours(24 * 6)] {
+            // Переписка старше двух часов — «склад», не грузим.
+            assert!(!own_restore_admitted(now - age, now));
+            // Адрес — грузим: иначе собеседник не узнает эпоху.
+            assert!(own_restore_admitted_kind(now - age, now, "push1-x", address));
+            assert!(own_restore_admitted_kind(now - age, now, "any-id", address));
+        }
+        // За недельным TTL адрес бесполезен: relay-копия к тому времени истекла.
+        assert!(!own_restore_admitted_kind(now - hours(24 * 8), now, "push1-x", address));
+        // Часы, ушедшие назад, не отбрасывают свежий адрес.
+        assert!(own_restore_admitted_kind(now + hours(48), now, "push1-x", address));
+        // Обычная переписка правилом адреса не пользуется.
+        assert!(!own_restore_admitted_kind(now - hours(24), now, "chat-1", b"sealed"));
+        assert!(own_restore_admitted_kind(now - hours(1), now, "chat-1", b"sealed"));
     }
 
     #[test]

@@ -9,8 +9,10 @@ import org.junit.Test
 class PushTokenRegistrarTest {
     private val peerA = "pk_" + "2".repeat(32)
     private val peerB = "pk_" + "3".repeat(32)
+    private val now = 1_700_000_000_000L
 
-    private fun peer(value: String) = PushTargets.Peer("pk_" + "1".repeat(32), value, 1)
+    private fun peer(value: String, registeredAtMs: Long = now) =
+        PushTargets.Peer("pk_" + "1".repeat(32), value, 1, registeredAtMs)
 
     private class Harness(
         var enabledValue: Boolean = true,
@@ -74,10 +76,125 @@ class PushTokenRegistrarTest {
         assertEquals(emptyList<String>(), notConfigured.calls)
     }
 
-    @Test fun anUnchangedTokenMakesNoNetworkCall() = runBlocking {
-        val harness = Harness(journal = FcmTokenJournal.State.Unchanged, targets = PushTargets.Outcome.COMPLETED to listOf(peer(peerA)))
+    @Test fun anUnchangedTokenAndAFreshRouteMakeNoNetworkCall() = runBlocking {
+        val harness = Harness(
+            journal = FcmTokenJournal.State.Unchanged,
+            targets = PushTargets.Outcome.COMPLETED to listOf(peer(peerA, registeredAtMs = now - 1_000)),
+        )
         assertEquals(PushTokenRegistrar.Outcome.AlreadyCurrent, harness.build().run())
         assertEquals(listOf("journal"), harness.calls)
+    }
+
+    @Test fun aForcedReconcileConfirmsFreshRoutesInsteadOfTrustingLocalState() = runBlocking {
+        // The server may have lost the registration row while the local
+        // encrypted index still says "registered a minute ago". A normal pass
+        // must stay cheap, but an explicit reconcile has to prove server state.
+        val harness = Harness(
+            journal = FcmTokenJournal.State.Unchanged,
+            targets = PushTargets.Outcome.COMPLETED to listOf(
+                peer(peerA, registeredAtMs = now - 1_000),
+                peer(peerB, registeredAtMs = now - 2_000),
+            ),
+        )
+        assertEquals(PushTokenRegistrar.Outcome.AlreadyCurrent, harness.build().run())
+        assertEquals(listOf("journal"), harness.calls)
+
+        val forced = Harness(
+            journal = FcmTokenJournal.State.Unchanged,
+            targets = PushTargets.Outcome.COMPLETED to listOf(
+                peer(peerA, registeredAtMs = now - 1_000),
+                peer(peerB, registeredAtMs = now - 2_000),
+            ),
+        )
+        assertEquals(PushTokenRegistrar.Outcome.Registered, forced.build().reconcile())
+        assertEquals(
+            listOf("journal", "register:2222:31", "register:3333:31"),
+            forced.calls,
+        )
+    }
+
+    @Test fun aForcedReconcileWithNoRoutesIsNoTargetsNotEmptySuccess() = runBlocking {
+        val harness = Harness(
+            journal = FcmTokenJournal.State.Unchanged,
+            targets = PushTargets.Outcome.COMPLETED to emptyList(),
+        )
+        assertEquals(PushTokenRegistrar.Outcome.NoTargets, harness.build().reconcile())
+        assertEquals(0, harness.calls.count { it.startsWith("register:") })
+    }
+
+    @Test fun oneToThreeDaysOfflineStillNeedsExplicitServerConfirmation() = runBlocking {
+        // The reported short outages are not explained by the 30-day TTL: a
+        // one-to-three-day-old route is still "fresh" for the cheap pass. The
+        // reliable trigger is an explicit reconcile on process start, network
+        // restoration or a mailbox 403, not the age of the local timestamp.
+        for (ageDays in listOf(1L, 3L)) {
+            val age = ageDays * 24 * 60 * 60 * 1000
+            val ordinary = Harness(
+                journal = FcmTokenJournal.State.Unchanged,
+                targets = PushTargets.Outcome.COMPLETED to listOf(peer(peerA, registeredAtMs = now - age)),
+            )
+            assertEquals(PushTokenRegistrar.Outcome.AlreadyCurrent, ordinary.build().run())
+            assertEquals(0, ordinary.calls.count { it.startsWith("register:") })
+
+            val forced = Harness(
+                journal = FcmTokenJournal.State.Unchanged,
+                targets = PushTargets.Outcome.COMPLETED to listOf(peer(peerA, registeredAtMs = now - age)),
+            )
+            assertEquals(PushTokenRegistrar.Outcome.Registered, forced.build().reconcile())
+            assertEquals(listOf("journal", "register:2222:31"), forced.calls)
+        }
+    }
+
+    @Test fun anUnchangedTokenRefreshesARouteThatOutlivedTheServerTtl() = runBlocking {
+        // The FCM token can stay unchanged for months, while the mailbox
+        // service forgets a route 30 days after the last accepted register.
+        // Returning after a long offline period must repair the server route.
+        val stale = now - PushTokenRegistrar.REGISTRATION_REFRESH_AFTER_MS
+        val harness = Harness(
+            journal = FcmTokenJournal.State.Unchanged,
+            targets = PushTargets.Outcome.COMPLETED to listOf(peer(peerA, registeredAtMs = stale)),
+        )
+        assertEquals(PushTokenRegistrar.Outcome.Registered, harness.build().run())
+        assertEquals(listOf("journal", "register:2222:31"), harness.calls)
+        assertEquals(listOf(PushRegisterReason.REGISTERED), harness.reasons)
+    }
+
+    @Test fun anIndexedRouteWithoutConfirmationTimeIsRepaired() = runBlocking {
+        val harness = Harness(
+            journal = FcmTokenJournal.State.Unchanged,
+            targets = PushTargets.Outcome.COMPLETED to listOf(peer(peerA, registeredAtMs = 0)),
+        )
+        assertEquals(PushTokenRegistrar.Outcome.Registered, harness.build().run())
+        assertEquals(1, harness.calls.count { it.startsWith("register:") })
+    }
+
+    @Test fun locallyUnusableOldRoutesDoNotStarveANewSeed() = runBlocking {
+        // `NotReady` performs no network call, so it must not consume the
+        // bounded registration budget. Otherwise 64 broken old routes would
+        // hide a newly pinned peer forever.
+        val broken = (1..70).map { index ->
+            peer("pk_" + "%032x".format(index + 10), registeredAtMs = 0)
+        }
+        val seed = PushTargets.seed(peerB, "pk_" + "1".repeat(32))
+        val harness = Harness(
+            journal = FcmTokenJournal.State.Unchanged,
+            targets = PushTargets.Outcome.COMPLETED to (broken + seed),
+            registerOutcome = {
+                if (it == peerB) PushRegistrationRunner.Outcome.Registered
+                else PushRegistrationRunner.Outcome.NotReady
+            },
+        )
+        assertEquals(PushTokenRegistrar.Outcome.Registered, harness.build().run())
+        assertEquals(1, harness.calls.count { it == "register:3333:31" })
+    }
+
+    @Test fun aFutureConfirmationTimeIsRepairedAfterTheClockMovesBack() = runBlocking {
+        val harness = Harness(
+            journal = FcmTokenJournal.State.Unchanged,
+            targets = PushTargets.Outcome.COMPLETED to listOf(peer(peerA, registeredAtMs = now + 60_000)),
+        )
+        assertEquals(PushTokenRegistrar.Outcome.Registered, harness.build().run())
+        assertEquals(1, harness.calls.count { it.startsWith("register:") })
     }
 
     @Test fun everyLivePeerIsRegisteredWithTheSameToken() = runBlocking {

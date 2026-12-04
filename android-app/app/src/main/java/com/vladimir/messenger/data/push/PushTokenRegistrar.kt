@@ -49,7 +49,11 @@ internal class PushTokenRegistrar(
         object Disabled : Outcome
         object NotConfigured : Outcome
         object NoPlayServices : Outcome
-        /** Journal unchanged: this exact token was already registered. */
+        /**
+         * Journal unchanged and every route is fresh enough; no network call.
+         *
+         * This is not a claim that the server remembers the route forever.
+         */
         object AlreadyCurrent : Outcome
         object Registered : Outcome
         object Partial : Outcome
@@ -72,9 +76,22 @@ internal class PushTokenRegistrar(
     @Volatile
     private var lastReason: PushRegisterReason = PushRegisterReason.NONE
 
-    suspend fun run(): Outcome = runSafely()
+    suspend fun run(): Outcome = runSafely(confirmAll = false)
 
-    private suspend fun runSafely(): Outcome {
+    /**
+     * Force an idempotent server confirmation of every known route.
+     *
+     * The ordinary [run] trusts a recent local `registeredAtMs`. That timestamp
+     * is written only after a `204`, but it cannot prove that the row still
+     * exists: the service may have expired it, lost its storage, or the app may
+     * have restored an old encrypted index next to a new installation. Startup,
+     * a restored network and a mailbox `403` therefore use this entry point.
+     * It never rotates the token and never needs a registration when the token
+     * itself changed - the coordinator already sent one for every peer.
+     */
+    suspend fun reconcile(): Outcome = runSafely(confirmAll = true)
+
+    private suspend fun runSafely(confirmAll: Boolean): Outcome {
         return try {
             if (!enabled()) Outcome.Disabled else {
                 when (val provider = token()) {
@@ -83,9 +100,14 @@ internal class PushTokenRegistrar(
                         when (coordinator({ issued -> registerAll(issued) }, { false }).onToken(provider.value, nowMs())) {
                             PushRuntimeCoordinator.TokenOutcome.Disabled -> Outcome.Disabled
                             PushRuntimeCoordinator.TokenOutcome.AlreadyCurrent ->
-                                // Token did not rotate, so indexed peers need zero network calls;
-                                // only newly pinned seeds (contacts, group or channel members) run.
-                                registerUnindexedSeeds(provider.value)
+                                // An unchanged token only proves that Google did not
+                                // rotate it. It does not prove the mailbox service
+                                // still has our routes: the server expires them.
+                                // Normal passes refresh only old routes; an explicit
+                                // reconciliation confirms all of them because a fresh
+                                // local timestamp is not proof of server state.
+                                if (confirmAll) confirmAllRegistrations(provider.value)
+                                else refreshDueRegistrations(provider.value)
                             is PushRuntimeCoordinator.TokenOutcome.Registered -> Outcome.Registered
                             PushRuntimeCoordinator.TokenOutcome.Failed -> {
                                 // Whoever stopped already wrote its own step
@@ -188,11 +210,21 @@ internal class PushTokenRegistrar(
     }
 
     /**
-     * Incremental bootstrap for peers pinned after the current token was already
-     * confirmed (for example after joining a group or channel). Indexed routes
-     * (`generation > 0`) are untouched; when no seed exists no network call runs.
+     * Keeps existing registrations alive and bootstraps newly pinned peers.
+     *
+     * The mailbox service expires a route 30 days after the last accepted
+     * `register`. The FCM token, on the other hand, can stay unchanged for
+     * months. Without this pass a device that returns after a long offline
+     * period would keep a perfectly valid local route index while the server
+     * had already forgotten it: no wake could be addressed to the device, and
+     * the sender could not distinguish that from a delivery failure.
+     *
+     * Refresh only routes whose last server confirmation is old enough. A
+     * daily user therefore pays one registration per route per refresh window,
+     * not one per process start; a returning rare user repairs all expired
+     * routes on the first successful pass.
      */
-    private suspend fun registerUnindexedSeeds(token: String): Outcome {
+    private suspend fun refreshDueRegistrations(token: String): Outcome {
         val (state, list) = try {
             peers()
         } catch (cancelled: CancellationException) {
@@ -206,11 +238,23 @@ internal class PushTokenRegistrar(
             reason(PushRegisterReason.TARGETS_UNREADABLE)
             return Outcome.Failed
         }
-        val seeds = list.filter { it.generation == 0L }
-        if (seeds.isEmpty()) return Outcome.AlreadyCurrent
-        val batch = seeds.take(MAX_SEED_REGISTRATIONS_PER_PASS)
+        val now = nowMs()
+        val due = list.filter { peer ->
+            // A seed has no server route yet. An indexed route with no
+            // confirmation time is legacy/incomplete and must be repaired.
+            peer.generation == 0L || peer.registeredAtMs <= 0L ||
+                // A clock moved back must not make an expired route look fresh.
+                peer.registeredAtMs > now ||
+                now - peer.registeredAtMs >= REGISTRATION_REFRESH_AFTER_MS
+        }
+        if (due.isEmpty()) return Outcome.AlreadyCurrent
         var registered = 0
-        for (peer in batch) {
+        var processed = 0
+        for (peer in due) {
+            // `NotReady` is local and free: it must not consume the network
+            // budget or starve a later usable seed/route behind it.
+            if (registered >= MAX_REGISTRATIONS_PER_PASS) break
+            processed++
             when (register(peer.peerId, token)) {
                 PushRegistrationRunner.Outcome.Registered -> registered++
                 PushRegistrationRunner.Outcome.NotReady -> Unit
@@ -229,7 +273,61 @@ internal class PushTokenRegistrar(
             return Outcome.Failed
         }
         reason(PushRegisterReason.REGISTERED)
-        return if (seeds.size > batch.size) Outcome.Partial else Outcome.Registered
+        return if (processed < due.size) Outcome.Partial else Outcome.Registered
+    }
+
+    /**
+     * Re-register every known route even when local timestamps look fresh.
+     *
+     * A successful `register` is idempotent from the client's point of view:
+     * it reserves the next local sequence, the server replaces the same
+     * `(route, device)` row and refreshes its 30-day expiry. This is the only
+     * way to prove that a route survived a server-side loss, an app restore or
+     * a long offline period; reading the local index proves nothing.
+     */
+    private suspend fun confirmAllRegistrations(token: String): Outcome {
+        val (state, list) = try {
+            peers()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            diag()
+            reason(PushRegisterReason.TARGETS_UNREADABLE)
+            return Outcome.Failed
+        }
+        if (state != PushTargets.Outcome.COMPLETED) {
+            reason(PushRegisterReason.TARGETS_UNREADABLE)
+            return Outcome.Failed
+        }
+        if (list.isEmpty()) {
+            noTargets = true
+            reason(PushRegisterReason.NO_PINNED_PEERS)
+            return Outcome.NoTargets
+        }
+        var registered = 0
+        var processed = 0
+        for (peer in list) {
+            if (registered >= MAX_REGISTRATIONS_PER_PASS) break
+            processed++
+            when (register(peer.peerId, token)) {
+                PushRegistrationRunner.Outcome.Registered -> registered++
+                PushRegistrationRunner.Outcome.NotReady -> Unit
+                PushRegistrationRunner.Outcome.Failed -> {
+                    diag()
+                    reasonSink?.let { sink -> lastReason = sink() }
+                    if (lastReason != PushRegisterReason.NONE) reason(lastReason)
+                    return if (registered > 0) Outcome.Partial else Outcome.Failed
+                }
+            }
+            reasonSink?.let { sink -> lastReason = sink() }
+        }
+        if (registered == 0) {
+            diag()
+            if (lastReason != PushRegisterReason.NONE) reason(lastReason)
+            return Outcome.Failed
+        }
+        reason(PushRegisterReason.REGISTERED)
+        return if (processed < list.size) Outcome.Partial else Outcome.Registered
     }
 
     /** Out of the app: forget the token and revoke every live route locally. */
@@ -279,7 +377,19 @@ internal class PushTokenRegistrar(
     }
 
     companion object {
+        /**
+         * Refresh well before the service's 30-day registration TTL.
+         *
+         * Seven days leaves room for clock skew, a few failed WorkManager
+         * attempts, and an offline week. Active devices refresh about weekly;
+         * devices that were away longer repair immediately on return.
+         */
+        internal const val REGISTRATION_REFRESH_AFTER_MS = 7L * 24 * 60 * 60 * 1000
+
         /** Keeps large channel bootstrap well below the Worker hourly IP budget (240/hr). */
-        internal const val MAX_SEED_REGISTRATIONS_PER_PASS = 64
+        internal const val MAX_REGISTRATIONS_PER_PASS = 64
+
+        /** Kept for existing callers/tests that name the bootstrap limit. */
+        internal const val MAX_SEED_REGISTRATIONS_PER_PASS = MAX_REGISTRATIONS_PER_PASS
     }
 }

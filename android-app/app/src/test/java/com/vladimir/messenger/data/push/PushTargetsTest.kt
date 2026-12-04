@@ -19,13 +19,14 @@ class PushTargetsTest {
                 if (after == null) PushRegistrationStore.RecoveryPage.Ready(listOf(first), "z")
                 else PushRegistrationStore.RecoveryPage.Ready(listOf(second, first), null)
             },
-            find = { hint -> PushRegistrationStore.RouteResult.Found(local(), peer(7), 1) },
+            find = { hint -> PushRegistrationStore.RouteResult.Found(local(), peer(7), 1, 1234) },
         )
         val (state, peers) = page.enumerate()
         assertEquals(PushTargets.Outcome.COMPLETED, state)
         assertEquals(1, peers.size)
         assertEquals(peer(7), peers.single().peerId)
         assertEquals(local(), peers.single().localId)
+        assertEquals(1234, peers.single().registeredAtMs)
     }
 
     @Test fun anUnreadableIndexIsNeverAnEmptyList() {

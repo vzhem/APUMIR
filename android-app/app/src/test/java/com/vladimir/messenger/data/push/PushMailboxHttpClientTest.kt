@@ -148,6 +148,29 @@ class PushMailboxHttpClientTest {
         assertFalse(PushMailboxReceipt(id, receipt).toString().contains(receipt))
     }
 
+    @Test fun onlyMailboxAccess403TriggersRouteReconciliation() = runBlocking {
+        var status = 403
+        var rejected = 0
+        val client = PushMailboxHttpClient(
+            endpoint(),
+            PushMailboxPost { _, _, _ -> response(status) },
+            {},
+            { rejected++ },
+        )
+        assertEquals(PushMailboxHttpClient.PullResult.Rejected, client.pull(pull()))
+        assertEquals(1, rejected)
+        assertEquals(PushMailboxHttpClient.AckResult.REJECTED, client.ack(ack()))
+        assertEquals(2, rejected)
+        // A malformed request is not proof that the registration disappeared.
+        status = 400
+        assertEquals(PushMailboxHttpClient.PullResult.Rejected, client.pull(pull()))
+        assertEquals(2, rejected)
+        // The sender's own put is not the receiver's registration check.
+        status = 403
+        assertEquals(PushMailboxHttpClient.PutResult.Rejected, client.put(put()))
+        assertEquals(2, rejected)
+    }
+
     @Test fun invalidRequestsNeverReachTheNetworkAndInputIsBounded() = runBlocking {
         var calls = 0
         val client = PushMailboxHttpClient(endpoint(), PushMailboxPost { _, _, _ -> calls++; response(204) }, {})

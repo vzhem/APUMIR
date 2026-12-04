@@ -15,6 +15,14 @@ internal class PushMailboxHttpClient(
     private val endpoint: PushEndpoint,
     private val transport: PushMailboxPost = HttpsPushMailboxPost,
     private val recordFailure: () -> Unit,
+    /**
+     * A `403` on `pull`/`ack` means the server has no active registration for
+     * this exact route. It is direct evidence that the local route index is
+     * stale, so the owner can schedule an immediate re-registration. A `400`
+     * is a malformed/expired request (often the local clock) and re-registering
+     * would not fix it, so it does not trigger this callback.
+     */
+    private val onAccessRejected: () -> Unit = {},
 ) {
     sealed interface PutResult {
         class Stored(val expiresAt: Long, val wakeQueued: Boolean) : PutResult
@@ -94,7 +102,11 @@ internal class PushMailboxHttpClient(
                     }
                     409 -> PullResult.CursorExpired
                     429 -> PullResult.Throttled
-                    400, 403 -> PullResult.Rejected
+                    400 -> PullResult.Rejected
+                    403 -> {
+                        notifyAccessRejected()
+                        PullResult.Rejected
+                    }
                     else -> PullResult.Unavailable
                 }
                 currentCoroutineContext().ensureActive()
@@ -121,7 +133,11 @@ internal class PushMailboxHttpClient(
                 val outcome = when (response.status) {
                     204 -> if (response.body.isEmpty()) AckResult.ACCEPTED else AckResult.UNAVAILABLE
                     429 -> AckResult.THROTTLED
-                    400, 403 -> AckResult.REJECTED
+                    400 -> AckResult.REJECTED
+                    403 -> {
+                        notifyAccessRejected()
+                        AckResult.REJECTED
+                    }
                     else -> AckResult.UNAVAILABLE
                 }
                 currentCoroutineContext().ensureActive()
@@ -133,6 +149,17 @@ internal class PushMailboxHttpClient(
             diag(recordFailure)
             AckResult.UNAVAILABLE
         } finally { body.fill(0) }
+    }
+
+    /** Never let a recovery callback turn a transport verdict into a crash. */
+    private suspend fun notifyAccessRejected() {
+        try {
+            onAccessRejected()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            diag(recordFailure)
+        }
     }
 }
 

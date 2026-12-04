@@ -67,6 +67,11 @@ internal object PushEpochIngress {
                 PushWakePublish.notePeerEpochLearned(senderId)
             }
             if (outcome == PushEpochImport.Outcome.APPLIED) {
+                // Новая эпоха может означать переустановку: наш прежний адрес
+                // остался на том берегу, но не в новом журнале. Снимаем только
+                // активный ограничитель, чтобы ответ ушёл сразу; повторы
+                // по-прежнему не вызывают ответа (см. notePeerEpochApplied).
+                PushEpochPublish.notePeerEpochApplied(senderId)
                 com.vladimir.messenger.service.announceOwnEpoch(app, senderId)
             }
             accepted

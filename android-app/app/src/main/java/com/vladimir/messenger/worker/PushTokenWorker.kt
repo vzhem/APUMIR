@@ -6,9 +6,12 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
+import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.vladimir.messenger.data.push.PushServiceLocator
@@ -27,7 +30,10 @@ import kotlinx.coroutines.withContext
  * The token itself is never put into WorkManager input data: the worker asks
  * the SDK again, so a stale token in a persisted request cannot be replayed, and
  * the token never appears in a database, a log or a backup. The journal then
- * compares fingerprints, so an unchanged token performs no network call.
+ * compares fingerprints. An ordinary unchanged-token pass refreshes only old
+ * routes; a reconcile pass (startup, restored network, rejected mailbox access)
+ * confirms every route because a fresh local timestamp is not proof that the
+ * server still has it.
  *
  * Every outcome except `REGISTERED` / `ALREADY_CURRENT` is treated as a retry;
  * nothing here ever reports a notification or a delivered message.
@@ -45,8 +51,11 @@ class PushTokenWorker @AssistedInject constructor(
         // поднят системой раньше, чем кто-либо установил счётчики.
         com.vladimir.messenger.data.push.PushDiagnostics.install(app)
         val registrar = PushServiceLocator.registrar(app) ?: return@withContext Result.success()
+        val reconcile = inputData.getBoolean(KEY_RECONCILE, false)
         try {
-            val outcome = runMutex.withLock { registrar.run() }
+            val outcome = runMutex.withLock {
+                if (reconcile) registrar.reconcile() else registrar.run()
+            }
             com.vladimir.messenger.data.push.PushDiagnostics.noteRegistration(
                 when (outcome) {
                     PushTokenRegistrar.Outcome.Disabled ->
@@ -84,6 +93,11 @@ class PushTokenWorker @AssistedInject constructor(
                     // The network just worked, so this is the honest moment to ask
                     // /health: the report stops showing a stale startup failure.
                     com.vladimir.messenger.data.push.PushServiceLocator.probeEndpoint(app)
+                    // The provider wake may have expired while this phone was
+                    // offline (FCM keeps it for a bounded time). Now that the
+                    // server has accepted the route again, read the mailbox
+                    // instead of waiting for a signal that will never arrive.
+                    com.vladimir.messenger.worker.PushWakeRecoveryWorker.enqueueRecoveryPass(app)
                     Result.success()
                 }
                 PushTokenRegistrar.Outcome.Partial -> {
@@ -105,7 +119,11 @@ class PushTokenWorker @AssistedInject constructor(
         private const val TAG = "PushTokenWorker"
         internal const val UNIQUE_NAME = "apu_push_token_registration_v1"
         internal const val UNIQUE_PEER_NAME = "apu_push_peer_registration_v1"
+        internal const val UNIQUE_REFRESH_NAME = "apu_push_registration_refresh_v1"
+        internal const val UNIQUE_RECONCILE_NAME = "apu_push_registration_reconcile_v1"
+        internal const val KEY_RECONCILE = "reconcile_routes"
         private const val PEER_DEBOUNCE_SECONDS = 3L
+        private const val REFRESH_INTERVAL_HOURS = 24L
         private val runMutex = Mutex()
 
         /**
@@ -123,6 +141,51 @@ class PushTokenWorker @AssistedInject constructor(
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 Log.w(TAG, "registration request not scheduled")
+            }
+        }
+
+        /**
+         * Periodic keep-alive for server-side routes.
+         *
+         * The mailbox service expires a registration after 30 days, while the
+         * FCM token can remain unchanged for months. A process can also outlive
+         * that TTL (the app has a foreground service), so startup and token
+         * callbacks alone cannot guarantee a refresh. The worker itself is
+         * cheap when every route is fresh: it reads the token and local
+         * timestamps, and performs no registration network call.
+         */
+        fun enqueuePeriodicRefresh(context: Context) {
+            try {
+                val request = PeriodicWorkRequest.Builder(
+                    PushTokenWorker::class.java, REFRESH_INTERVAL_HOURS, TimeUnit.HOURS,
+                )
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    .build()
+                WorkManager.getInstance(context.applicationContext)
+                    .enqueueUniquePeriodicWork(UNIQUE_REFRESH_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                Log.w(TAG, "periodic registration refresh not scheduled")
+            }
+        }
+
+        /**
+         * Force a server-side confirmation even when the local route index looks
+         * fresh. Used after process start, network recovery and a mailbox 403.
+         */
+        fun enqueueReconcile(context: Context) {
+            try {
+                val request = OneTimeWorkRequest.Builder(PushTokenWorker::class.java)
+                    .setInputData(Data.Builder().putBoolean(KEY_RECONCILE, true).build())
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    .build()
+                WorkManager.getInstance(context.applicationContext)
+                    .enqueueUniqueWork(UNIQUE_RECONCILE_NAME, ExistingWorkPolicy.REPLACE, request)
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                Log.w(TAG, "registration reconcile not scheduled")
             }
         }
 
