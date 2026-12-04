@@ -201,7 +201,6 @@ internal object PushServiceLocator {
             )
             val delivery = endpoint(app)?.let { approved ->
                 PushEpochDelivery(
-                    context = app,
                     outbox = PushMailboxOutbox(
                         app,
                         PushMailboxMessageSealer(recordFailure = { diag("Envelope seal failure") }),
@@ -243,7 +242,11 @@ internal object PushServiceLocator {
         receiverInstance ?: run {
             val endpoint = endpoint(app) ?: return null
             val shared = shared(app)
-            val client = PushMailboxHttpClient(endpoint, recordFailure = { log("Mailbox transport failure") })
+            val client = PushMailboxHttpClient(
+                endpoint,
+                recordFailure = { log("Mailbox transport failure") },
+                onAccessRejected = { PushRecoveryTriggers.onMailboxAccessRejected(app) },
+            )
             val incoming = PushMailboxIncoming(
                 pins = shared.pins,
                 opener = PushMailboxMessageOpener(recordFailure = { log("Envelope open failure") }),
@@ -522,7 +525,19 @@ internal object PushServiceLocator {
                 // signal is the only background reason to open a bounded window.
                 com.vladimir.messenger.worker.PushWakeRecoveryWorker.cancel(app)
             }
-            com.vladimir.messenger.worker.PushTokenWorker.enqueue(app)
+            // A route can be lost while this process is alive, not only on
+            // startup. The callback is independent of the core service, which
+            // an ordinary push client is allowed not to run.
+            PushNetworkRecovery.install(app)
+            // A local timestamp is not proof that the server still has the
+            // route. Reconcile on every process start; the server operation
+            // is idempotent and the registration worker coalesces the result.
+            PushRecoveryTriggers.onProcessStart(app)
+            // The server forgets a route after 30 days even if the FCM token
+            // never changes. Keep a daily no-op-when-fresh pass alive for
+            // long-lived processes and for devices returning from a long
+            // offline period; startup alone is not enough for either.
+            com.vladimir.messenger.worker.PushTokenWorker.enqueuePeriodicRefresh(app)
             // A signal may have arrived while the process was dead: the durable
             // inbox is drained by the worker, not by this call.
             shared(app).dispatcher.resume(System.currentTimeMillis())

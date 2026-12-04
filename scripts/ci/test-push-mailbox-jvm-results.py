@@ -137,7 +137,7 @@ class MailboxResultsTest(unittest.TestCase):
                 self.assertEqual(1, self.run_report(skipped))
 
     def test_each_transport_and_mailbox_drain_case_is_required(self):
-        for name, count in (("PushHttpClientTest", 8), ("PushMailboxHttpClientTest", 11),
+        for name, count in (("PushHttpClientTest", 8), ("PushMailboxHttpClientTest", 12),
                             ("PushMailboxHttpsTransportTest", 10), ("PushHttpLoopbackTlsTest", 5),
                             ("PushMailboxDrainTest", 16)):
             classname = checker.PREFIX + name

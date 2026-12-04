@@ -69,8 +69,19 @@ internal class PushRegistrationStore(
     sealed interface RouteResult {
         object Missing : RouteResult
         object Unavailable : RouteResult
-        /** These identifiers are only a hint; revalidate current trust and derived route. */
-        class Found(val localId: String, val peerId: String, val generation: Long) : RouteResult {
+        /**
+         * These identifiers are only a hint; revalidate current trust and derived route.
+         *
+         * [registeredAtMs] is when the server last accepted a registration of
+         * this exact route. The server expires registrations, so an unchanged
+         * FCM token must not be treated as proof that the route is still alive.
+         */
+        class Found(
+            val localId: String,
+            val peerId: String,
+            val generation: Long,
+            val registeredAtMs: Long = 0,
+        ) : RouteResult {
             override fun toString(): String = "PushRegisteredRoute(redacted)"
         }
     }
@@ -173,7 +184,7 @@ internal class PushRegistrationStore(
                 check(NODE.matches(local) && NODE.matches(peer) && local != peer && recordKey(local, peer) == record)
                 val state = readStored(db, record) ?: error("push route has no registration")
                 check(state.phase == PushRegistrationState.Phase.ACTIVE && state.registeredAtMs > 0)
-                RouteResult.Found(local, peer, state.generation)
+                RouteResult.Found(local, peer, state.generation, state.registeredAtMs)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

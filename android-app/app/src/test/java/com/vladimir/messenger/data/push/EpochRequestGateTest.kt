@@ -1,6 +1,8 @@
 package com.vladimir.messenger.data.push
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -78,6 +80,22 @@ class EpochRequestGateTest {
             EpochRequestGate.Verdict.CLOCK_WENT_BACK,
             EpochRequestGate.decide(start, start - 60_000L, window),
         )
+    }
+
+    @Test
+    fun aPairThatNeverAnswersIsAskedThreeTimesOnly() {
+        // Отчёт 2026-12-04 (CUBOT KINGKONG 9, 17 ч): `просьб_об_эпохе=1084` при
+        // `эпох_собеседников=7` и 11 маршрутах. Просьба — тот же кадр, что и
+        // объявление, и каждая добавляет durable-копию в relay-очередь. После
+        // третьей она не узнаёт ничего нового: старая сборка не ответит
+        // никогда, а вернувшийся из офлайна собеседник получит уже
+        // отправленную копию.
+        assertTrue(EpochRequestGate.shouldAsk(0))
+        assertTrue(EpochRequestGate.shouldAsk(1))
+        assertTrue(EpochRequestGate.shouldAsk(2))
+        assertFalse(EpochRequestGate.shouldAsk(3))
+        assertFalse(EpochRequestGate.shouldAsk(8))
+        assertEquals(3, EpochRequestGate.MAX_REQUESTS_PER_PAIR)
     }
 
     @Test

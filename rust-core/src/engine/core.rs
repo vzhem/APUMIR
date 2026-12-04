@@ -314,9 +314,11 @@ fn restore_relay_custody(
                 // `enqueue_own`.
                 if !own_origin.is_empty()
                     && record.origin_sender == own_origin
-                    && !crate::network::relay_queue::own_restore_admitted(
+                    && !crate::network::relay_queue::own_restore_admitted_kind(
                         record.created_at_ms,
                         now_ms,
+                        &record.msg_id,
+                        &record.e2e_payload,
                     )
                 {
                     stale_own_skipped += 1;

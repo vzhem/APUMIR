@@ -550,6 +550,46 @@ class DiagnosticsReportTest {
         assertFalse(withoutBreakdown.contains("по-важности=["))
     }
 
+    /**
+     * Отчёт 2026-12-03 (CUBOT KINGKONG X): `своё ждёт получателя=52`, 10
+     * получателей, регистрация свежая, прямых соседей 0. По одному числу это
+     * читалось как «52 недоставленных сообщения», хотя часть очереди — адреса
+     * ящика (`пробуждение`), и лечатся они анонсом эпохи, а не повторной
+     * отправкой. Теперь такой случай назван словами.
+     */
+    @Test
+    fun anAddressOnlyReserveIsExplainedAsAMissingAnnouncement() {
+        val addressOnly = DiagnosticsReport.render(
+            facts = facts(
+                relayQueueOwn = 12L,
+                relayQueueByClass = "пробуждение 12",
+            ),
+            journal = emptyList(),
+            logcat = emptyList(),
+        )
+        assertTrue(addressOnly.contains("в резерве только адреса (пробуждение 12)"))
+
+        // Есть переписка — это уже недоставленные сообщения, и подсказка про
+        // анонс была бы вводящей в заблуждение.
+        val mixed = DiagnosticsReport.render(
+            facts = facts(
+                relayQueueOwn = 52L,
+                relayQueueByClass = "пробуждение 12, личное 40",
+            ),
+            journal = emptyList(),
+            logcat = emptyList(),
+        )
+        assertFalse(mixed.contains("в резерве только адреса"))
+
+        // Разбивки нет — выдумывать причину нельзя.
+        val unknown = DiagnosticsReport.render(
+            facts = facts(relayQueueOwn = 52L),
+            journal = emptyList(),
+            logcat = emptyList(),
+        )
+        assertFalse(unknown.contains("в резерве только адреса"))
+    }
+
     /** Разбор строки ядра: разбивка читается, мусор и старые строки — нет. */
     @Test
     fun classBreakdownIsParsedOnlyWhenItIsReallyAClassList() {
@@ -1357,6 +1397,106 @@ class DiagnosticsReportTest {
         }
         // Значение токена и маршрут в раздел не попадают — только «записан»/«нет».
         assertFalse(report.contains("маршрут="))
+    }
+
+    @Test fun aRouteKeptLocallyIsNotProofTheServerRemembersIt() {
+        // Отчёт 2026-12-03: `фаза=registered`, 10 маршрутов, а маршрута на
+        // сервере могло не быть месяц. Раздел обязан сказать, запускалось ли
+        // восстановление: иначе «registered» читается как «всё в порядке».
+        val absent = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 10,
+            phase = PushPhase.REGISTERED,
+            lastRegisterAtMs = 1_700_000_000_000L,
+            signalsReceived = 12,
+            signalsRejected = 0,
+            lastSignalAtMs = 1_699_000_000_000L,
+            wakeAttempts = 30,
+            lastWake = PushWakeOutcome.NO_PEER_EPOCH,
+            lastWakeAtMs = 1_700_000_000_000L,
+            inboxPending = "0",
+            endpointReachable = true,
+            lastError = "-",
+        )
+        val quiet = DiagnosticsReport.render(facts().copy(push = absent), emptyList(), emptyList())
+        assertTrue(
+            "без триггеров выпуск не должен выглядеть проверенным",
+            quiet.contains("восстановление маршрута не запускалось"),
+        )
+
+        val healed = absent.copy(
+            recoveryTriggers = 3,
+            lastRecovery = "mailbox_403",
+            lastRecoveryAtMs = 1_700_000_600_000L,
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = healed), emptyList(), emptyList())
+        for (line in listOf(
+            "восстановление_маршрута=3 раз",
+            "ящик ответил 403",
+        )) {
+            assertTrue("нет строки: $line", report.contains(line))
+        }
+        assertFalse(report.contains("восстановление маршрута не запускалось"))
+    }
+
+    @Test fun symmetricEpochCountersAreNamedAsALoopNotADelivery() {
+        // Отчёт 2026-12-04 (CUBOT KINGKONG 9): `эпоха_своя: обычным_сообщением=2277`
+        // при `эпоха_чужая: повтор=2177`. Раньше эти две строки стояли рядом без
+        // связи, и число 2277 читалось как «двести объявлений доставлено».
+        // Просьба об эпохе — тот же кадр, поэтому симметрия означает встречные
+        // копии в relay-очереди, а не обмен адресами.
+        val loop = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 11,
+            phase = PushPhase.REGISTERED,
+            lastRegisterAtMs = 1_700_000_000_000L,
+            signalsReceived = 19,
+            signalsRejected = 0,
+            lastSignalAtMs = 1_699_000_000_000L,
+            wakeAttempts = 3092,
+            lastWake = PushWakeOutcome.NO_PEER_EPOCH,
+            lastWakeAtMs = 1_700_000_000_000L,
+            inboxPending = "?",
+            endpointReachable = true,
+            lastError = "-",
+            epochOfferMessage = 2277,
+            epochImportDuplicate = 2177,
+            peerEpochs = 7,
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = loop), emptyList(), emptyList())
+        assertTrue(
+            "симметрия должна называться кругом, а не обменом",
+            report.contains("просьба и объявление — один кадр"),
+        )
+
+        // Обычное расхождение (много объявлений, мало повторов) — не круг:
+        // подсказки быть не должно, иначе она обесценится на каждом отчёте.
+        val quiet = loop.copy(epochImportDuplicate = 12)
+        assertFalse(
+            DiagnosticsReport.render(facts().copy(push = quiet), emptyList(), emptyList())
+                .contains("обмен замкнулся"),
+        )
+        // Сам порог — относительный: при больших числах абсолютная разница
+        // ничего не значит (в отчёте 2277 против 2177 — это 100, а не «много»).
+        assertTrue(epochLoopSuspected(2277, 2177))
+        assertTrue(epochLoopSuspected(10, 10))
+        assertFalse(epochLoopSuspected(2000, 12))
+        assertFalse(epochLoopSuspected(0, 2177))
+        assertFalse(epochLoopSuspected(2277, 0))
+    }
+
+    @Test fun recoveryTriggersHaveAFixedVocabulary() {
+        assertEquals("запуск приложения", triggerView("start"))
+        assertEquals("вернулась сеть", triggerView("network"))
+        assertTrue(triggerView("mailbox_403").contains("403"))
+        // Неизвестная метка не превращается в текст исключения внутри отчёта.
+        assertEquals("-", triggerView("java.io.IOException: host unreachable"))
     }
 
     @Test fun pushSectionNamesWhichHalfOfTheAddressIsMissing() {

@@ -69,7 +69,7 @@ test("different routes to one installation are not sent with a shared collapse k
     assert.equal(message.notification, undefined);
     assert.equal(Object.hasOwn(message.android, "collapse_key"), false);
     assert.equal(message.android.priority, "HIGH");
-    assert.equal(message.android.ttl, "3600s");
+    assert.equal(message.android.ttl, "2419200s");
     assert.equal(message.android.restricted_package_name, "com.vladimir.messenger");
   }
 });

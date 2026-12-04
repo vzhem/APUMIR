@@ -108,6 +108,20 @@ object PushDiagnostics {
         write("groupWakeAttempts=+1")
     }
 
+    /**
+     * A recovery trigger fired: start, restored network or a mailbox `403`.
+     *
+     * Without this line the report cannot tell a healthy quiet route from one
+     * that was silently dead for a month. `фаза=registered` is a LOCAL phase;
+     * the server may have expired the route long ago, and nothing in the older
+     * report contradicted it. Only fixed names are stored: no host, no route.
+     */
+    fun noteRecoveryTrigger(trigger: String) = write(
+        "recovery=+1",
+        "lastRecovery=${trigger.take(16)}",
+        "lastRecoveryAt=${System.currentTimeMillis()}",
+    )
+
     /** Fixed vocabulary only: never an exception message, never a path. */
     fun noteError(kind: String) = write("lastError=${kind.take(40)}")
 
@@ -224,6 +238,9 @@ object PushDiagnostics {
             peerEpochs = epochCount(app),
             inProcessWakeAtMs = number("inProcessWakeAt"),
             workerWakeAtMs = number("workerWakeAt"),
+            recoveryTriggers = number("recovery"),
+            lastRecovery = text("lastRecovery") ?: "-",
+            lastRecoveryAtMs = number("lastRecoveryAt"),
             inboxPending = text("inbox") ?: "?",
             endpointReachable = when (text("endpoint")) {
                 "ok" -> true

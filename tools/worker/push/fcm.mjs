@@ -5,6 +5,12 @@ const encoder = new TextEncoder();
 const OAUTH_ENDPOINT = "https://oauth2.googleapis.com/token";
 const SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 
+// A wake is only useful if it survives the phone's offline period. One hour
+// meant that a receiver returning after a day or a weekend found no signal at
+// all, even though the sender's mailbox row was still retained. FCM's maximum
+// TTL is four weeks; use it so a returning device gets the nudge and then
+// performs a bounded mailbox scan. This is still a signal, never delivery.
+
 function base64url(bytes) {
   let text = "";
   for (const byte of bytes) text += String.fromCharCode(byte);
@@ -109,7 +115,7 @@ export class FcmV1 {
           // can still discard all pending data messages after its 100-message
           // limit; the future receiver must handle onDeletedMessages with a
           // bounded full sync before this prototype can be enabled.
-          android: { priority: "HIGH", ttl: "3600s", restricted_package_name: "com.vladimir.messenger" },
+          android: { priority: "HIGH", ttl: "2419200s", restricted_package_name: "com.vladimir.messenger" },
         } }),
         // Workerd's manual mode exposes 3xx without forwarding the device
         // token or opaque route; the non-success response is retried below.

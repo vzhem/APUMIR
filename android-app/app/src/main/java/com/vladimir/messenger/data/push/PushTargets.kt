@@ -36,7 +36,13 @@ internal class PushTargets(
         RETRY,
     }
 
-    class Peer(val localId: String, val peerId: String, val generation: Long) {
+    class Peer(
+        val localId: String,
+        val peerId: String,
+        val generation: Long,
+        /** Server acceptance time for an indexed route; 0 for a local seed. */
+        val registeredAtMs: Long = 0,
+    ) {
         override fun toString(): String = "PushTarget(redacted)"
     }
 
@@ -104,7 +110,7 @@ internal class PushTargets(
                     is PushRegistrationStore.RouteResult.Found -> {
                         if (found.localId == found.peerId) continue
                         peers[found.peerId + "\u0000" + found.localId] =
-                            Peer(found.localId, found.peerId, found.generation)
+                            Peer(found.localId, found.peerId, found.generation, found.registeredAtMs)
                     }
                 }
             }

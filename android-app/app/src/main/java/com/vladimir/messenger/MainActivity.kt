@@ -779,6 +779,10 @@ class MainActivity : ComponentActivity() {
         if (identityPrefs.getBoolean("identity_created", false) &&
             com.vladimir.messenger.data.security.DeviceIdentityMarker.isPresent(applicationContext)
         ) {
+            // A fresh install creates the identity in onboarding, after
+            // Application.onCreate skipped push startup. Without this retry the
+            // phone could stay unregistered until the next process start.
+            com.vladimir.messenger.data.push.PushServiceLocator.onStartup(applicationContext)
             startCoreService()
         } else {
             Log.i("MainActivity", "core start deferred until local identity exists")

@@ -80,6 +80,46 @@ internal fun StringBuilder.appendOwnQueueWaiting(facts: DiagnosticsFacts) {
             (if (facts.relayQueueOwn != null) " (последняя сводка logcat)" else ""),
     )
     ownQueueWithoutBreakdownNote(facts.relayQueueOwn, facts.relayQueueByClass)?.let { appendLine(it) }
+    ownAddressOnlyNote(facts.relayQueueOwn, facts.relayQueueByClass)?.let { appendLine(it) }
+}
+
+/**
+ * Сколько своих записей — адрес ящика (`пробуждение`), а не переписка.
+ *
+ * Из разбивки `по-важности=[пробуждение N, личное M, …]`, которую печатает
+ * ядро. Числа в отчёте 2026-12-03 (CUBOT KINGKONG X: `своё ждёт получателя=52`,
+ * 10 получателей, ни одного прямого соседа) не говорили, ждёт ли телефон
+ * недоставленных сообщений или только не может назвать собеседникам свой
+ * адрес. Это разные поломки: первую лечит доставка, вторую — новое объявление
+ * эпохи, и лечить их одним числом нельзя.
+ */
+internal fun ownAddressWaiting(byClass: String?): Long? {
+    if (byClass == null) return null
+    return byClass.split(',').firstNotNullOfOrNull { entry ->
+        val parts = entry.trim().split(' ')
+        if (parts.size == 2 && parts[0] == "пробуждение") parts[1].toLongOrNull() else null
+    }
+}
+
+/**
+ * Подсказка, когда ждут именно адреса, а переписки в резерве нет.
+ *
+ * Адрес, застрявший в очереди, означает не «сообщение не доставлено», а «этот
+ * телефон ещё не назвал собеседнику свою эпоху, поэтому его нельзя разбудить и
+ * нельзя записать в его mailbox». Прямые соседи при этом могут быть нулём, а
+ * регистрация — свежей; в отчётах именно так и выглядело `no_peer_epoch`.
+ */
+internal fun ownAddressOnlyNote(own: Long?, byClass: String?): String? {
+    val addresses = ownAddressWaiting(byClass) ?: return null
+    if (addresses <= 0L) return null
+    val personal = byClass?.split(',')?.firstNotNullOfOrNull { entry ->
+        val parts = entry.trim().split(' ')
+        if (parts.size == 2 && parts[0] == "личное") parts[1].toLongOrNull() else null
+    } ?: 0L
+    if (personal > 0L) return null
+    return "  ↳ в резерве только адреса (пробуждение $addresses): телефон пока не передал " +
+        "собеседникам свою эпоху — это не недоставленные сообщения; нужен анонс, " +
+        "а не повторная отправка"
 }
 
 /** Разбивка в строке подробного отчёта; пустая строка, если её нет. */

@@ -88,8 +88,9 @@ internal object GroupPushWake {
                     }
                 }
 
-                // 3. Offer our own epoch (15-min per-peer throttle inside PushEpochPublish)
-                //    so silent listeners/subscribers can wake us too.
+                // 3. Offer our own epoch so silent listeners/subscribers can wake
+                //    us too. PushEpochPublish repeats it only while no durable
+                //    copy exists, so a roster pass is cheap after the first hit.
                 for (peerId in plan.announcePeers) {
                     PushEpochPublish.noteCorrespondent(app, peerId)
                 }

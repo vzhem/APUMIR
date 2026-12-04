@@ -22,34 +22,22 @@ import kotlinx.coroutines.launch
  */
 internal object PushEpochPublish {
 
-    /**
-     * How often this phone re-offers its epoch to one correspondent.
-     *
-     * An offer is one small frame, but every ordinary send would otherwise add
-     * one: a live conversation would put dozens of useless copies into the relay
-     * queue that is already full on the phones that need this most. Five minutes
-     * is short enough that a peer who missed the last offer learns the epoch in
-     * the same conversation.
+    /*
+     * Почему объявление ограничено ПРОГРЕССОМ, а не интервалом.
      *
      * Владелец 2026-11-18: «у нас точно не копятся ненужные строчки отправок?»
-     * Каждое объявление — отдельная строка в очереди и в durable-сторе, поэтому
-     * с 5 минут стало 15: собеседник, который был в сети, получает адрес в тот
-     * же вечер, а не в тот же час, и рост строк падает втрое. Ядро теперь ещё и
-     * склеивает повторы (`coalesce_key`), так что старая копия не занимает
-     * места рядом с новой.
+     * Каждое объявление — отдельная строка в очереди, и повтор на каждое
+     * сообщение разговора её забивал. Прежний ответ — 15 минут для активного
+     * пути и 6 часов для фонового — ошибался в другую сторону: пауза
+     * отсчитывалась от ЛЮБОЙ попытки, включая неудачную, а отметка «эпоха
+     * объявлена» хранилась у нашей собственной записи. Собеседник после суток
+     * офлайна так и не получал адрес, хотя телефон считал его объявленным
+     * (отчёт 2026-12-03: `no_peer_epoch` при свежей регистрации).
+     *
+     * Теперь единица измерения — прогресс: пока ни один путь не дал durable
+     * копии, повтор идёт со ступенчатой паузой ([EpochOfferAttempts]) и не
+     * зависит от возраста отметки об объявлении.
      */
-    private const val OFFER_INTERVAL_MS = 15 * 60_000L
-
-    /** Уже объявленную эпоху пере-предлагаем в фоне не чаще раза в 6 часов. */
-    private const val PASSIVE_REFRESH_INTERVAL_MS = 6 * 60 * 60_000L
-
-    /**
-     * Пауза после НЕУДАЧНОЙ попытки объявить эпоху (нет регистрации, нет
-     * привязки, служба не отвечает). Пять минут — не «навсегда»: как только
-     * регистрация появится, адрес уйдёт в пределах разговора, но поток сигналов
-     * присутствия больше не превращается в поток резолвов.
-     */
-    private const val FAILED_ATTEMPT_BACKOFF_MS = 5 * 60_000L
 
     /** id-подсказка ядру: анонс эпохи — пробуждение и адрес (высший класс). */
     private const val PUSH_WAKE_ID_PREFIX = "push1-"
@@ -57,7 +45,7 @@ internal object PushEpochPublish {
     /**
      * Одна ПРОСЬБА об эпохе на пару за пять минут.
      *
-     * Окно объявления ([OFFER_INTERVAL_MS]) здесь не годится: просьба нужна
+     * Окно обычного объявления здесь не годится: просьба нужна
      * раньше, чем истечёт четверть часа, иначе разговор начнётся с пустого
      * пробуждения. Но и «снимать ограничитель совсем» нельзя — в отчёте
      * `v11.74.560` это дало 421 просьбу за час на семь собеседников.
@@ -80,8 +68,20 @@ internal object PushEpochPublish {
     private const val MAX_UNANNOUNCED_OFFERS_PER_PASS = 48
     private const val MAX_REFRESH_OFFERS_PER_PASS = 8
 
-    /** Process-lifetime throttle per peer; a restart may re-offer once. */
+    /** When this process last DELIVERED our epoch for a peer. */
     private val lastOfferAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Consecutive offers that reached no durable place for one peer.
+     *
+     * `announcedGeneration` is a local record of our own epoch, not proof the
+     * peer received it. While it said "announced", the passive path skipped the
+     * peer for six hours and the active path for fifteen minutes — including
+     * after a failed send, because a failure never reset that record. The only
+     * honest signal is "nothing durable exists", so failures here grow the
+     * retry window instead of hiding the peer.
+     */
+    private val failures = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     /**
      * Когда последний раз ПРОБОВАЛИ объявить эпоху, независимо от исхода.
@@ -119,8 +119,60 @@ internal object PushEpochPublish {
     internal fun notePeerEpochArrived(peerId: String) {
         if (peerId.isBlank()) return
         lastRequestAtMs.remove(peerId)
+        // A wake was refused because this peer's epoch was missing; that reason
+        // is gone now. Without this the wake path kept holding the peer for ten
+        // minutes after the address it asked for had already arrived.
+        PushWakePublish.noteEpochArrivedForWake(peerId)
         // Ответ пришёл — ступенчатое окно больше не нужно (см. requestEpoch).
         unansweredRequests.remove(peerId)
+        // Собеседник жив и говорит с нами: следующий анонс попробуем сразу,
+        // пусть и неудачная пауза была длинной. Сам анонс всё равно не выйдет,
+        // пока он не доставлен durable-копией.
+        failures.remove(peerId)
+        lastAttemptAtMs.remove(peerId)
+    }
+
+    /**
+     * A *new* epoch was applied, not a duplicate.
+     *
+     * The peer may have reinstalled the app or restored a different push
+     * journal, so it no longer has the epoch we offered earlier. The passive
+     * six-hour throttle must not leave it unable to address our mailbox until
+     * that window expires. Clearing the offer/attempt marks is safe here:
+     * `APPLIED` happens once per generation, while duplicates keep the normal
+     * anti-loop behaviour of [notePeerEpochArrived].
+     */
+    internal fun notePeerEpochApplied(peerId: String) {
+        if (peerId.isBlank()) return
+        lastRequestAtMs.remove(peerId)
+        unansweredRequests.remove(peerId)
+        lastOfferAtMs.remove(peerId)
+        lastAttemptAtMs.remove(peerId)
+        failures.remove(peerId)
+    }
+
+    /**
+     * The epoch the peer offered us, used only to address its mailbox.
+     *
+     * Our own registration state cannot address the peer's mailbox: the route
+     * is derived from the *receiver's* epoch. A missing/revoked record means
+     * the mailbox path is unavailable, not that the offer must be dropped —
+     * the caller still has the ordinary transport path.
+     */
+    private fun peerMailboxEpoch(
+        shared: PushServiceLocator.Shared,
+        pass: PushTrustResolver.Pass,
+    ): PushEpochProtocol.State? = when (
+        val stored = shared.journals.epochs.read(
+            pass.localId,
+            pass.peerId,
+            pass.pinnedPeerBinding,
+            pass.localBinding,
+        )
+    ) {
+        is PushEpochStore.ReadResult.Found -> stored.state
+        PushEpochStore.ReadResult.Missing,
+        PushEpochStore.ReadResult.Unavailable -> null
     }
 
     /**
@@ -133,49 +185,42 @@ internal object PushEpochPublish {
         val app = context.applicationContext
         if (!PushServiceLocator.enabled(app)) return
         val now = System.currentTimeMillis()
-        val minInterval = if (passive) PASSIVE_REFRESH_INTERVAL_MS else OFFER_INTERVAL_MS
-        val previous = lastOfferAtMs[peerId]
-        if (previous != null && now >= previous && now - previous < minInterval) return
-        // Неудачная попытка тоже считается: иначе отсутствие регистрации или
-        // привязки снимает ограничитель целиком, и каждый сигнал присутствия
-        // заново читает журналы и резолвер (см. `lastAttemptAtMs`).
-        val attempt = lastAttemptAtMs[peerId]
-        if (attempt != null && now >= attempt && now - attempt < FAILED_ATTEMPT_BACKOFF_MS &&
-            (previous == null || previous < attempt)
-        ) {
-            return
-        }
+        // A failed attempt is not free: it reads two journals and the trust
+        // resolver, so presence pulses must not repeat it without progress.
+        if (!EpochOfferAttempts.due(lastAttemptAtMs[peerId] ?: 0L, failures[peerId] ?: 0, now)) return
+        // An already delivered generation is not repeated on every presence
+        // pulse. A generation that was never delivered anywhere is retried with
+        // backoff even though `announcedGeneration` may still name it: that
+        // record describes OUR epoch, not the peer's copy of it.
+        if (passive && (lastOfferAtMs[peerId] ?: 0L) > 0L && (failures[peerId] ?: 0) == 0) return
         lastAttemptAtMs[peerId] = now
         try {
             val shared = PushServiceLocator.shared(app)
             shared.resolver.resolveForRegistration(peerId)?.use { pass ->
                 val state = pass.registration ?: return@use
                 if (state.phase != PushRegistrationState.Phase.ACTIVE || state.registeredAtMs <= 0) return@use
-                val alreadyAnnounced = state.announcedGeneration >= state.generation
-                if (passive && alreadyAnnounced &&
-                    previous != null && now >= previous && now - previous < PASSIVE_REFRESH_INTERVAL_MS
-                ) return@use
-                if (!passive && !alreadyAnnounced) {
-                    // First offer for a new generation goes out immediately unless just offered.
-                } else if (alreadyAnnounced && previous != null && now >= previous &&
-                    now - previous < PASSIVE_REFRESH_INTERVAL_MS
-                ) {
-                    return@use
-                }
-                lastOfferAtMs[peerId] = now
+                val peerEpoch = peerMailboxEpoch(shared, pass)
                 val mailbox = shared.epochs?.let { delivery ->
                     delivery.offer(
-                        state, peerId,
+                        state, peerEpoch, peerId,
                         pass.localBinding, pass.pinnedPeerBinding, pass.localSecret,
                     )
-                }
+                } ?: if (peerEpoch == null) PushEpochDelivery.Outcome.NoPeerEpoch else null
                 val byMailbox = mailbox == PushEpochDelivery.Outcome.Handled ||
                     mailbox == PushEpochDelivery.Outcome.Stored
-                // The mailbox is the second path, not the only one. While it was
-                // the only one, a phone whose mailbox was unavailable could never
-                // learn a peer's epoch - and an epoch is the whole address of a
-                // wake. The ordinary transport already has a sealed service-text
-                // receive path that consumes exactly this packet before any chat.
+                // The mailbox path needs the PEER's epoch. Until this peer has
+                // announced one, that path fails closed - and the ordinary
+                // transport is then the only way to tell it our address. A stale
+                // peer epoch fails the mailbox write the same way, while the
+                // relay copy of the same frame still reaches the peer after it
+                // returns from offline.
+                //
+                // The relay copy is the path that survives a multi-day absence:
+                // it is sealed (so the core keeps it as durable correspondence
+                // for a week) and is re-offered to the peer whenever it shows
+                // up. The mailbox copy is server-side and needs the peer's own
+                // epoch first, which is exactly what a reinstalled or long-away
+                // peer has not given us yet.
                 val byMessage = !byMailbox && announceOverTransport(app, peerId, state)
                 if (byMailbox) {
                     // A server answer to our own write is proof the endpoint is
@@ -184,6 +229,10 @@ internal object PushEpochPublish {
                     PushDiagnostics.noteEndpoint(true)
                 }
                 if (byMailbox || byMessage) {
+                    // A durable copy exists now: no need to repeat this
+                    // generation until the next registration rotates it.
+                    failures.remove(peerId)
+                    lastOfferAtMs[peerId] = now
                     shared.journals.registrations.announced(
                         PushRegistrationStore.Participants(
                             pass.localId, pass.peerId, pass.localBinding, pass.pinnedPeerBinding,
@@ -196,7 +245,14 @@ internal object PushEpochPublish {
                     overMailbox = byMailbox,
                     blockedReason = if (byMailbox || byMessage) null else offerReason(mailbox),
                 )
-                if (!byMailbox && !byMessage) diag("Epoch offer not accepted")
+                if (!byMailbox && !byMessage) {
+                    // Nothing durable anywhere: retry with growth. Without this
+                    // counter a failed offer looked exactly like a delivered
+                    // one, because `announcedGeneration` was written by an
+                    // earlier epoch and never depended on this attempt.
+                    failures[peerId] = ((failures[peerId] ?: 0) + 1).coerceAtMost(60)
+                    diag("Epoch offer not accepted")
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -296,6 +352,7 @@ internal object PushEpochPublish {
     private fun offerReason(outcome: PushEpochDelivery.Outcome?): String = when (outcome) {
         null -> "no_mailbox"
         PushEpochDelivery.Outcome.Deferred -> "deferred"
+        PushEpochDelivery.Outcome.NoPeerEpoch -> "no_peer_epoch"
         PushEpochDelivery.Outcome.NotReady -> "not_ready"
         PushEpochDelivery.Outcome.Throttled -> "throttled"
         PushEpochDelivery.Outcome.Failed -> "failed"
@@ -370,7 +427,8 @@ internal object PushEpochPublish {
                     diag("Epoch revoke skipped: the record is not revoking")
                     return@use
                 }
-                when (delivery.revoke(state, peerId, pass.localBinding, pass.pinnedPeerBinding, pass.localSecret)) {
+                val peerEpoch = peerMailboxEpoch(shared, pass)
+                when (delivery.revoke(state, peerEpoch, peerId, pass.localBinding, pass.pinnedPeerBinding, pass.localSecret)) {
                     PushEpochDelivery.Outcome.Handled,
                     PushEpochDelivery.Outcome.Stored -> Unit
                     else -> diag("Epoch revoke not accepted")
@@ -409,6 +467,8 @@ internal object PushEpochPublish {
      * Просьба — такой же кадр, как обычное объявление, и ограничитель у неё
      * тот же по смыслу, но со своим окном на пару.
      *
+     * Первое ограничение (до 2026-12-04).
+     *
      * Отчёт владельца на v11.74.560 (CUBOT KINGKONG 9, 1 ч 16 мин):
      * `просьб_об_эпохе=421`, `эпоха_чужая: повтор=926`, `эпоха_своя:
      * обычным_сообщением=1743`, `пробуждения=2314` и последнее —
@@ -422,6 +482,15 @@ internal object PushEpochPublish {
      * одна просьба на пару за [EPOCH_REQUEST_INTERVAL_MS]. Эпоха, которая уже
      * пришла, снимает окно через [PushWakePublish.notePeerEpochLearned], так
      * что настоящий ответ не ждёт ни минуты.
+     *
+     * И всё же этого не хватило. Отчёт 2026-12-04 (17 ч 26 мин, 11 маршрутов):
+     * `просьб_об_эпохе=1084`, `эпоха_чужая: повтор=2177`, `эпоха_своя:
+     * обычным_сообщением=2277` — окно работало, но каждая просьба СНОВА была
+     * кадром объявления, то есть добавляла durable-копию в relay-очередь.
+     * Две тысячи кадров при семи известных эпохах — это не доставка адреса, а
+     * встречные копии. Теперь после [EpochRequestGate.MAX_REQUESTS_PER_PAIR]
+     * просьб пара больше не просится: адрес уже ушёл, ждём собеседника, а не
+     * повторяем кадр.
      */
     suspend fun requestEpoch(context: Context, peerId: String) {
         if (peerId.isBlank()) return
@@ -447,11 +516,22 @@ internal object PushEpochPublish {
         }
         lastRequestAtMs[peerId] = now
         if (unansweredRequests.size >= 512) unansweredRequests.clear()
-        unansweredRequests[peerId] = (unanswered + 1).coerceAtMost(8)
-        // Сбрасываем окно обычного объявления: просьба и есть объявление —
-        // иначе следующий `noteCorrespondent` отправил бы второй кадр сразу же.
-        lastOfferAtMs.remove(peerId)
-        lastAttemptAtMs.remove(peerId)
+        val attempts = (unanswered + 1).coerceAtMost(8)
+        unansweredRequests[peerId] = attempts
+        // После третьей просьбы нового не узнаём: собеседник не ответил, а
+        // кадр-просьба уже ушёл к нему durable-копией (её подхватит любой
+        // возврат в сеть). Повторять на каждое исчерпание паузы нельзя — иначе
+        // счётчик просьб растёт, а адреса у нас так и нет (отчёт 2026-12-04:
+        // `просьб_об_эпохе=1084` при `эпох_собеседников=7` из 11 маршрутов).
+        if (!EpochRequestGate.shouldAsk(attempts)) {
+            failures[peerId] = (failures[peerId] ?: 0).coerceAtLeast(attempts)
+            lastAttemptAtMs[peerId] = now
+            PushDiagnostics.noteEpochRequestThrottled()
+            return
+        }
+        // Просьба и есть объявление, поэтому кадр уходит немедленно; отметку
+        // попытки поставит сам `noteCorrespondent` (иначе проверка `due`
+        // увидела бы «только что пробовали» и не отправила бы ничего).
         noteCorrespondent(context, peerId)
     }
 

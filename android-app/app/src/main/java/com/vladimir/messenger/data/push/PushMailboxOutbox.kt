@@ -38,6 +38,11 @@ import uniffi.p2p_core.fileExchangeBindingNodeId
  * bounded record quota; exhausting the quota fails closed rather than evicting
  * anti-replay history. A future production retention/reset policy is required.
  */
+internal interface PushEpochOutbox {
+    fun prepare(draft: PushMailboxOutbox.Draft, current: () -> Boolean): PushMailboxOutbox.Result
+    fun retire(entry: PushMailboxOutbox.Entry, current: () -> Boolean): PushMailboxOutbox.RetireResult
+}
+
 internal class PushMailboxOutbox(
     context: Context,
     private val sealer: PushMailboxMessageSealer,
@@ -48,7 +53,7 @@ internal class PushMailboxOutbox(
     private val maxActiveBytes: Long = 16L * 1024 * 1024,
     private val clock: () -> Long = System::currentTimeMillis,
     private val bindingNodeId: (ByteArray) -> String = ::fileExchangeBindingNodeId,
-) {
+) : PushEpochOutbox {
     private val app = context.applicationContext
     private var helper: SQLiteOpenHelper? = null
 
@@ -108,7 +113,7 @@ internal class PushMailboxOutbox(
      * that same committed triple. Once a record exists, a newly supplied
      * cutoff is ignored, never used to extend the existing lifetime.
      */
-    fun prepare(draft: Draft, current: () -> Boolean): Result {
+    override fun prepare(draft: Draft, current: () -> Boolean): Result {
         val binding = draft.localBinding
         val pin = draft.pinnedPeer
         val suppliedSecret = draft.localSecret
@@ -163,7 +168,7 @@ internal class PushMailboxOutbox(
      * Worker acceptance, wake acceptance and a mailbox ACK response do not meet
      * that condition. A stale Entry cannot retire a different stored triple.
      */
-    fun retire(entry: Entry, current: () -> Boolean): RetireResult = synchronized(LOCK) {
+    override fun retire(entry: Entry, current: () -> Boolean): RetireResult = synchronized(LOCK) {
         try {
             val db = db()
             db.beginTransaction()

@@ -98,7 +98,7 @@ test("registration and wake reach the real shard and construct an opaque FCM v1 
   assert.equal(wake.body.message.token, reg.token);
   assert.deepEqual(wake.body.message.data, { v: "1", route: await routeFor(reg.owner, reg.capability) });
   assert.equal(wake.body.message.android.priority, "HIGH");
-  assert.equal(wake.body.message.android.ttl, "3600s");
+  assert.equal(wake.body.message.android.ttl, "2419200s");
   assert.equal(wake.body.message.notification, undefined);
   assert.equal(JSON.stringify(wake.body.message.data).includes(reg.capability), false);
 

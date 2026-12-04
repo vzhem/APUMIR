@@ -1,17 +1,18 @@
 package com.vladimir.messenger.data.push
 
-import android.content.Context
 import java.util.concurrent.CancellationException
 import java.util.logging.Logger
+import uniffi.p2p_core.fileExchangeBindingNodeId
 
 /**
  * Delivers this device's own epoch to a peer: an `offer` of the newly registered
  * epoch, or a `revoke` of the old one.
  *
- * Why it is needed at all: the mailbox is addressed by the *sender's* route, and
- * a sender may only seal a message under an epoch the receiver has offered. Until
- * the offer reaches the peer, the peer cannot write into this device's mailbox
- * and no push can ever arrive.
+ * Why it is needed at all: a mailbox is addressed by the *receiver's* epoch,
+ * which the receiver offered to the sender. Until our own offer reaches the
+ * peer, the peer cannot write into this device's mailbox and no push can ever
+ * arrive. The peer's epoch is used only as the destination address; the
+ * envelope content remains our own announcement.
  *
  * What this class does NOT do: it does not prove delivery. A queued outbox entry
  * is durable, and `HANDLED` from the server is a server-side statement; neither
@@ -23,13 +24,13 @@ import java.util.logging.Logger
  * an unreadable journal stops the attempt instead of sending to a stale peer.
  */
 internal class PushEpochDelivery(
-    context: Context,
-    private val outbox: PushMailboxOutbox,
+    private val outbox: PushEpochOutbox,
     private val client: PushMailboxHttpClient,
     private val crypto: PushWakeCrypto,
     private val recordFailure: () -> Unit = {},
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val ttlMs: Long = DEFAULT_TTL_MS,
+    private val bindingNodeId: (ByteArray) -> String = ::fileExchangeBindingNodeId,
 ) {
     sealed interface Outcome {
         /** The server accepted the sealed announcement; still not delivery. */
@@ -38,6 +39,8 @@ internal class PushEpochDelivery(
         object Stored : Outcome
         /** Nothing was sent: no pin, no epoch, a changed identity or unusable state. */
         object NotReady : Outcome
+        /** The peer has no usable epoch, so its mailbox cannot be addressed yet. */
+        object NoPeerEpoch : Outcome
         /** A durable outbox entry exists and a later attempt will reuse it. */
         object Deferred : Outcome
         object Throttled : Outcome
@@ -51,15 +54,17 @@ internal class PushEpochDelivery(
      */
     suspend fun offer(
         state: PushRegistrationState.State,
+        peerEpoch: PushEpochProtocol.State?,
         peerId: String,
         localBinding: ByteArray,
         pinnedPeer: ByteArray,
         localSecret: ByteArray,
-    ): Outcome = send(state, peerId, localBinding, pinnedPeer, localSecret)
+    ): Outcome = send(state, peerEpoch, peerId, localBinding, pinnedPeer, localSecret)
 
     /** Sends the revocation of an epoch the peer must stop using. */
     suspend fun revoke(
         state: PushRegistrationState.State,
+        peerEpoch: PushEpochProtocol.State?,
         peerId: String,
         localBinding: ByteArray,
         pinnedPeer: ByteArray,
@@ -68,11 +73,12 @@ internal class PushEpochDelivery(
         if (state.phase != PushRegistrationState.Phase.REVOKING &&
             state.phase != PushRegistrationState.Phase.REVOKED
         ) return Outcome.NotReady
-        return send(state, peerId, localBinding, pinnedPeer, localSecret)
+        return send(state, peerEpoch, peerId, localBinding, pinnedPeer, localSecret)
     }
 
     private suspend fun send(
         state: PushRegistrationState.State,
+        peerEpoch: PushEpochProtocol.State?,
         peerId: String,
         localBinding: ByteArray,
         pinnedPeer: ByteArray,
@@ -82,13 +88,20 @@ internal class PushEpochDelivery(
             return Outcome.NotReady
         }
         val announcement = state.announcement() ?: return Outcome.NotReady
+        // The mailbox belongs to the receiver. Its address is derived from the
+        // epoch the receiver offered us, not from our own announcement. Passing
+        // our own state here made every mailbox offer fail closed and silently
+        // fall back to the ordinary transport.
+        val peerEpochHex = peerEpoch
+            ?.takeIf { it.action == PushEpochProtocol.Action.OFFER }?.epochHex
+            ?: return Outcome.NoPeerEpoch
         val local = localBinding.copyOf()
         val peer = pinnedPeer.copyOf()
         val secret = localSecret.copyOf()
         return try {
-            val localId = runCatching { uniffi.p2p_core.fileExchangeBindingNodeId(local) }.getOrNull()
+            val localId = runCatching { bindingNodeId(local) }.getOrNull()
                 ?: return Outcome.NotReady
-            val peerNodeId = runCatching { uniffi.p2p_core.fileExchangeBindingNodeId(peer) }.getOrNull()
+            val peerNodeId = runCatching { bindingNodeId(peer) }.getOrNull()
                 ?: return Outcome.NotReady
             if (peerNodeId != peerId || localId == peerNodeId) return Outcome.NotReady
             val packet = PushEpochProtocol.parse(announcement) ?: return Outcome.NotReady
@@ -96,13 +109,15 @@ internal class PushEpochDelivery(
             if (packet.ownerBindingHash != PushEpochProtocol.bindingHash(local) ||
                 packet.targetBindingHash != PushEpochProtocol.bindingHash(peer)
             ) return Outcome.NotReady
+            if (peerEpoch.ownerBindingHash != PushEpochProtocol.bindingHash(peer) ||
+                peerEpoch.targetBindingHash != PushEpochProtocol.bindingHash(local)
+            ) return Outcome.NoPeerEpoch
 
             val now = nowMs()
             val expiresAt = now + ttlMs
             if (!PushMailboxProtocol.validTimestamp(now)) return Outcome.NotReady
-            val epoch = PushEpochProtocol.State.from(packet)
             val draft = PushMailboxOutbox.Draft(
-                id = recordId(localId, state.generation, announcement),
+                id = recordId(localId, peerNodeId, peerEpoch, state.generation, announcement),
                 sender = localId,
                 recipient = peerNodeId,
                 sentAtMs = now,
@@ -110,7 +125,7 @@ internal class PushEpochDelivery(
                 localBinding = local,
                 pinnedPeer = peer,
                 localSecret = secret,
-                epoch = epoch,
+                epoch = peerEpoch,
                 expiresAt = expiresAt,
             )
             val prepared = when (val result = outbox.prepare(draft) { true }) {
@@ -118,13 +133,13 @@ internal class PushEpochDelivery(
                 PushMailboxOutbox.Result.Unavailable -> return Outcome.Deferred
                 else -> return Outcome.NotReady
             }
-            val material = crypto.derive(local, peer, secret, epoch.epochHex.orEmpty(), true)
+            val material = crypto.derive(local, peer, secret, peerEpochHex, true)
                 ?: return Outcome.NotReady
             val request = try {
                 material.mailboxPut(
                     localBinding = local,
                     pinnedPeerBinding = peer,
-                    state = epoch,
+                    state = peerEpoch,
                     id = prepared.entry.id,
                     expiresAt = prepared.entry.expiresAt,
                     envelope = prepared.entry.envelope,
@@ -166,9 +181,18 @@ internal class PushEpochDelivery(
      * A stable id per (device, generation, announcement): a retried send reuses
      * the same server row instead of creating a second message for the peer.
      */
-    private fun recordId(localId: String, generation: Long, announcement: String): String =
+    private fun recordId(
+        localId: String,
+        peerId: String,
+        peerEpoch: PushEpochProtocol.State,
+        generation: Long,
+        announcement: String,
+    ): String =
         java.util.UUID.nameUUIDFromBytes(
-            "apu-push-epoch:$localId:$generation:$announcement".toByteArray(Charsets.UTF_8),
+            (
+                "apu-push-epoch:$localId:$peerId:${peerEpoch.generation}:"
+                    + "${peerEpoch.epochHex}:$generation:$announcement"
+                ).toByteArray(Charsets.UTF_8),
         ).toString()
 
     private fun diag() {
@@ -182,7 +206,10 @@ internal class PushEpochDelivery(
     }
 
     companion object {
-        /** The peer may be offline for a day; the outbox keeps the ciphertext. */
-        const val DEFAULT_TTL_MS: Long = 24L * 60 * 60 * 1000
+        /**
+         * The peer may be offline for a weekend; the outbox keeps the exact
+         * ciphertext and the Worker accepts a cutoff up to seven days ahead.
+         */
+        const val DEFAULT_TTL_MS: Long = 7L * 24 * 60 * 60 * 1000
     }
 }

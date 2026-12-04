@@ -6,8 +6,11 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequest
 import androidx.work.PeriodicWorkRequest
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -17,6 +20,7 @@ import com.vladimir.messenger.data.push.PushWakePeriodicRecovery
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -41,12 +45,21 @@ class PushWakeRecoveryWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext
-        if (!com.vladimir.messenger.data.swarm.ServerMode.isEnabled(app)) return@withContext Result.success()
+        val oneOff = inputData.getBoolean(KEY_ONE_OFF_RECOVERY, false)
+        // The periodic scan remains a server-mode feature. A one-off recovery
+        // pass is allowed for ordinary clients too: after a long offline period
+        // the provider wake may have expired and the mailbox may hold the only
+        // evidence that something arrived.
+        if (!oneOff && !com.vladimir.messenger.data.swarm.ServerMode.isEnabled(app)) {
+            return@withContext Result.success()
+        }
         if (!PushServiceLocator.enabled(app)) return@withContext Result.success()
         val engine = PushWakeEngine.create(app) ?: return@withContext Result.success()
         try {
             when (engine.runRecovery {
-                    if (PushServiceLocator.enabled(app)) {
+                    if (PushServiceLocator.enabled(app) &&
+                        (oneOff || com.vladimir.messenger.data.swarm.ServerMode.isEnabled(app))
+                    ) {
                         PushWakePeriodicRecovery.Admission.ALLOW
                     } else {
                         PushWakePeriodicRecovery.Admission.DISABLED
@@ -58,7 +71,7 @@ class PushWakeRecoveryWorker @AssistedInject constructor(
                 PushWakePeriodicRecovery.Result.RETRY -> Result.retry()
             }
         } catch (error: Exception) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
+            if (error is CancellationException) throw error
             Log.w(TAG, "recovery pass failed")
             Result.retry()
         }
@@ -67,6 +80,8 @@ class PushWakeRecoveryWorker @AssistedInject constructor(
     companion object {
         private const val TAG = "PushWakeRecovery"
         const val UNIQUE_NAME = "apu_push_wake_periodic_v1"
+        const val UNIQUE_ONE_OFF_NAME = "apu_push_wake_recovery_once_v1"
+        private const val KEY_ONE_OFF_RECOVERY = "one_off_recovery"
         const val INTERVAL_MINUTES = 15L
 
         /**
@@ -85,8 +100,29 @@ class PushWakeRecoveryWorker @AssistedInject constructor(
                 WorkManager.getInstance(context.applicationContext)
                     .enqueueUniquePeriodicWork(UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
             } catch (error: Exception) {
-                if (error is kotlinx.coroutines.CancellationException) throw error
+                if (error is CancellationException) throw error
                 Log.w(TAG, "periodic request not scheduled")
+            }
+        }
+
+        /**
+         * One bounded mailbox scan after process start, network restoration or
+         * route re-registration. Unlike [install], this also runs in ordinary
+         * client mode: a wake that expired during a multi-day offline period
+         * must not leave the mailbox unread until the next provider signal.
+         */
+        fun enqueueRecoveryPass(context: Context) {
+            try {
+                val request = OneTimeWorkRequest.Builder(PushWakeRecoveryWorker::class.java)
+                    .setInputData(Data.Builder().putBoolean(KEY_ONE_OFF_RECOVERY, true).build())
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    .build()
+                WorkManager.getInstance(context.applicationContext)
+                    .enqueueUniqueWork(UNIQUE_ONE_OFF_NAME, ExistingWorkPolicy.REPLACE, request)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                Log.w(TAG, "one-off recovery request not scheduled")
             }
         }
 
