@@ -936,6 +936,10 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -987,6 +991,8 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_p2p_core_fn_method_p2pcorehandle_file_custody_usage_bytes(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    fun uniffi_p2p_core_fn_method_p2pcorehandle_foreign_transit_allowed(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     fun uniffi_p2p_core_fn_method_p2pcorehandle_generate_invite(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_p2p_core_fn_method_p2pcorehandle_get_chats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -1057,6 +1063,8 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_p2p_core_fn_method_p2pcorehandle_set_file_custody_enabled(`ptr`: Pointer,`enabled`: Byte,`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    fun uniffi_p2p_core_fn_method_p2pcorehandle_set_foreign_transit_allowed(`ptr`: Pointer,`allowed`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_p2p_core_fn_method_p2pcorehandle_set_ipv6_enabled(`ptr`: Pointer,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_p2p_core_fn_method_p2pcorehandle_set_network_path_policy(`ptr`: Pointer,`relayOnly`: Byte,`saveTraffic`: Byte,`metered`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -1431,6 +1439,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_p2p_core_checksum_method_p2pcorehandle_file_custody_usage_bytes(
     ): Short
+    fun uniffi_p2p_core_checksum_method_p2pcorehandle_foreign_transit_allowed(
+    ): Short
     fun uniffi_p2p_core_checksum_method_p2pcorehandle_generate_invite(
     ): Short
     fun uniffi_p2p_core_checksum_method_p2pcorehandle_get_chats(
@@ -1500,6 +1510,8 @@ internal interface UniffiLib : Library {
     fun uniffi_p2p_core_checksum_method_p2pcorehandle_set_custody_enabled(
     ): Short
     fun uniffi_p2p_core_checksum_method_p2pcorehandle_set_file_custody_enabled(
+    ): Short
+    fun uniffi_p2p_core_checksum_method_p2pcorehandle_set_foreign_transit_allowed(
     ): Short
     fun uniffi_p2p_core_checksum_method_p2pcorehandle_set_ipv6_enabled(
     ): Short
@@ -1739,6 +1751,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_p2p_core_checksum_method_p2pcorehandle_file_custody_usage_bytes() != 48583.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_p2p_core_checksum_method_p2pcorehandle_foreign_transit_allowed() != 42114.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_p2p_core_checksum_method_p2pcorehandle_generate_invite() != 45106.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1842,6 +1857,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_p2p_core_checksum_method_p2pcorehandle_set_file_custody_enabled() != 64686.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_p2p_core_checksum_method_p2pcorehandle_set_foreign_transit_allowed() != 37619.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_p2p_core_checksum_method_p2pcorehandle_set_ipv6_enabled() != 22202.toShort()) {
@@ -2341,6 +2359,8 @@ public interface P2pCoreHandleInterface {
     
     fun `fileCustodyUsageBytes`(): kotlin.ULong
     
+    fun `foreignTransitAllowed`(): kotlin.Boolean
+    
     fun `generateInvite`(): kotlin.String
     
     fun `getChats`(): List<ChatFfi>
@@ -2410,6 +2430,8 @@ public interface P2pCoreHandleInterface {
     fun `setCustodyEnabled`(`enabled`: kotlin.Boolean): kotlin.Boolean
     
     fun `setFileCustodyEnabled`(`enabled`: kotlin.Boolean, `dbPath`: kotlin.String): kotlin.Boolean
+    
+    fun `setForeignTransitAllowed`(`allowed`: kotlin.Boolean)
     
     fun `setIpv6Enabled`(`enabled`: kotlin.Boolean)
     
@@ -2670,6 +2692,18 @@ open class P2pCoreHandle: Disposable, AutoCloseable, P2pCoreHandleInterface {
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_p2p_core_fn_method_p2pcorehandle_file_custody_usage_bytes(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    override fun `foreignTransitAllowed`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_p2p_core_fn_method_p2pcorehandle_foreign_transit_allowed(
         it, _status)
 }
     }
@@ -3092,6 +3126,17 @@ open class P2pCoreHandle: Disposable, AutoCloseable, P2pCoreHandleInterface {
     }
     )
     }
+    
+
+    override fun `setForeignTransitAllowed`(`allowed`: kotlin.Boolean)
+        = 
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_p2p_core_fn_method_p2pcorehandle_set_foreign_transit_allowed(
+        it, FfiConverterBoolean.lower(`allowed`),_status)
+}
+    }
+    
     
 
     override fun `setIpv6Enabled`(`enabled`: kotlin.Boolean)
