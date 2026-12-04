@@ -1423,8 +1423,8 @@ class DiagnosticsReportTest {
         )
         val quiet = DiagnosticsReport.render(facts().copy(push = absent), emptyList(), emptyList())
         assertTrue(
-            quiet.contains("восстановление маршрута не запускалось"),
             "без триггеров выпуск не должен выглядеть проверенным",
+            quiet.contains("восстановление маршрута не запускалось"),
         )
 
         val healed = absent.copy(
@@ -1471,8 +1471,8 @@ class DiagnosticsReportTest {
         )
         val report = DiagnosticsReport.render(facts().copy(push = loop), emptyList(), emptyList())
         assertTrue(
-            report.contains("просьба и объявление — один кадр"),
             "симметрия должна называться кругом, а не обменом",
+            report.contains("просьба и объявление — один кадр"),
         )
 
         // Обычное расхождение (много объявлений, мало повторов) — не круг:
