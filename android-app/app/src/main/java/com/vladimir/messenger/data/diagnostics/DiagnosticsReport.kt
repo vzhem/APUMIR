@@ -259,6 +259,7 @@ data class HelperRouteDiagnostics(
     val routeUnavailableRuntime: Long = 0L,
     val routeUnavailableLocalIdentity: Long = 0L,
     val routeUnavailableRecipientIdentity: Long = 0L,
+    val attemptsSkippedIdentityPending: Long = 0L,
     val packetPreparationRejected: Long = 0L,
     val attemptsNotPrepared: Long = 0L,
     val primaryLegsStarted: Long = 0L,
@@ -307,6 +308,7 @@ object HelperRouteDiagnosticsParser {
             routeUnavailableRuntime = count("route_unavailable", "reason", "runtime"),
             routeUnavailableLocalIdentity = count("route_unavailable", "reason", "identity"),
             routeUnavailableRecipientIdentity = count("route_unavailable", "reason", "recipient_identity"),
+            attemptsSkippedIdentityPending = count("attempt_skipped", "reason", "identity_pending"),
             packetPreparationRejected = count("relay_packet_rejected"),
             attemptsNotPrepared = count("attempt_result", "outcome", "not_prepared"),
             primaryLegsStarted = count("leg_started", "slot", "1"),
@@ -380,6 +382,7 @@ object Counters {
     /** ACK на служебный кадр: строки в чате нет по устройству, это не «ACK без строки». */
     const val MSG_ACK_TARGET_SERVICE = "msg_ack_target_service"
 
+    const val MSG_ACK_TARGET_FOREIGN_SERVICE = "msg_ack_target_foreign_service"
     /** Попытки открыть sealed-пакеты: не уникальные сообщения и не доказанная потеря. */
     const val MSG_IN_NOT_OPENED = "msg_in_not_opened"
 
@@ -1072,15 +1075,8 @@ object DiagnosticsReport {
         appendLine("scope=обычные сообщения после неудачи прямой отправки; file chunks не включены")
         appendLine("source=ограниченная выборка последних строк logcat процесса, не полный журнал")
         appendLine("local_participation_enabled=${facts.onlineHelperParticipationEnabled?.toString() ?: "unknown"}")
-        appendLine("attempts_after_direct_failure=${helper.attempts}")
-        appendLine("selected_helper_slots_total=${helper.selectedCandidates}")
-        appendLine("attempts_without_candidates=${helper.attemptsWithoutCandidates}")
-        appendLine("route_unavailable=${helper.routeUnavailable}")
-        appendLine("route_unavailable_runtime=${helper.routeUnavailableRuntime}")
-        appendLine("route_unavailable_local_identity=${helper.routeUnavailableLocalIdentity}")
-        appendLine("route_unavailable_recipient_identity=${helper.routeUnavailableRecipientIdentity}")
-        appendLine("relay_packet_rejected=${helper.packetPreparationRejected}")
-        appendLine("attempts_not_prepared=${helper.attemptsNotPrepared}")
+        // Числа и их пояснение — в PushDiagnosticsReport (потолок god-файла).
+        appendHelperRouteCounts(this, helper)
         appendLine("primary_legs_started=${helper.primaryLegsStarted}")
         appendLine("reserve_legs_started=${helper.reserveLegsStarted}")
         appendLine("helper_stream_writes_succeeded=${helper.legWritesSucceeded} (не подтверждение доставки)")
@@ -1116,6 +1112,7 @@ object DiagnosticsReport {
         appendLine("ACK по строке не с этого телефона=${c[Counters.MSG_ACK_TARGET_NOT_MINE] ?: 0L}")
         appendLine("ACK по уже завершённой/неподходящей строке=${c[Counters.MSG_ACK_TARGET_TERMINAL] ?: 0L}")
         appendLine("ACK на служебный кадр (без строки по устройству)=${c[Counters.MSG_ACK_TARGET_SERVICE] ?: 0L}")
+        appendLine("ACK на чужой служебный кадр (пересылали, не наше)=${c[Counters.MSG_ACK_TARGET_FOREIGN_SERVICE] ?: 0L}")
         appendLine("отложено (ожидает связь/ключи; число попыток)=${c[Counters.MSG_QUEUED_OFFLINE] ?: 0L}")
         appendLine("не ушло (узел отказал или нет сети)=${c[Counters.MSG_SEND_FAILED] ?: 0L}")
         appendLine("последнее входящее=${lastSeenText(facts, facts.lastIncomingAtMs)}")
@@ -1279,7 +1276,8 @@ object DiagnosticsReport {
             Counters.MSG_OUT,
             Counters.MSG_ACK, Counters.MSG_ACK_TARGET_MATCHED, Counters.MSG_ACK_TARGET_UNKNOWN,
             Counters.MSG_ACK_TARGET_NOT_MINE, Counters.MSG_ACK_TARGET_TERMINAL,
-            Counters.MSG_ACK_TARGET_SERVICE, Counters.MSG_IN_NOT_OPENED,
+            Counters.MSG_ACK_TARGET_SERVICE, Counters.MSG_ACK_TARGET_FOREIGN_SERVICE,
+            Counters.MSG_IN_NOT_OPENED,
             Counters.MSG_IN_LOCAL_CRYPTO_UNAVAILABLE,
             Counters.MSG_IN_NOT_OPENED_STALE,
             Counters.MSG_IN_BAD_SENDER,

@@ -249,10 +249,20 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
     // Отдельно от «пробуждения»: там попытки, здесь — сколько из них служба
     // приняла. Без этой строки «30 попыток» читается и как «30 запросов
     // ушло», и как «30 раз не смогли даже начать».
-    appendLine(
-        "принято_службой=${agoOrNever(facts.createdAtMs, push.lastWakeAcceptedAtMs)} " +
-            "(принятие заявки — не доставка)",
-    )
+    //
+    // Это ТОЛЬКО про пробуждения. Отчёт CUBOT KINGKONG 9 (2026-12-05): рядом
+    // стояли `фаза=failed`, `регистрация_назад=7 с` и `принято_службой=9 дн
+    // назад`, хотя регистрация как раз прошла. Читалось как «служба отказала
+    // в регистрации», а на самом деле это была дата последнего удачного
+    // пробуждения. Теперь пустая метрика и её смысл названы прямо.
+    if (push.lastWakeAcceptedAtMs > 0L) {
+        appendLine(
+            "принято_службой=${agoOrNever(facts.createdAtMs, push.lastWakeAcceptedAtMs)} " +
+                "(пробуждение; принятие заявки — не доставка)",
+        )
+    } else {
+        appendLine("принято_службой=не было (ни одно пробуждение служба ещё не приняла)")
+    }
     if (push.groupWakeAttempts > 0L) {
         appendLine(
             "пробуждения_групп=${push.groupWakeAttempts} · принято=${push.groupWakeAccepted}",
@@ -458,4 +468,24 @@ internal fun StringBuilder.appendOwnQueueDrain(facts: DiagnosticsFacts) {
                 else -> "(подтверждение снимает запись; это не прочтение)"
             },
     )
+}
+
+/**
+ * Числа раздела `[помощники]`, вынесенные из god-файла отчёта.
+ *
+ * Печатаются ровно в прежнем порядке: отчёт читают глазами по строкам, и
+ * перестановка ломает сравнение с прошлым снимком.
+ */
+internal fun appendHelperRouteCounts(out: StringBuilder, helper: HelperRouteDiagnostics) {
+    out.appendLine("attempts_after_direct_failure=${helper.attempts}")
+    out.appendLine("selected_helper_slots_total=${helper.selectedCandidates}")
+    out.appendLine("attempts_without_candidates=${helper.attemptsWithoutCandidates}")
+    out.appendLine("attempts_skipped_identity_pending=${helper.attemptsSkippedIdentityPending}")
+    out.appendLine("route_unavailable=${helper.routeUnavailable}")
+    out.appendLine("route_unavailable_runtime=${helper.routeUnavailableRuntime}")
+    out.appendLine("route_unavailable_local_identity=${helper.routeUnavailableLocalIdentity}")
+    out.appendLine("route_unavailable_recipient_identity=${helper.routeUnavailableRecipientIdentity}")
+    out.appendLine("relay_packet_rejected=${helper.packetPreparationRejected}")
+    out.appendLine("attempts_not_prepared=${helper.attemptsNotPrepared}")
+    HelperRouteReports.identityPendingHint(helper)?.let { out.appendLine(it) }
 }

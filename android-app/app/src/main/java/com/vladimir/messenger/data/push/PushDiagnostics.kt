@@ -241,7 +241,7 @@ object PushDiagnostics {
             recoveryTriggers = number("recovery"),
             lastRecovery = text("lastRecovery") ?: "-",
             lastRecoveryAtMs = number("lastRecoveryAt"),
-            inboxPending = text("inbox") ?: "?",
+            inboxPending = inboxSummary(app),
             endpointReachable = when (text("endpoint")) {
                 "ok" -> true
                 "no" -> false
@@ -287,6 +287,37 @@ object PushDiagnostics {
     } catch (_: Exception) {
         Log.w(TAG, "push epoch store unreadable")
         null
+    }
+
+    /**
+     * Состояние ящика пробуждения, прочитанное здесь и сейчас.
+     *
+     * Раньше отчёт брал сохранённую строку `inbox`, но её никто не писал:
+     * `noteInbox` не вызывается ни из одного места, поэтому в отчёте всегда
+     * стояло «?» — и это читалось как поломка ящика. В отчётах CUBOT
+     * KINGKONG X/9 (2026-12-05) так было в обоих. Теперь число берётся из
+     * самой очереди: пусто, сколько ждёт и когда ближайшее.
+     */
+    private fun inboxSummary(app: Context): String = try {
+        val inbox = PushServiceLocator.sharedOrNull(app)?.journals?.inbox
+            ?: return "не используется"
+        val now = System.currentTimeMillis()
+        when (val pending = inbox.pending(now)) {
+            PushWakeInbox.PendingResult.Empty -> "пусто"
+            PushWakeInbox.PendingResult.Unavailable -> "не читается"
+            is PushWakeInbox.PendingResult.Pending -> {
+                val waitMs = (pending.readyAtMs - now).coerceAtLeast(0)
+                "ждёт, ближайшее через " + when {
+                    waitMs < 60_000 -> "меньше минуты"
+                    waitMs < 3_600_000 -> "${waitMs / 60_000} мин"
+                    else -> "${waitMs / 3_600_000} ч"
+                }
+            }
+        }
+    } catch (error: Exception) {
+        // Never fail the whole report over a diagnostic read.
+        Log.w(TAG, "wake inbox unreadable")
+        "не читается"
     }
 
     /** Number of indexed routes, or null when the index cannot be read. */
