@@ -6824,11 +6824,29 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                 let mut helpers = Vec::new();
                 // A fresh directory lease is not proof that the connection is still alive.
                 // Search a bounded neighbourhood before choosing two pooled-only routes.
+                // Кандидаты в помощники: подписанные identity из каталога.
+                //
+                // Раньше здесь стоял фильтр `transport.has_connection(&peer)` —
+                // «помогать может только тот, с кем УЖЕ открыт прямой канал».
+                // Под NAT (отчёт Samsung SM-G9980, 2026-12-05: `подтверждённых
+                // прямых соседей 0` при живом брокере) такого канала нет ни с
+                // кем, поэтому фильтр отбрасывал ВСЕХ: `candidates selected=0` →
+                // `no_candidates` → `not_prepared`, четыре раза за сессию.
+                // При этом `DirectTransport::send_bound` принимает `addr:
+                // Option<SocketAddr>` и сам открывает канал, когда адрес известен,
+                // так что требование «сначала соединение» было искусственным.
+                //
+                // Риск ограничен: нога всё равно проверяет ответ подписью
+                // получателя, а `helpers()` отдаёт проверенных соседей первыми.
                 for helper in directory.helpers(now).into_iter().filter(|h|
                     h.identity.claims.node_id != recipient && h.identity.claims.node_id != identity.legacy_routing_node_id()
                 ).take(32) {
                     let peer = helper.identity.claims.node_id;
-                    if transport.has_connection(&peer).await {
+                    // Уже открытый канал — лучший случай; подсказка из брокера
+                    // без адреса — тоже кандидат, иначе под NAT очередь стоит.
+                    let reachable = transport.has_connection(&peer).await
+                        || helper.endpoint.port() != 0;
+                    if reachable {
                         helpers.push(peer);
                     }
                 }

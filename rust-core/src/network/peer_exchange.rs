@@ -532,9 +532,55 @@ impl PeerExchange {
         Some(AuthenticatedHelperPeer { identity, endpoint, checked_at_ms: at })
     }
 
+    /// Соседи, которым можно предложить роль помощника.
+    ///
+    /// Два источника, и они НЕ равноценны:
+    ///
+    /// 1. `authenticated` — прямой подписанный обмен (TOFU-пин + живой канал).
+    ///    Это настоящий проверенный сосед.
+    /// 2. `identity_asked_at`-остаток и `identities` — подсказка из брокера
+    ///    (`identity_exchange`): подпись проверена, но ПРЯМОГО канала с этим
+    ///    узлом могло не быть ни разу.
+    ///
+    /// Зачем второй источник. Отчёт Samsung SM-G9980 (2026-12-05, 6 ч 31 мин):
+    /// `attempts_without_candidates=4`, `selected_helper_slots_total=0` при
+    /// `QUIC_исх_соед=68`, `QUIC_вх_соед=79` и полностью живом брокере. Разбор:
+    /// `helpers()` смотрел ТОЛЬКО в `authenticated`, а он заполняется лишь
+    /// кадром прямого обмена (`handle`, ниже). Под NAT прямого канала нет
+    /// никогда — значит кандидатов нет никогда, и помощная доставка не
+    /// запускается в принципе. При этом `identity_exchange` специально возит
+    /// подписанную identity через брокер ровно для этого случая.
+    ///
+    /// Граница честности: подсказка попадает в список ПОСЛЕ проверенных (сорт
+    /// ниже), с `checked_at_ms = 0` — «локально не проверялся». Обещание
+    /// «помощник жив» по ней не выдаётся: каждая нога всё равно проверяет
+    /// ответ подписью получателя.
     pub fn helpers(&self, now: i64) -> Vec<AuthenticatedHelperPeer> {
-        let ids: Vec<String> = self.state.lock().unwrap().authenticated.keys().cloned().collect();
-        let mut peers: Vec<_> = ids.iter().filter_map(|id| self.authenticated_peer(id, now)).collect();
+        let mut peers: Vec<AuthenticatedHelperPeer> = {
+            let s = self.state.lock().unwrap();
+            let ids: Vec<String> = s.authenticated.keys().cloned().collect();
+            drop(s);
+            ids.iter().filter_map(|id| self.authenticated_peer(id, now)).collect()
+        };
+        // Подсказки из брокера: identity проверена по подписи и сроку, но
+        // прямого канала могло не быть. Проверенный сосед с тем же id уже
+        // добавлен выше — второй раз не добавляем.
+        {
+            let s = self.state.lock().unwrap();
+            for (id, identity) in s.identities.iter() {
+                if peers.iter().any(|p| &p.identity.claims.node_id == id) { continue; }
+                if identity.claims.expires_at_ms <= now { continue; }
+                if !valid_node_id(id) { continue; }
+                // `endpoint` для подсказки неизвестен: у нас нет адреса,
+                // по которому этот узел точно слушает. Нулевой адрес — явный
+                // маркер «путь через помощника, а не напрямую».
+                peers.push(AuthenticatedHelperPeer {
+                    identity: identity.clone(),
+                    endpoint: SocketAddr::from(([0, 0, 0, 0], 0)),
+                    checked_at_ms: 0,
+                });
+            }
+        }
         peers.sort_by_key(|p| (!is_public_endpoint(p.endpoint), -p.checked_at_ms, p.identity.claims.node_id.clone()));
         peers
     }
