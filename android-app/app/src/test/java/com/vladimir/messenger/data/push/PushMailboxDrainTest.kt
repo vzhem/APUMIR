@@ -406,4 +406,28 @@ class PushMailboxDrainTest {
         assertTrue(runCatching { drain.run() }.exceptionOrNull() is CancellationException)
         assertEquals(1, failures)
     }
+    @Test fun aSlowPageStopsThePassAtItsBudget() = runBlocking {
+        // Отчёт Samsung SM-G9980 (2026-12-05): `pushwakerecovery` до 51 545 мс
+        // за запуск. Без бюджета проход делал до 16 страниц по `callTimeout`
+        // 15 с = до 240 с ожидания мёртвого воркера. С бюджетом следующая
+        // страница уже не запрашивается: проход возвращает Retry и оставляет
+        // аренду, чтобы следующий тик продолжил с того же курсора.
+        var clock = 0L
+        var pulls = 0
+        // Каждая страница НЕПУСТАЯ: иначе проход честно завершился бы на первой.
+        val drain = PushMailboxDrain(
+            pull = { pulls += 1; clock += 15_000L; page(item(pulls)) },
+            commit = { PushMailboxDrain.Commit.COMMITTED },
+            ack = { accepted },
+            current = { true },
+            recordFailure = { },
+            budgetMs = 25_000L,
+            elapsedMs = { clock },
+        )
+        assertEquals(PushMailboxDrain.Result.Retry, drain.run())
+        // Проверка бюджета стоит ПЕРЕД запросом. После двух страниц прошло 30 с
+        // (бюджет 25 с) — третьей не будет, хотя maxPages = 16.
+        assertEquals(2, pulls)
+    }
+
 }

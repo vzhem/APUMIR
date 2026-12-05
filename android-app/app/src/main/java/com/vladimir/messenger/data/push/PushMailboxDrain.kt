@@ -44,6 +44,24 @@ internal class PushMailboxDrain(
     private val recordFailure: () -> Unit,
     private val maxPages: Int = MAX_PAGES,
     private val maxScanPages: Int = MAX_SCAN_PAGES,
+    /**
+     * Общий бюджет одного прохода по страницам, мс.
+     *
+     * Зачем. Отчёт Samsung SM-G9980 (2026-12-05, 6 ч 31 мин):
+     * `pushwakerecovery=834902 мс (28 раз, макс 51545мс)` и
+     * `pushwake=356549 мс (11 раз, макс 51293мс)` — 23 минуты CPU за 6,5 ч,
+     * при 70 % батареи. Причина не в объёме: HTTP-клиент даёт
+     * `callTimeout=15 с` на КАЖДЫЙ запрос, а проход делает до [maxPages] = 16
+     * страниц, то есть до 240 с ожидания мёртвого воркера за один запуск.
+     * Наблюдаемые 51 с — это три-четыре таких запроса подряд.
+     *
+     * Бюджет ограничивает проход целиком: когда он исчерпан, проход честно
+     * возвращает `Retry` (аренда остаётся за пробуждением), а не продолжает
+     * ждать. Это не ускоряет доставку и не делает её хуже — при живом воркере
+     * страницы приходят за десятки миллисекунд и бюджет не расходуется.
+     */
+    private val budgetMs: Long = PASS_BUDGET_MS,
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     init { require(maxPages in 1..MAX_PAGES && maxScanPages in 1..MAX_SCAN_PAGES) }
 
@@ -112,11 +130,16 @@ internal class PushMailboxDrain(
         var unprocessed = checkpoint.unprocessed
         var pages = checkpoint.pages
         val recent = java.util.ArrayDeque(checkpoint.recent)
+        val startedAtMs = elapsedMs()
         // Retain all IDs seen during this run as well as the bounded history
         // from the checkpoint. Only the recent suffix is persisted.
         val seen = HashSet(checkpoint.recent)
         repeat(maxPages) {
             currentCoroutineContext().ensureActive()
+            // Бюджет прохода: мёртвый воркер не должен держать фоновую задачу
+            // минутами (см. KDoc `budgetMs`). Аренда остаётся, поэтому
+            // следующий тик продолжит с того же курсора.
+            if (elapsedMs() - startedAtMs >= budgetMs) return Result.Retry
             if (pages >= maxScanPages) return Result.Restart
             if (!live()) return Result.Retry
             val pulled = pull(after)
@@ -209,6 +232,16 @@ internal class PushMailboxDrain(
         // The server currently limits a route to 4096 rows; a larger bound also
         // allows partial pages while bounding checkpointed long-cycle progress.
         const val MAX_SCAN_PAGES = 8192
+
+        /**
+         * Бюджет одного прохода по страницам, мс: 25 с.
+         *
+         * Один HTTP-запрос ограничен `callTimeout=15 с`, поэтому 25 с — это
+         * «два запроса не ответили» и достаточно, чтобы забрать живую страницу.
+         * Было неявно 16 × 15 с = 240 с (`maxPages` × `callTimeout`), и это
+         * давало 51-секундные фоновые запуски в отчёте 2026-12-05.
+         */
+        const val PASS_BUDGET_MS = 25_000L
         const val MAX_RECENT_IDS = 64
     }
 }

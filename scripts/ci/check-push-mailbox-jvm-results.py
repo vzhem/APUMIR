@@ -398,6 +398,7 @@ EXPECTED = {
         "brokenDiagnosticsCannotDropLaterItemsOrConvertFailureToSuccess",
         "cancellationInsideBrokenDiagnosticsStopsTheRemainingPage",
         "transportFailuresAndCancellationNeverTurnIntoCompletedScans",
+        "aSlowPageStopsThePassAtItsBudget",
     },
 }
 

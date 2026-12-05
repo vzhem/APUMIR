@@ -917,7 +917,10 @@ impl MqttTransport {
         // Исключение: если пользователь явно задал прокси (SOCKS5 / IPv6),
         // пробуем брокеров через этот прокси, чтобы связь шла через него.
         let has_proxy = crate::network::socks5::mqtt_socks5_proxy_config().is_some();
-        let skip_probes = (forced_wss || own_allowed) && !has_proxy;
+        // Принудительный WSS не должен ГЛУШИТЬ перебор: на первом старте он
+        // ведёт сразу на мост (экономия 3 × BROKER_PROBE_TIMEOUT), а после
+        // отказа своего брокера публичные обязаны снова стать кандидатами.
+        let skip_probes = ((forced_wss && failed_at == 0) || own_allowed) && !has_proxy;
         if !skip_probes {
         #[allow(unused_mut)]
         let mut candidates = brokers.candidates();
@@ -969,15 +972,26 @@ impl MqttTransport {
         MQTT_POLL_ERROR_STREAK.store(0, Ordering::Relaxed);
         MQTT_WSS_STABLE_SINCE_MS.store(0, Ordering::Relaxed);
         MQTT_WSS_ACTIVE.store(wss_bridge, Ordering::Relaxed);
-        let using_own = wss_bridge && own_allowed && !forced_wss;
-        MQTT_CHOSEN_OWN.store(using_own, Ordering::Relaxed);
+        // WSS-мост — ЭТО всегда наш relay-домен (другого WSS-адреса у клиента нет),
+        // поэтому таймаут его рукопожатия обязан считаться отказом своего брокера.
+        //
+        // Отчёт Samsung SM-G9980 (2026-12-05, 6 ч 31 мин): с 21:03:35 до 21:08:21
+        // шли 65 попыток подряд `MQTT SESSION RESTART FAILED ... attempt=59..65`,
+        // каждая — `initial ConnAck/subscription timed out` на
+        // `wss://p2p-relay.apuchat.workers.dev/mqtt`. Спас только публичный
+        // broker.emqx.io при 65-й попытке. Причина: `forced_wss` (сеть режет
+        // прямой TCP) давал `using_own=false`, а `skip_probes` при включённом
+        // `MQTT_PREFER_WSS` и `own_allowed` оставался true — публичные брокеры
+        // не перебирались вообще. Вернуться же на публичных можно было не
+        // раньше MQTT_OWN_RETRY_AFTER_MS (15 мин) после отказа, а отказ моста
+        // в этом режиме не записывался никогда.
+        MQTT_CHOSEN_OWN.store(wss_bridge, Ordering::Relaxed);
         mqtt_link_set_mode(if wss_bridge {
-            if using_own {
-                "наш брокер на relay-домене (единый рой)".to_string()
-            } else if forced_wss {
-                "наш брокер (сеть режет прямой TCP - переход)".to_string()
+            // Всегда наш relay-домен, различается только ПРИЧИНА перехода.
+            if forced_wss {
+                "наш брокер на relay-домене (сеть режет прямой TCP - переход)".to_string()
             } else {
-                "наш брокер (прямые брокеры не ответили)".to_string()
+                "наш брокер на relay-домене (прямые брокеры не ответили)".to_string()
             }
         } else if host == "127.0.0.1" {
             format!("tcp {}:{} через SOCKS5-мост", broker_host, broker_port)
