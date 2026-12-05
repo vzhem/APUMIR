@@ -212,7 +212,12 @@ internal object PushWakePublish {
                                 budget.record(peerId)
                                 Attempt(Outcome.Accepted)
                             } else {
-                                Attempt(Outcome.Unavailable)
+                                // Причина ОТКАЗА, а не «-»: отчёт v11.74.583 показывал
+                                // `последнее=unavailable` без пояснения, и 10071 попытка
+                                // читалась как «служба мертва», хотя исход мог быть 429
+                                // (троттлинг) или 503 (гейт службы). Коды — из
+                                // PushHttpClient.WakeResult, без адресов и токенов.
+                                Attempt(Outcome.Unavailable, wakeRejectTag(result))
                             }
                         }
                         PushWakeSignal.Decision.TooSoon -> Attempt(Outcome.WithinBudget)
@@ -227,7 +232,7 @@ internal object PushWakePublish {
         } catch (_: Exception) {
             // Never log the peer, the capability or exception text.
             diag("Wake attempt failed")
-            Attempt(Outcome.Unavailable)
+            Attempt(Outcome.Unavailable, "wake_failed")
         }
     }
 
@@ -431,6 +436,29 @@ internal object PushWakePublish {
 
     private fun budget(app: Context): PushWakeBudget = synchronized(LOCK) {
         instance ?: PushWakeBudget(app).also { instance = it }
+    }
+
+    /**
+     * Фиксированный тег причины отказа службы пробуждений.
+     *
+     * Зачем. Отчёт v11.74.583 (2026-12-05, Samsung SM-G9980) печатал
+     * `пробуждения=10071 · последнее=unavailable` и НИ ОДНОГО пояснения к нему:
+     * ветка отказа возвращала `Attempt(Outcome.Unavailable)` без detail, тот
+     * писался как `-`, а `-` в отчёте неотличим от «сборка ещё не записывала
+     * причину». При этом 10071 — это счётчик за всё время, а не за сессию, и
+     * рядом стояло `принято_службой=8 дн 20 ч назад`: вопрос «служба сломана
+     * или троттлит» оставался без ответа.
+     *
+     * 429 и 503 — разные поломки: 429 лечится паузой у нас, 503 — снаружи
+     * (гейт `PUSH_ENABLED`/`MAILBOX_ENABLED` в `tools/worker/push/worker.mjs`).
+     * Ни токена, ни адреса, ни текста ответа здесь нет — только код.
+     */
+    private fun wakeRejectTag(result: PushHttpClient.WakeResult): String = when (result) {
+        PushHttpClient.WakeResult.THROTTLED -> "wake_rejected_429"
+        PushHttpClient.WakeResult.REJECTED -> "wake_rejected_4xx"
+        PushHttpClient.WakeResult.UNAVAILABLE -> "wake_rejected_5xx"
+        // ACCEPTED сюда не попадает: его разбирает вызывающий.
+        PushHttpClient.WakeResult.ACCEPTED -> NO_DETAIL
     }
 
     private val LOCK = Any()

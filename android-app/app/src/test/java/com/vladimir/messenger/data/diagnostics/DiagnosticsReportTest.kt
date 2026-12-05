@@ -1607,6 +1607,37 @@ class DiagnosticsReportTest {
         assertTrue(report.contains("последнее=not_registered · у собеседника нет закреплённого ключа"))
     }
 
+    @Test fun aRefusedWakeSaysWhichRefusalItWas() {
+        // Отчёт v11.74.583 (2026-12-05, Samsung SM-G9980): `пробуждения=10071 ·
+        // последнее=unavailable` без пояснения. Ветка отказа возвращала
+        // Unavailable БЕЗ detail, тот писался как `-`, и по отчёту нельзя было
+        // отличить 429 (наш троттлинг) от 503 (гейт службы снаружи).
+        val snapshot = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 9,
+            phase = PushPhase.REGISTERED,
+            lastRegisterAtMs = 1_699_998_800_000L,
+            signalsReceived = 38,
+            signalsRejected = 0,
+            lastSignalAtMs = 1_699_998_780_000L,
+            wakeAttempts = 10_071,
+            lastWake = PushWakeOutcome.UNAVAILABLE,
+            lastWakeAtMs = 1_699_998_700_000L,
+            lastWakeDetail = "wake_rejected_5xx",
+            inboxPending = "?",
+            lastError = "-",
+            endpointReachable = null,
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
+        assertTrue(
+            report.contains("последнее=unavailable · служба недоступна (5xx): гейт службы снаружи, не наш круг"),
+            report,
+        )
+    }
+
     @Test fun theEpochExchangeSaysWhichHalfIsMissing() {
         // «эпох_собеседников=0» на обеих сторонах читается одинаково, хотя
         // причины разные: свой анонс не ушёл, ушёл и не дошёл, дошёл и был
