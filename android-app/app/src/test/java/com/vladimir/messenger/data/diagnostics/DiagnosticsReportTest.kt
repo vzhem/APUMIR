@@ -165,6 +165,10 @@ class DiagnosticsReportTest {
             "10-12 10:00:01.002 1000 1000 I p2p_core: ONLINE_HELPER event=route_unavailable reason=identity",
             "10-12 10:00:01.003 1000 1000 I p2p_core: ONLINE_HELPER event=route_unavailable reason=recipient_identity recipient_id=private-value",
             "10-12 10:00:01.004 1000 1000 I p2p_core: ONLINE_HELPER event=attempt_result outcome=not_prepared elapsed_ms=1",
+            // Отчёт CUBOT KINGKONG 9 2026-12-05: попытка отложена до ответа
+            // собеседника на просьбу о его ключе — помощники не искались.
+            "10-12 10:00:01.005 1000 1000 I p2p_core: ONLINE_HELPER event=attempt_skipped reason=identity_pending",
+            "10-12 10:00:01.006 1000 1000 I p2p_core: ONLINE_HELPER event=attempt_skipped reason=identity_pending",
             "unrelated log line must not affect helper counters",
         )
 
@@ -175,6 +179,7 @@ class DiagnosticsReportTest {
         assertEquals(1L, parsed.routeUnavailableLocalIdentity)
         assertEquals(1L, parsed.routeUnavailableRecipientIdentity)
         assertEquals(1L, parsed.attemptsNotPrepared)
+        assertEquals(2L, parsed.attemptsSkippedIdentityPending)
         assertEquals(2L, parsed.selectedCandidates)
         assertEquals(1L, parsed.primaryLegsStarted)
         assertEquals(1L, parsed.reserveLegsStarted)
@@ -1529,8 +1534,7 @@ class DiagnosticsReportTest {
             "маршрутов=8",
             "фаза=registered",
             "последнее=no_peer_epoch",
-            "принято_службой=не было",
-            "принятие заявки — не доставка",
+            "принято_службой=не было (ни одно пробуждение служба ещё не приняла)",
             "эпох_собеседников=0",
             "ни один собеседник ещё не присылал свою эпоху",
             "этот телефон готов принимать, но ни один сигнал не приходил",
