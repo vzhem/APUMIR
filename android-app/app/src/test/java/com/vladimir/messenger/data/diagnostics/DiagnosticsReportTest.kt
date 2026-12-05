@@ -1633,8 +1633,8 @@ class DiagnosticsReportTest {
         )
         val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
         assertTrue(
-            report.contains("последнее=unavailable · служба недоступна (5xx): гейт службы снаружи, не наш круг"),
             report,
+            report.contains("последнее=unavailable · служба недоступна (5xx): гейт службы снаружи, не наш круг"),
         )
     }
 
