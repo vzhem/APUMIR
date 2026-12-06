@@ -32,6 +32,22 @@ internal class PushWakeSync(
     private val receive: suspend (String?) -> PushReceiveWindow.Outcome,
     private val fullScan: (suspend () -> Boolean)? = null,
     private val recordFailure: () -> Unit = {},
+    /**
+     * Бюджет всего прохода по батчу, мс.
+     *
+     * Зачем. Каждый элемент батча открывает своё окно, а окно — свой проход по
+     * страницам ящика с бюджетом [PushMailboxDrain.PASS_BUDGET_MS]. Батч — до
+     * [PushWakeDrain.MAX_BATCH] = 16 элементов, поэтому потолок одного прохода
+     * оставался 16 × 25 с = 400 с, и отчёты 2026-12-05/06 показывали запуски
+     * `pushwakerecovery` по 51–70 с при 46–118 запусках.
+     *
+     * Бюджет ограничивает проход целиком: когда он исчерпан, оставшиеся
+     * элементы честно получают `RETRY` (аренда остаётся за пробуждением,
+     * следующий тик продолжит), а не запускают новые окна. Это не ускоряет
+     * доставку: при живом ящике окна закрываются за десятки миллисекунд.
+     */
+    private val budgetMs: Long = PASS_BUDGET_MS,
+    private val elapsedMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     /**
      * Processes one batch and returns exactly one result per item, in the same
@@ -42,9 +58,16 @@ internal class PushWakeSync(
         currentCoroutineContext().ensureActive()
         if (!gate()) return retryAll(batch)
         val results = ArrayList<PushWakeDrain.SyncResult>(batch.items.size)
+        val startedAtMs = elapsedMs()
         for (item in batch.items) {
             currentCoroutineContext().ensureActive()
-            results += item.result(process(item))
+            // Проверка перед каждым элементом: исчерпанный бюджет закрывает
+            // проход целиком, а не запускает ещё одно окно с новым таймаутом.
+            // Аренда остаётся, поэтому отложенное не теряется.
+            val spent = elapsedMs() - startedAtMs
+            results += item.result(
+                if (spent >= budgetMs) PushWakeDrain.SyncOutcome.RETRY else process(item)
+            )
         }
         return results
     }
@@ -107,4 +130,12 @@ internal class PushWakeSync(
 
     private fun retryAll(batch: PushWakeDrain.SyncBatch): List<PushWakeDrain.SyncResult> =
         batch.items.map { it.result(PushWakeDrain.SyncOutcome.RETRY) }
+
+    companion object {
+        /**
+         * Бюджет одного батча, 25 с: одно живое окно по [PushMailboxDrain.PASS_BUDGET_MS]
+         * плюс запас на разбор аренды. Верхняя граница была 16 × 25 с.
+         */
+        const val PASS_BUDGET_MS = 25_000L
+    }
 }
