@@ -180,7 +180,7 @@ class PushWakeRunLoopTest {
                 val second = Fake().also { it.wake() }
                 assertEquals(
                     PushWakeRunLoop.Result.RETRY,
-                    second.loop { secondDrains++; it.pending = false; PushWakeDrain.Result.Empty }.run()
+                    second.loop { secondDrains++; second.pending = false; PushWakeDrain.Result.Empty }.run()
                 )
                 assertEquals(0, secondDrains)
 
@@ -191,7 +191,7 @@ class PushWakeRunLoopTest {
                 var thirdDrains = 0
                 assertEquals(
                     PushWakeRunLoop.Result.SUCCESS,
-                    second.loop { thirdDrains++; it.pending = false; PushWakeDrain.Result.Empty }.run()
+                    second.loop { thirdDrains++; second.pending = false; PushWakeDrain.Result.Empty }.run()
                 )
                 assertEquals(1, thirdDrains)
             } finally {
