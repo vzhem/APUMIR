@@ -369,6 +369,8 @@ EXPECTED = {
         "inspectionFailuresRetryTheLease",
         "aGenericMarkerIsNotAFullScanAndWithoutOneAlwaysRetries",
         "cancellationPropagatesFromInspectionAndReceive",
+        "theBatchBudgetStopsThePassAndLeavesLaterLeasesRetrying",
+        "aFastPassKeepsEveryLeaseWorking",
     },
     PREFIX + "PushFullScanTest": {
         "onlyRoutesMatchingTheLivePinAreVisited",

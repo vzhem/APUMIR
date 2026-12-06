@@ -126,6 +126,46 @@ class PushWakeSyncTest {
         assertTrue(cancelled)
     }
 
+    @Test fun theBatchBudgetStopsThePassAndLeavesLaterLeasesRetrying() = runBlocking {
+        // Часы двигаются только внутри окна: так видно, что проверка бюджета
+        // стоит ПЕРЕД элементом, а не после.
+        var clock = 0L
+        var windows = 0
+        val sync = PushWakeSync(
+            gate = { true },
+            inspect = { PushWakeDrain.Inspection.ALLOW },
+            receive = {
+                windows++
+                clock += PushWakeSync.PASS_BUDGET_MS  // одно окно съело весь бюджет
+                PushReceiveWindow.Outcome.COMPLETED
+            },
+            budgetMs = PushWakeSync.PASS_BUDGET_MS,
+            elapsedMs = { clock },
+        )
+        val results = sync.sync(batch(claim(route), claim(route), claim(route)))
+        // Ровно один результат на аренду — протокол не нарушен.
+        assertEquals(3, results.size)
+        // Первое окно открылось и закрылось, второе и третье — уже за бюджетом.
+        assertEquals(1, windows)
+        assertEquals(PushWakeDrain.SyncOutcome.COMPLETED_WINDOW, outcomeOf(results[0]))
+        assertEquals(PushWakeDrain.SyncOutcome.RETRY, outcomeOf(results[1]))
+        assertEquals(PushWakeDrain.SyncOutcome.RETRY, outcomeOf(results[2]))
+    }
+
+    @Test fun aFastPassKeepsEveryLeaseWorking() = runBlocking {
+        var windows = 0
+        val sync = PushWakeSync(
+            gate = { true },
+            inspect = { PushWakeDrain.Inspection.ALLOW },
+            receive = { windows++; PushReceiveWindow.Outcome.COMPLETED },
+            budgetMs = PushWakeSync.PASS_BUDGET_MS,
+            elapsedMs = { 0L },  // часы не идут: бюджет не расходуется
+        )
+        val results = sync.sync(batch(claim(route), claim(route), claim(route)))
+        assertEquals(3, windows)
+        assertTrue(results.all { outcomeOf(it) == PushWakeDrain.SyncOutcome.COMPLETED_WINDOW })
+    }
+
     /** Unit tests share the module's friend path, so the internal field is readable. */
     private fun outcomeOf(result: PushWakeDrain.SyncResult): PushWakeDrain.SyncOutcome = result.outcome
 }
