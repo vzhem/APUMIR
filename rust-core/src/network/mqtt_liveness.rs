@@ -60,6 +60,7 @@ pub struct MqttLivenessSnapshot {
     pub loss_intolerant_buffered: u64,
     pub loss_intolerant_pending: u64,
     pub loss_intolerant_backpressure: u64,
+    pub loss_intolerant_reserve_timeouts: u64,
     pub poll_errors: u64,
     pub request_timeouts: u64,
     pub request_errors: u64,
@@ -182,6 +183,7 @@ pub struct MqttLivenessProbe {
     loss_intolerant_buffered: AtomicU64,
     loss_intolerant_pending: AtomicU64,
     loss_intolerant_backpressure: AtomicU64,
+    loss_intolerant_reserve_timeouts: AtomicU64,
     poll_errors: AtomicU64,
     request_timeouts: AtomicU64,
     request_errors: AtomicU64,
@@ -209,6 +211,7 @@ impl MqttLivenessProbe {
             loss_intolerant_buffered: AtomicU64::new(0),
             loss_intolerant_pending: AtomicU64::new(0),
             loss_intolerant_backpressure: AtomicU64::new(0),
+            loss_intolerant_reserve_timeouts: AtomicU64::new(0),
             poll_errors: AtomicU64::new(0),
             request_timeouts: AtomicU64::new(0),
             request_errors: AtomicU64::new(0),
@@ -279,6 +282,13 @@ impl MqttLivenessProbe {
         total
     }
 
+    /// Ожидание свободного места в очереди превысило бюджет. Не ошибка сама
+    /// по себе: цикл продолжает поллинг без резерва, но счётчик показывает,
+    /// что ядро долго не разбирало очередь.
+    pub fn mark_loss_intolerant_reserve_timeout(&self) -> u64 {
+        saturating_increment(&self.loss_intolerant_reserve_timeouts)
+    }
+
     pub fn mark_loss_intolerant_capacity_available(&self) {
         self.mark_progress();
         self.set_phase(MqttLoopPhase::Idle);
@@ -323,6 +333,9 @@ impl MqttLivenessProbe {
             loss_intolerant_pending: self.loss_intolerant_pending.load(Ordering::Acquire),
             loss_intolerant_backpressure: self
                 .loss_intolerant_backpressure
+                .load(Ordering::Relaxed),
+            loss_intolerant_reserve_timeouts: self
+                .loss_intolerant_reserve_timeouts
                 .load(Ordering::Relaxed),
             poll_errors: self.poll_errors.load(Ordering::Relaxed),
             request_timeouts: self.request_timeouts.load(Ordering::Relaxed),
@@ -378,6 +391,7 @@ mod tests {
             loss_intolerant_buffered: 0,
             loss_intolerant_pending: 0,
             loss_intolerant_backpressure: 0,
+            loss_intolerant_reserve_timeouts: 0,
             poll_errors: 0,
             request_timeouts: 0,
             request_errors: 0,
@@ -402,6 +416,21 @@ mod tests {
                 phase: MqttLoopPhase::Forwarding,
                 stalled_for_ms: 90_000,
             }
+        );
+    }
+
+    #[test]
+    fn reserve_timeout_is_counted_and_does_not_mask_progress() {
+        // Ожидание места в очереди дольше бюджета — не «застой» само по себе:
+        // цикл продолжает поллинг. Счётчик нужен, чтобы это было видно.
+        let probe = MqttLivenessProbe::new();
+        assert_eq!(probe.mark_loss_intolerant_reserve_timeout(), 1);
+        assert_eq!(probe.mark_loss_intolerant_reserve_timeout(), 2);
+        assert_eq!(probe.snapshot().loss_intolerant_reserve_timeouts, 2);
+        // Счётчик не должен выглядеть как остановка цикла.
+        assert_eq!(
+            assess_mqtt_liveness(probe.snapshot(), Duration::from_secs(90)),
+            MqttLivenessAssessment::Healthy
         );
     }
 

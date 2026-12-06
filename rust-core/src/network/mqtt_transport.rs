@@ -418,6 +418,11 @@ const WSS_BRIDGE_CONNECT_TIMEOUT_SECS: u64 = 10;
 const MQTT_REQUEST_ENQUEUE_TIMEOUT: Duration = Duration::from_secs(5);
 const MQTT_LIVENESS_WATCHDOG_INTERVAL: Duration = Duration::from_secs(45);
 const MQTT_LIVENESS_STALL_AFTER: Duration = Duration::from_secs(90);
+/// Сколько цикл MQTT ждёт свободного места в loss-intolerant очереди, прежде
+/// чем продолжить поллинг без резерва. Меньше порога «застоя» (90 с), чтобы
+/// ожидание не выглядело как мёртвый цикл, и больше 6 с пробы брокера, чтобы
+/// не срабатывать на нормальной короткой задержке разбора.
+const MQTT_LOSS_INTOLERANT_RESERVE_WAIT: Duration = Duration::from_secs(30);
 const MQTT_LIVENESS_WARNING_REPEAT: Duration = Duration::from_secs(60);
 const MQTT_LIVENESS_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(120);
 const MAX_MESH_TOPIC_SEGMENT_BYTES: usize = 128;
@@ -1779,14 +1784,49 @@ impl MqttTransport {
                             );
                         }
                     }
-                    let permit = eventloop_shared_state
-                        .loss_intolerant_inbox
-                        .reserve_owned()
-                        .await;
+                    // Ожидание свободного места НЕ должно быть невидимым и
+                    // бесконечным. Отчёт 2026-12-06 11:57 (Samsung): цикл
+                    // простоял в фазе Idle 685071 мс (11.4 мин), после чего
+                    // ядро перезапустило сессию по eventloop_stalled. Здесь
+                    // нет ни одного другого `await` без таймаута: `poll()`
+                    // ограничен keepalive, проба брокера — 6 с. Значит стояли
+                    // именно в reserve_owned(), пока ядро не разобрало
+                    // очередь (оно в этот момент обрабатывало сообщение).
+                    //
+                    // Таймаут делает ожидание видимым: фаза переходит в
+                    // LossIntolerantBackpressure, сторож видит возраст фазы,
+                    // а по истечении цикла мы просто не берём permit и идём
+                    // поллить без него — потерять кадр это не может, потому
+                    // что без permit критический пакет не переносится в
+                    // очередь (см. push_reserved/push_owned_bounded).
+                    let permit = match tokio::time::timeout(
+                        MQTT_LOSS_INTOLERANT_RESERVE_WAIT,
+                        eventloop_shared_state.loss_intolerant_inbox.reserve_owned(),
+                    )
+                    .await
+                    {
+                        Ok(permit) => Some(permit),
+                        Err(_) => {
+                            let total = eventloop_liveness.mark_loss_intolerant_reserve_timeout();
+                            if should_log_bounded_counter(total) {
+                                tracing::warn!(
+                                    "MQTT LOSS-INTOLERANT RESERVE TIMEOUT: total={} pending={} capacity={}; polling without permit",
+                                    total,
+                                    eventloop_shared_state.loss_intolerant_inbox.len(),
+                                    eventloop_shared_state.loss_intolerant_inbox.capacity()
+                                );
+                            }
+                            None
+                        }
+                    };
                     if waited {
                         eventloop_liveness.mark_loss_intolerant_capacity_available();
                     }
-                    Some(permit)
+                    // `None` значит «места нет дольше бюджета»: poll() всё
+                    // равно нужен, иначе цикл не увидит пинги и разрыв. Тип
+                    // `Option<OwnedPermit>` сохранён — пустой permit не
+                    // подделывается.
+                    permit
                 } else {
                     None
                 };
