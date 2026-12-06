@@ -2,6 +2,7 @@ package com.vladimir.messenger.data.push
 
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Logger
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -40,9 +41,37 @@ internal class PushWakeRunLoop(
     suspend fun run(): Result {
         currentCoroutineContext().ensureActive()
         if (!ACTIVE.compareAndSet(false, true)) {
-            currentCoroutineContext().ensureActive()
-            return Result.RETRY
+            // Флаг занят. Обычно это значит, что сейчас работает другой проход
+            // и второй не нужен. Но если прошлый владелец умер, не сняв флаг
+            // (зависший запрос, убитый корутин без отмены, ошибка в чужом
+            // коде), новые пробуждения молча отбрасывались бы НАВСЕГДА.
+            //
+            // Отчёт 2026-12-06 12:59 (OnePlus): `worker ... in_flight=2
+            // stuck_detail=pushwake`, `pushtoken=5943 мс` — проход висел,
+            // а `pushwake` при этом делал 18820 кругов по 643 мс. Признак
+            // подвешенного владельца отличаем по времени: у любого честного
+            // прохода есть граница [MAX_PASS_MS], поэтому владение дольше
+            // неё — залипание, и флаг можно забрать.
+            val since = OWNER_SINCE_MS.get()
+            val stuckForMs = if (since == 0L) 0L else nowMs() - since
+            if (since == 0L || stuckForMs <= MAX_PASS_MS) {
+                currentCoroutineContext().ensureActive()
+                return Result.RETRY
+            }
+            // Залипший владелец: сообщаем один раз и забираем флаг.
+            try {
+                recordFailure()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Logger.getLogger("PushWakeRunLoop").warning("Stuck wake pass could not be reported")
+            }
+            if (!ACTIVE.compareAndSet(true, false) || !ACTIVE.compareAndSet(false, true)) {
+                currentCoroutineContext().ensureActive()
+                return Result.RETRY
+            }
         }
+        OWNER_SINCE_MS.set(nowMs())
         try {
             currentCoroutineContext().ensureActive()
             val ticket = dispatcher.workerStarted()
@@ -83,13 +112,33 @@ internal class PushWakeRunLoop(
                 }
             }
         } finally {
+            OWNER_SINCE_MS.set(0L)
             ACTIVE.set(false)
         }
     }
 
-    private companion object {
+    internal companion object {
         // One owner for loops/dispatchers loaded by this classloader. This is
         // not a cross-process lock and is not held by arbitrary side effects.
         val ACTIVE = AtomicBoolean(false)
+
+        /**
+         * Когда владелец занял [ACTIVE], мс; 0 — никто не владеет.
+         *
+         * Нужен только для того, чтобы отличить «сейчас работает» от
+         * «работал и умер, не сняв флаг»: без этой отметки второй случай
+         * навсегда выключает пробуждения.
+         */
+        val OWNER_SINCE_MS = AtomicLong(0L)
+
+        /**
+         * Верхняя граница одного прохода, мс.
+         *
+         * Складывается из бюджета батча [PushWakeSync.PASS_BUDGET_MS] = 25 с и
+         * запаса на постановку/снятие аренды и запись диагностики. Проход
+         * дольше этой границы считается залипшим, а не рабочим: у него уже
+         * нет ни одного ограниченного ожидания внутри.
+         */
+        const val MAX_PASS_MS = 90_000L
     }
 }

@@ -41,6 +41,7 @@ RUN_LOOP_EXPECTED = {
     "cancellationAfterDrainDoesNotReturnSuccessAndReleasesTicket",
     "cancellationRacingAnErrorReleasesTicketAndClassloaderLimit",
     "independentRecoveryPassCanRepairAStaleRetryTicket",
+    "anOwnerThatNeverReleasedTheFlagDoesNotDisableLaterWakes",
 }
 DRAIN_CLASS = PREFIX + "PushWakeDrainTest"
 DRAIN_EXPECTED = {

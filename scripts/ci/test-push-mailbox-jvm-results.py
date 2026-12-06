@@ -165,7 +165,7 @@ class MailboxResultsTest(unittest.TestCase):
             self.assertEqual(1, self.run_report(skipped))
 
     def test_each_run_loop_case_is_required_and_cannot_be_skipped(self):
-        self.assertEqual(12, len(checker.RUN_LOOP_EXPECTED))
+        self.assertEqual(13, len(checker.RUN_LOOP_EXPECTED))
         for name in checker.RUN_LOOP_EXPECTED:
             key = (checker.RUN_LOOP_CLASS, name)
             self.assertEqual(1, self.run_report([case for case in self.all_cases() if case[:2] != key]))
