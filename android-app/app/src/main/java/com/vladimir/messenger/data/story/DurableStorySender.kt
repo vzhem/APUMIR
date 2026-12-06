@@ -15,6 +15,14 @@ import org.json.JSONObject
 
 /** Bounded phone-owned retry metadata. No HTTP, cleartext fallback or key creation. */
 internal object DurableStorySender {
+    /**
+     * Потолок одного обхода досылки историй.
+     *
+     * 25 с — как бюджет прохода `PushWakeSync` (PR #173): один круг не должен
+     * соперничать с файлами и событиями ядра за общий насос службы.
+     */
+    private const val MAX_PUMP_MS = 25_000L
+
     private val lock = Any()
     private val pumpMutex = Mutex()
     private var file: AtomicFile? = null
@@ -100,8 +108,21 @@ internal object DurableStorySender {
             queue.due(now, ownId)
         }
         // At most 16 packets per service pump, fair rotation across recipients.
+        //
+        // Плюс общий бюджет времени на весь обход. Отчёт 2026-12-06 13:47
+        // (HONOR, v11.74.585): `op=story_pump · max_ms=111194` — один цикл
+        // держал службу 111 с (в отчёте 12:59 было 81 с). Причина не в числе
+        // пакетов: их не больше 16, но каждый `send` ждёт ответа сети без
+        // своего таймаута, и очередь складывается. Насос службы общий: пока он
+        // занят, не идут файлы, события ядра и отложенные письма, а
+        // `coreWorkWakeLock` не отпускается. Бюджет ограничивает круг сверху;
+        // недоставленные части остаются в очереди на диске и уходят следующим
+        // кругом, поэтому потолок ничего не теряет.
         val packetCache = HashMap<String, List<String>>()
+        var attempted = 0
         for (entry in due) {
+            if (attempted > 0 && System.currentTimeMillis() - now >= MAX_PUMP_MS) break
+            attempted++
             if (!synchronized(lock) { queue.contains(entry) }) continue
             val packets = packetCache.getOrPut(entry.storyId + if (entry.revoke) ":revoke" else ":publish") {
                 // Сборка пакетов может отказать (неканонический base64 снимка,

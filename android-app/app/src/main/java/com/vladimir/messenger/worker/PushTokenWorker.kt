@@ -173,6 +173,17 @@ class PushTokenWorker @AssistedInject constructor(
         /**
          * Force a server-side confirmation even when the local route index looks
          * fresh. Used after process start, network recovery and a mailbox 403.
+         *
+         * `REPLACE` здесь намеренно заменён на `KEEP`. Отчёт 2026-12-06 13:47
+         * (HONOR, v11.74.585): `восстановление маршрута=22 раз` и
+         * `pushtoken=112618 мс (19 раз)` при шести стартах процесса. Триггеров
+         * три (старт, восстановление сети, 403), и каждый шёл с `REPLACE`:
+         * новый запрос ОТМЕНЯЛ уже идущий обход. Отмена посреди сетевого
+         * `register` не откатывает уже подтверждённые маршруты, а следующий
+         * запуск начинал их заново — `op=worker cancelled=11`. `KEEP` этого не
+         * делает: идущий обход доводит дело до конца, а новый запрос
+         * становится его естественным продолжением. Тот же приём, что уже
+         * применён к периодическому обновлению выше.
          */
         fun enqueueReconcile(context: Context) {
             try {
@@ -182,7 +193,7 @@ class PushTokenWorker @AssistedInject constructor(
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .build()
                 WorkManager.getInstance(context.applicationContext)
-                    .enqueueUniqueWork(UNIQUE_RECONCILE_NAME, ExistingWorkPolicy.REPLACE, request)
+                    .enqueueUniqueWork(UNIQUE_RECONCILE_NAME, ExistingWorkPolicy.KEEP, request)
             } catch (error: Exception) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 Log.w(TAG, "registration reconcile not scheduled")
