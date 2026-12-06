@@ -157,6 +157,49 @@ class PushWakeRunLoopTest {
         }
     }
 
+    @Test fun anOwnerThatNeverReleasedTheFlagDoesNotDisableLaterWakes() = runBlocking {
+        withTimeout(5_000) {
+            val fake = Fake()
+            fake.wake()
+            // Владелец, который завис: держим drain, пока второй проход пробует
+            // стартовать. Пока время владения в пределах MAX_PASS_MS, второй
+            // обязан честно получить RETRY — это нормальное «сейчас занято».
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val stuck = async {
+                fake.loop {
+                    entered.complete(Unit)
+                    release.await()
+                    fake.pending = false
+                    PushWakeDrain.Result.Empty
+                }.run()
+            }
+            try {
+                entered.await()
+                var secondDrains = 0
+                val second = Fake().also { it.wake() }
+                assertEquals(
+                    PushWakeRunLoop.Result.RETRY,
+                    second.loop { secondDrains++; second.pending = false; PushWakeDrain.Result.Empty }.run()
+                )
+                assertEquals(0, secondDrains)
+
+                // Время ушло далеко за границу: владелец считается залипшим, и
+                // его флаг забирается. Прежнее поведение отбросило бы и этот
+                // проход, и все следующие — навсегда.
+                second.now += PushWakeRunLoop.MAX_PASS_MS + 1
+                var thirdDrains = 0
+                assertEquals(
+                    PushWakeRunLoop.Result.SUCCESS,
+                    second.loop { thirdDrains++; second.pending = false; PushWakeDrain.Result.Empty }.run()
+                )
+                assertEquals(1, thirdDrains)
+            } finally {
+                release.complete(Unit)
+            }
+        }
+    }
+
     @Test fun simultaneousThreadsAdmitOneDrainAndRetryEveryOtherWorker() {
         val count = 12
         val workers = List(count) { Fake().also { it.wake() } }
