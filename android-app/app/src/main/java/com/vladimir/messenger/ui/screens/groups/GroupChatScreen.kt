@@ -11,7 +11,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.vladimir.messenger.ui.components.ApuBubbleField
 import com.vladimir.messenger.ui.components.VoiceRecordBar
 import com.vladimir.messenger.ui.components.rememberVoiceRecorder
-import com.vladimir.messenger.ui.components.ApuHeaderBubble
 import com.vladimir.messenger.ui.components.ApuNotificationBadge
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuBubbleCard
@@ -735,78 +734,30 @@ fun GroupChatScreen(
                         !topicHeader -> ({ showMembers = true })
                         else -> null
                     }
-                    ApuHeaderBubble(onClick = openHeader) {
-                        // Аватар группы слева от названия, если задан.
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val storeAvatars by com.vladimir.messenger.ui.theme.AvatarStore.avatars
-                                .collectAsState()
-                            val gid = uiState.group?.id.orEmpty()
-                            // Через общий кэш: разбор base64 идёт в фоне и
-                            // результат переиспользуется. Раньше картинка
-                            // раскодировалась ПРЯМО В ОТРИСОВКЕ на главном
-                            // потоке - на входе в группу это давало зависание.
-                            val bmp = com.vladimir.messenger.ui.components.AvatarBitmaps
-                                .rememberAvatar(storeAvatars["g:$gid"])
-                            if (bmp != null && !topicHeader) {
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape),
-                                    contentScale = ContentScale.Crop,
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            if (topicHeader && selectedTopic != null) {
-                                // Открыта тема: её значок вместо аватара группы.
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFE8EEF5)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    TopicIconView(
-                                        selectedTopic.iconEmoji.ifBlank { TopicIconCatalog.DEFAULT },
-                                        26.dp,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                            }
-                            Column {
-                            Text(
-                                if (topicHeader && selectedTopic != null) {
-                                    selectedTopic.name
-                                } else {
-                                    uiState.group?.title ?: stringResource(R.string.contacts_group)
-                                },
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF1E2430),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                // В канале это комментарии к посту: показываем
-                                // название поста, а не число участников -
-                                // человек пришёл из ленты и должен видеть,
-                                // под чем он находится.
-                                when {
-                                    isChannel -> selectedTopicName?.let { stringResource(R.string.topic_comments_dash, it) }
-                                        ?: stringResource(R.string.stat_comments)
-                                    // В теме: «Тема · группа», участники - на
-                                    // списке тем, там они и нужны.
-                                    topicHeader -> stringResource(R.string.topic_in_group, uiState.group?.title ?: stringResource(R.string.contacts_group))
-                                    else -> stringResource(R.string.members_count_short, uiState.group?.memberCount ?: 0)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF5A6472),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            }
-                        }
+                    val headerTitle = if (topicHeader && selectedTopic != null) {
+                        selectedTopic.name
+                    } else {
+                        uiState.group?.title ?: stringResource(R.string.contacts_group)
                     }
+                    // В канале это комментарии к посту: показываем его название,
+                    // а не число участников. В теме сохраняем подпись с группой.
+                    val headerSubtitle = when {
+                        isChannel -> selectedTopicName?.let {
+                            stringResource(R.string.topic_comments_dash, it)
+                        } ?: stringResource(R.string.stat_comments)
+                        topicHeader -> stringResource(
+                            R.string.topic_in_group,
+                            uiState.group?.title ?: stringResource(R.string.contacts_group),
+                        )
+                        else -> stringResource(R.string.members_count_short, uiState.group?.memberCount ?: 0)
+                    }
+                    GroupChatHeader(
+                        groupId = uiState.group?.id.orEmpty(),
+                        title = headerTitle,
+                        subtitle = headerSubtitle,
+                        onClick = openHeader,
+                        topicIcon = selectedTopic?.iconEmoji.takeIf { topicHeader },
+                    )
                 },
                 navigationIcon = { ApuBackButton(onClick = { if (hasTopics && showFeed) showFeed = false else onBackClick() }) },
                 actions = {
