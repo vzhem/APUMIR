@@ -34,7 +34,16 @@
 > завершился успешно: storage, notification/outbox/push/ownership и navigation suites прошли без
 > пропусков. Отдельный push-ingress guard [`48248296792`](https://github.com/vzhem/APUMIR/actions/runs/48248296792)
 > выявил устаревшие source-patterns после перехода на проверяемые relay envelopes; guard обновлён,
-> пять его тестов прошли локально. Нужен повторный guard/build на новом SHA. Текст для пользователей:
+> пять его тестов прошли локально. Повторные проверки на текущем SHA
+> `2c5309c714d178905711d1c49e025ee4faf37462` зелёные: branch APK build
+> [`48250148118`](https://github.com/vzhem/APUMIR/actions/runs/48250148118) — 2 476 JVM-тестов,
+> native core, подпись APK и SHA-256; Android emulator [`48250148136`](https://github.com/vzhem/APUMIR/actions/runs/48250148136),
+> push ingress/deployment [`48250148189`](https://github.com/vzhem/APUMIR/actions/runs/48250148189),
+> core compile [`48250157131`](https://github.com/vzhem/APUMIR/actions/runs/48250157131), iOS core
+> [`48250157007`](https://github.com/vzhem/APUMIR/actions/runs/48250157007) и Android lint
+> [`48250156968`](https://github.com/vzhem/APUMIR/actions/runs/48250156968) прошли. Tag-build и
+> независимая проверка draft-APK ещё не выполнялись: новый явный допуск владельца нужен до тега;
+> после зелёного draft-verifier отдельно согласовать promotion в public Latest. Текст для пользователей:
 > «Обновили оформление приложения — добавили больше фирменного золота.» Публикация — только после
 > зелёной CI, независимой проверки APK и отдельного подтверждения владельца на итоговый SHA и текст.
 >
