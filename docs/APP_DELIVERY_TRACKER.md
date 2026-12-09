@@ -41,11 +41,17 @@
 > push ingress/deployment [`48250148189`](https://github.com/vzhem/APUMIR/actions/runs/48250148189),
 > core compile [`48250157131`](https://github.com/vzhem/APUMIR/actions/runs/48250157131), iOS core
 > [`48250157007`](https://github.com/vzhem/APUMIR/actions/runs/48250157007) и Android lint
-> [`48250156968`](https://github.com/vzhem/APUMIR/actions/runs/48250156968) прошли. Tag-build и
-> независимая проверка draft-APK ещё не выполнялись: новый явный допуск владельца нужен до тега;
-> после зелёного draft-verifier отдельно согласовать promotion в public Latest. Текст для пользователей:
-> «Обновили оформление приложения — добавили больше фирменного золота.» Публикация — только после
-> зелёной CI, независимой проверки APK и отдельного подтверждения владельца на итоговый SHA и текст.
+> [`48250156968`](https://github.com/vzhem/APUMIR/actions/runs/48250156968) прошли. По отдельному согласию
+> владельца тег `v11.74.588` поставлен на SHA `f9bcfe4012ee973e859981a259140a27513fcc5d`; tag-build
+> [`48264387958`](https://github.com/vzhem/APUMIR/actions/runs/48264387958) прошёл и создал prerelease-draft.
+> Независимый verifier [`48269087379`](https://github.com/vzhem/APUMIR/actions/runs/48269087379) подтвердил обе APK,
+> совместимость подписей Android API 26–35, checksum, manifest и все девять feature-pack ZIP.
+> После отдельного согласия релиз опубликован как Latest:
+> [`v11.74.588`](https://github.com/vzhem/APUMIR/releases/tag/v11.74.588). Сайт успешно обновлён и
+> проверил фактические публичные байты файлов и metadata в run
+> [`48270528943`](https://github.com/vzhem/APUMIR/actions/runs/48270528943). В релизе 15 assets,
+> включая APK/full APK, checksums, feature packs и full project sync bundle. Публичный текст:
+> «Обновили оформление приложения — добавили больше фирменного золота.»
 >
 > Независимый повторный public-verifier [`48091436910`](https://github.com/vzhem/APUMIR/actions/runs/48091436910)
 > сверил APK, подписи, checksum и metadata сайта, но завершился ошибкой трёх HTTP
