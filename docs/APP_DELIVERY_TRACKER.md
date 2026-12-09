@@ -30,7 +30,11 @@
 > теста `legacyMqttEventWithoutSenderRemainsUnscopedForCompatibility`, тогда как уже обновлённый тест
 > называется `senderlessLegacyMqttAckCannotCommitOrReleaseAnything` и проверяет fail-closed поведение.
 > Эта проверка фактически выполнилась, но контрольный список не совпал; имя в checker исправлено.
-> Нужен повторный emulator run. Текст для пользователей:
+> Повторный emulator run [`48248296791`](https://github.com/vzhem/APUMIR/actions/runs/48248296791)
+> завершился успешно: storage, notification/outbox/push/ownership и navigation suites прошли без
+> пропусков. Отдельный push-ingress guard [`48248296792`](https://github.com/vzhem/APUMIR/actions/runs/48248296792)
+> выявил устаревшие source-patterns после перехода на проверяемые relay envelopes; guard обновлён,
+> пять его тестов прошли локально. Нужен повторный guard/build на новом SHA. Текст для пользователей:
 > «Обновили оформление приложения — добавили больше фирменного золота.» Публикация — только после
 > зелёной CI, независимой проверки APK и отдельного подтверждения владельца на итоговый SHA и текст.
 >
