@@ -232,7 +232,7 @@
     <string name="settings_share_profile">Поделиться профилем</string>
     <string name="settings_share_profile_hint">Отправить ссылку для добавления в контакты</string>
     <string name="settings_ranks">Ранги и возможности</string>
-    <string name="settings_ranks_hint">Что открывается за сердечки и подтверждённые приглашения</string>
+    <string name="settings_ranks_hint">Что открывается за сердечки, приглашения и уровни питомца</string>
     <string name="settings_item_profile">Профиль</string>
     <string name="settings_item_profile_hint">Имя, никнейм, мой QR-код и приглашения</string>
     <string name="settings_font_size">Размер текста</string>
@@ -591,9 +591,9 @@
     <string name="rank_your_rank">ваш ранг</string>
     <string name="rank_invite_friend">Пригласить друга</string>
     <string name="rank_invite_body">Отправьте ссылку другу. После подтверждения приглашение добавит в игру 1 000 сердечек — это эквивалент одного шага ранга.</string>
-    <string name="rank_grows_title">Ранг растёт от сердечек и приглашений</string>
+    <string name="rank_grows_title">Ранг растёт от сердечек, приглашений и питомца</string>
     <string name="rank_benefits_title">Ранги и возможности</string>
-    <string name="rank_feature_locked">%1$s открывается с ранга «%2$s» — это %3$d подтверждённых приглашений. Сейчас подтверждено: %4$d.</string>
+    <string name="rank_feature_locked">%1$s открывается с ранга «%2$s» — для этого нужно %3$d ранговых единиц. Сейчас: %4$d.</string>
     <!-- Согласие на языковой пакет -->
     <string name="translate_consent_title">Скачать языковой пакет?</string>
     <string name="translate_consent_body">Для перевода нужны языковые пакеты Google (около 30 МБ на каждый язык). Они скачиваются один раз, когда встречается текст на новом языке. Текст сообщений при этом не отправляется на сервер.</string>
@@ -1839,12 +1839,12 @@
     <string name="ch_photo_index">Фото %1$d</string>
     <string name="ch_more_photos">Ещё фото (%1$d/%2$d)</string>
     <string name="rank_confirmed_friends">Подтверждённых друзей: %1$d</string>
-    <string name="rank_to_vip">До VIP осталось приглашений: %1$d</string>
+    <string name="rank_to_vip">До VIP осталось ранговых единиц: %1$d</string>
     <string name="rank_promo_chip">промокод +%1$d</string>
     <string name="rank_total_qualified">Всего к рангу: %1$d</string>
     <string name="rank_ahead">До ранга «%1$s»</string>
     <string name="rank_needed_chip">осталось %1$d</string>
-    <string name="rank_need_invites">Нужно приглашений: %1$d</string>
+    <string name="rank_need_invites">Нужно ранговых единиц: %1$d</string>
     <string name="rank_promo_hint">Есть промокод? Введите его - и к рангу прибавится %1$d подтверждённых друзей.</string>
     <string name="pps_online_short">в сети</string>
     <string name="pps_offline_short">не в сети</string>
@@ -2657,4 +2657,38 @@
     <string name="contacts_no_vip">Нет VIP-контактов</string>
     <string name="profile_qr_install_hint">Если APU ещё не установлен, откройте код обычной камерой и скачайте приложение. После установки отсканируйте этот же код внутри APU, чтобы добавить контакт.</string>
     <string name="profile_qr_unavailable">QR-код профиля пока недоступен. Дождитесь запуска приложения и попробуйте снова.</string>
+
+    <!-- Pet progression -->
+    <string name="pet_title">Мой питомец</string>
+    <string name="pet_name_ginger">Рыжий кот</string>
+    <string name="pet_name_sunbeam">Солнышко</string>
+    <string name="pet_name_dragon">Голубой дракончик</string>
+    <string name="pet_level">Уровень %1$d из %2$d</string>
+    <string name="pet_section_title">Питомец и ранги</string>
+    <string name="pet_enabled_bonus">Функция включена · бонус к рангу: +%1$d</string>
+    <string name="pet_disabled_bonus">Выключен · заработанный бонус к рангу +%1$d сохранён</string>
+    <string name="pet_disabled_prompt">Выключен · включите питомца, чтобы начать получать очки</string>
+    <string name="pet_progress_rules">Каждые 100 очков — новый уровень. Каждый новый уровень добавляет +1 к рангу.</string>
+    <string name="pet_progress_max">%1$d / %2$d очков · максимальный уровень достигнут</string>
+    <string name="pet_progress_next">%1$d / 100 до следующего уровня · всего %2$d очков</string>
+    <string name="pet_level_badge">Ур. %1$d</string>
+    <string name="pet_daily_title">Задание на сегодня</string>
+    <string name="pet_daily_description">Отправьте сообщение трём разным друзьям — получите 1 очко питомца.</string>
+    <string name="pet_daily_done">Готово на сегодня — +1 очко</string>
+    <string name="pet_daily_counter">Разные друзья: %1$d / %2$d</string>
+    <string name="pet_daily_enable_hint">Чтобы засчитать задание, сначала включите питомца.</string>
+    <string name="pet_choose_title">Выберите питомца</string>
+    <string name="pet_local_progress">Прогресс и выбор хранятся только на этом устройстве.</string>
+    <string name="pet_selected">Ваш питомец</string>
+    <string name="pet_choose_hint">Коснитесь, чтобы выбрать</string>
+    <string name="pet_selected_description">Выбранный питомец</string>
+    <string name="pet_choose_description">Открыть выбор питомца</string>
+    <string name="pet_turn_off">Выключить питомца</string>
+    <string name="pet_turn_on">Включить питомца</string>
+    <string name="pet_rank_entry_title">Мой питомец</string>
+    <string name="pet_rank_entry_description">Задания, очки и три уровня, которые повышают ранг</string>
+    <string name="pet_rank_entry_open">Открыть питомца</string>
+    <string name="pet_levels_intro">Каждый уровень открывает нового питомца. Открытые варианты можно выбирать.</string>
+    <string name="pet_unlock_level">Откроется на уровне %1$d</string>
+    <string name="pet_available_select">Открыт · коснитесь, чтобы выбрать</string>
 </resources>

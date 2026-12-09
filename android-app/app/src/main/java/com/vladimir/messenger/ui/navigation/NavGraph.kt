@@ -49,6 +49,7 @@ import com.vladimir.messenger.ui.screens.settings.IdentityBackupScreen
 import com.vladimir.messenger.ui.screens.settings.ProfileBackupScreen
 import com.vladimir.messenger.ui.screens.settings.PeerRatingScreen
 import com.vladimir.messenger.ui.screens.settings.RankBenefitsScreen
+import com.vladimir.messenger.ui.screens.settings.PetScreen
 import com.vladimir.messenger.ui.screens.support.SupportScreen
 import com.vladimir.messenger.ui.screens.feedback.FeedbackScreen
 import com.vladimir.messenger.ui.screens.mtproxy.MtProxyListScreen
@@ -131,6 +132,7 @@ sealed class Screen(val route: String) {
     data object MtProxy : Screen("mtproxy")
 
     data object RankBenefits : Screen("rank_benefits")
+    data object Pet : Screen("pet")
     data object PeerRating : Screen("peer_rating")
     data object IdentityBackup : Screen("identity_backup")
     /** Полная резервная копия профиля в файл и восстановление из него. */
@@ -728,7 +730,13 @@ fun MessengerNavGraph(
         }
 
         composable(route = Screen.RankBenefits.route) {
-            RankBenefitsScreen(onBackClick = { navController.popBackStack() })
+            RankBenefitsScreen(
+                onBackClick = { navController.popBackStack() },
+                onOpenPet = { navController.navigate(Screen.Pet.route) },
+            )
+        }
+        composable(route = Screen.Pet.route) {
+            PetScreen(onBackClick = { navController.popBackStack() })
         }
 
         // Раунд 219: «Поддержать разработчика» (черновик).

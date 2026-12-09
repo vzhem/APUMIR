@@ -18,6 +18,7 @@ import com.vladimir.messenger.ui.components.HintBubbleTextColor
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Redeem
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,7 +84,7 @@ import com.vladimir.messenger.ui.components.DiagnosticsActionStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RankBenefitsScreen(onBackClick: () -> Unit) {
+fun RankBenefitsScreen(onBackClick: () -> Unit, onOpenPet: () -> Unit = {}) {
     val context = LocalContext.current
     // Счётчик обновляется после промокода: увеличиваем метку - и ранг с
     // числом друзей перечитываются из хранилища.
@@ -133,6 +136,22 @@ fun RankBenefitsScreen(onBackClick: () -> Unit) {
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item {
+                    ApuSettingsCard(modifier = Modifier.fillMaxWidth(), highlighted = true) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenPet).padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Pets, contentDescription = null, tint = Color(0xFFD18B25), modifier = Modifier.size(34.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.pet_rank_entry_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.pet_rank_entry_description), style = MaterialTheme.typography.bodySmall, color = HintBubbleMutedColor)
+                            }
+                            Icon(Icons.Default.ChevronRight, contentDescription = stringResource(R.string.pet_rank_entry_open))
+                        }
+                    }
+                }
                 item {
                     // Переход из профиля тоже открывает общую связку: игровой
                     // счёт, бонус за приглашение и ранг должны быть рядом.
