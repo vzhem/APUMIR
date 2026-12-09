@@ -90,8 +90,16 @@ class MessageEditRepository @Inject constructor(
      * Входящий конверт правки. true — пакет наш (применён, устарел или
      * битый): в переписку ему дороги нет в любом случае.
      */
-    suspend fun routeIncoming(senderId: String, text: String): Boolean {
+    suspend fun routeIncoming(
+        senderId: String,
+        text: String,
+        authenticated: Boolean = false,
+    ): Boolean {
         if (!text.startsWith("$PREFIX|")) return false
+        if (!authenticated) {
+            Log.w(TAG, "unauthenticated edit control from ${senderId.takeLast(8)} dropped")
+            return true
+        }
         val parts = text.split("|")
         if (parts.size == 3 && parts[1] == "ack") return true // подтверждение: очередь у нас нет, просто съедаем
         // Собеседник не нашёл сообщения и просит прислать его заново. Нужен

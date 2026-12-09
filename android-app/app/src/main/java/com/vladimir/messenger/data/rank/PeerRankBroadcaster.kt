@@ -17,9 +17,10 @@ import kotlinx.coroutines.withContext
 /**
  * Отправка своего ранга собеседникам (решение владельца 2026-10-07).
  *
- * Ранг растёт от ПОСТОЯННЫХ приглашений, но собеседник об этом не знает: ранг
- * не виден ни из переписки, ни из транспорта. Поэтому узел раз в неделю (или
- * сразу, когда ранг изменился) рассылает короткий конверт [RankWire] тем, с кем
+ * Старый ранг для собеседников считается по шкале сердечек/приглашений/промокода;
+ * локальный бонус питомца в существующий пакет не включается. Узел раз в неделю (или
+ * сразу, когда эта передаваемая шкала изменилась) рассылает короткий конверт
+ * [RankWire] тем, с кем
  * у него есть чат. Приёмник поглощает конверт до истории чата — на той стороне
  * появляется только знак VIP у имени.
  *
@@ -61,7 +62,7 @@ class PeerRankBroadcaster @Inject constructor(
                 Log.i(TAG, "broadcast skipped: own node id unavailable")
                 return@withContext 0
             }
-            val qualified = ReferralRankStore.qualifiedDirectCount(app)
+            val qualified = ReferralRankStore.rankUnitsWithoutPet(app)
             if (!RankBroadcastPrefs.shouldBroadcast(app, qualified, nowMs)) {
                 return@withContext 0
             }
@@ -149,7 +150,7 @@ class PeerRankBroadcaster @Inject constructor(
         val nowMs = System.currentTimeMillis()
         if (nowMs - prefs.getLong(key, 0L) < REPLY_MIN_INTERVAL_MS) return@withContext false
         val chatId = resolveChatId(peerId) ?: return@withContext false
-        val qualified = ReferralRankStore.qualifiedDirectCount(app)
+        val qualified = ReferralRankStore.rankUnitsWithoutPet(app)
         val envelope = RankWire.build(own, qualified, nowMs)
             ?: return@withContext false
         // Как и в [requestRank]: false от ядра означает «уйдёт из офлайн-очереди»,

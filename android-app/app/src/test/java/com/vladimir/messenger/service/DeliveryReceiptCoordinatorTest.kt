@@ -59,9 +59,9 @@ class DeliveryReceiptCoordinatorTest {
         assertFalse(acknowledgeStoredIncomingText("m1", "pk_sender", "chat", false, load = { null }, openedByExpectedSender = matched(true), sendAck = flags::add))
         assertFalse(acknowledgeStoredIncomingText("m1", "pk_sender", "chat", false, load = { row(sender = "pk_other") }, openedByExpectedSender = matched(true), sendAck = flags::add))
         assertEquals(0, checks)
-        assertTrue(acknowledgeStoredIncomingText("m1", "pk_sender", "chat", true, load = { null }, openedByExpectedSender = matched(false), sendAck = flags::add))
+        assertFalse(acknowledgeStoredIncomingText("m1", "pk_sender", "chat", true, load = { null }, openedByExpectedSender = matched(false), sendAck = flags::add))
         assertTrue(acknowledgeStoredIncomingText("m1", "pk_sender", "chat", false, load = { row() }, openedByExpectedSender = matched(true), sendAck = flags::add))
-        assertEquals(listOf(false, true), flags)
+        assertEquals(listOf(true), flags)
         assertEquals(2, checks)
     }
 
@@ -83,8 +83,8 @@ class DeliveryReceiptCoordinatorTest {
         assertFalse(canAcknowledgeCfDuplicate(false, "peer", "peer", true, matched(false)))
         assertTrue(canAcknowledgeCfDuplicate(false, "peer", "peer", true, matched(true)))
         assertEquals(2, checks)
-        // Old unsealed messages remain compatible, but are not authenticated.
-        assertTrue(canAcknowledgeCfDuplicate(false, "peer", "peer", false, matched(false)))
+        // Unsealed relay payloads cannot authorize even a duplicate-text ACK.
+        assertFalse(canAcknowledgeCfDuplicate(false, "peer", "peer", false, matched(true)))
         assertEquals(2, checks)
     }
 
@@ -93,7 +93,7 @@ class DeliveryReceiptCoordinatorTest {
                      sender: String = "pk_sender", sealed: Boolean = true, signerMatches: Boolean = true) =
             classifyCfDuplicate(outgoing, sender, stored, "pk_sender", incoming, sealed) { signerMatches }
         assertEquals(CfDuplicateAction.AcknowledgeText, classify("stored text", "repeat text"))
-        assertEquals(CfDuplicateAction.AcknowledgeText, classify("stored text", "repeat text", sealed = false, signerMatches = false))
+        assertEquals(CfDuplicateAction.Ignore, classify("stored text", "repeat text", sealed = false, signerMatches = false))
         assertEquals(CfDuplicateAction.Ignore, classify("stored text", "repeat text", outgoing = true))
         assertEquals(CfDuplicateAction.Ignore, classify("stored text", "repeat text", sender = "pk_other"))
         assertEquals(CfDuplicateAction.Ignore, classify("stored text", "repeat text", signerMatches = false))
@@ -101,6 +101,8 @@ class DeliveryReceiptCoordinatorTest {
         assertEquals(CfDuplicateAction.ApplyAck("two"), classify("ack|two", "repeat text"))
         assertEquals(CfDuplicateAction.ApplyAck("new"), classify("ack|old", "ack|new"))
         assertEquals(CfDuplicateAction.ApplyAck(null), classify("stored text", "ack|"))
+        assertEquals(CfDuplicateAction.Ignore, classify("stored text", "ack|one", sealed = false))
+        assertEquals(CfDuplicateAction.Ignore, classify("ack|two", "repeat text", sealed = false))
         assertEquals(CfDuplicateAction.Ignore, classify("ack|one", "repeat text", signerMatches = false))
     }
 

@@ -254,21 +254,30 @@ internal class GroupInfoResync(
     // ── участник: просьба о недостающем ──────────────────────────────────────
 
     /**
-     * Попросить у владельца список тем.
+     * Попросить у участников список тем.
      *
      * Вступивший позже не застал пакеты `TopicCreated` и видит пустой список.
+     * Запрос адресуется всем известным участникам: владелец может быть офлайн,
+     * а каждый участник хранит тот же набор тем и может дослать его адресно.
      * Просим не чаще раза в [Limits.topicsRequestGapMs] на группу: пакет
      * маленький, а приёмник добавляет только отсутствующие темы.
      */
     suspend fun requestTopics(groupId: String) {
         val me = myNodeId() ?: return
         val group = groupDao.getGroupById(groupId) ?: return
-        if (group.ownerId == me) return
-        if (groupDao.getMember(groupId, me) == null) return
+        val mine = groupDao.getMember(groupId, me) ?: return
+        if (mine.isBanned || group.ownerId == me) return
         if (!dueForRequest(groupId, KIND_TOPICS, limits.topicsRequestGapMs)) return
-        runCatching { deliver(groupId, GroupWire.buildTopicsRequest(groupId), listOf(group.ownerId)) }
+        val targets = groupDao.getMembers(groupId)
+            .asSequence()
+            .filter { !it.isBanned && it.nodeId != me }
+            .map { it.nodeId }
+            .distinct()
+            .toList()
+        if (targets.isEmpty()) return
+        runCatching { deliver(groupId, GroupWire.buildTopicsRequest(groupId), targets) }
             .onFailure { Log.w(TAG, "topics request failed group=$groupId: ${it.message}") }
-        Log.i(TAG, "topics requested group=$groupId")
+        Log.i(TAG, "topics requested group=$groupId from=${targets.size} participant(s)")
     }
 
     /**

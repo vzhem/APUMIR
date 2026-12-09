@@ -30,9 +30,15 @@ class PushIngressContracts(unittest.TestCase):
         self.assert_order(core, "val rawText = event.text",
                           "if (PushControlIngress.reservedUnlessEpochAvailable(applicationContext, rawText, senderId, null)) return",
                           "if (!NodeIds.isNodeId(senderId))", "DevicePairingWire.isPairingText(rawText)")
-        # Pairing and raw ACK branches cannot consume an encrypted envelope.
-        self.assertIn("if (!SealedWire.isSealed(rawText) &&\n                    com.vladimir.messenger.data.pairing.DevicePairingWire.isPairingText(rawText)", core)
-        self.assertIn("if (!SealedWire.isSealed(rawText) && DeliveryAckWire.isPacket(rawText))", core)
+        # Pairing is the only dedicated raw handler. Other unsealed payloads must
+        # pass the narrow outbound allowlist before any handler can consume them.
+        self.assert_order(core, "if (shouldDropRawIngress(sealed, rawText, senderId)) return",
+                          "if (!SealedWire.isSealed(rawText) &&\n                    com.vladimir.messenger.data.pairing.DevicePairingWire.isPairingText(rawText)")
+        binding = (ROOT / "android-app/app/src/main/java/com/vladimir/messenger/service/VerifiedSenderBinding.kt")\
+            .read_text(encoding="utf-8")
+        self.assertIn("DevicePairingWire.isPairingText(rawText)", binding)
+        self.assertIn("OutgoingPayloadPolicy.allowsUnsealedTransport(rawText)", binding)
+        self.assertIn("return !allowed", binding)
         # Вскрытие конверта размечено подшагом `msg_open` (измерение
         # стоимости `message_received`, отчёт 2026-11-24): порядок тот же —
         # конверт вскрывается ДО карантина по содержимому.
@@ -47,7 +53,9 @@ class PushIngressContracts(unittest.TestCase):
     def test_cf_opens_before_duplicate_ack_or_tofu(self):
         cf = section(self.source, "cloudflareRelay?.onMessageReceived =", "// Раунд 214")
         message = section(cf, "is RelayEnvelope.Parsed.Message -> {", "is RelayEnvelope.Parsed.Other -> {")
-        self.assert_order(message, "val cfContent = if (SealedWire.isSealed(parsed.content)) MessageSealer.open",
+        self.assert_order(message, "val verifiedContent = verifyRelayContent(applicationContext, senderId, parsed.content)",
+                          "if (verifiedContent == null)", "val cfContent = verifiedContent.content",
+                          "val cfAuthenticated = verifiedContent.authenticated",
                           "if (PushControlIngress.reservedUnlessEpochAvailable(applicationContext, cfContent, senderId, parsed.content.takeIf { SealedWire.isSealed(it) }) { acknowledgeEpochViaCf(serviceScope, cloudflareRelay, messageId, senderId) }) return@launch",
                           "chatRepository.getMessageById(messageId)",
                           "DirectReplyWire.isPacket(cfContent)")
@@ -55,8 +63,8 @@ class PushIngressContracts(unittest.TestCase):
         # ACK only through the verified, scoped reply router.
         reply = section(message, "DirectReplyWire.isPacket(cfContent)", "} else if (existingMsg != null && cfContent != null)")
         self.assert_order(reply, "chatRepository.getChatByContactId(senderId)",
-                          "MessageSealer.openedByExpectedSender(parsed.content, senderId)",
-                          "directReplies.network(", "DirectReplyResult.APPLIED")
+                          "directReplies.network(senderId, knownChat?.id ?: \"\", messageId, cfContent, cfAuthenticated, parsed.content)",
+                          "DirectReplyResult.APPLIED")
         ordinary = message.split("} else if (existingMsg != null && cfContent != null)", 1)[1]
         self.assert_order(ordinary, "RustBridge.sendDeliveryAck(messageId, senderId)",
                           ".opened(applicationContext, senderId)",

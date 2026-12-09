@@ -49,9 +49,9 @@ internal suspend fun routeOutgoingDeliveryAck(
         com.vladimir.messenger.data.security.EphemeralControl.isTransportId(messageId) ||
             messageId.startsWith("push1-")
     if (senderId == null) {
-        val changed = applyOutgoingDeliveryAck(messageId, update, database.messageDao()::getMessageById, release)
-        if (serviceFrame) release(messageId)
-        return changed
+        // Sender-less legacy MQTT ACKs were unauthenticated IDs. They can no
+        // longer commit message status or release a service-frame custody copy.
+        return false
     }
     val result = applyPeerScopedDeliveryAck(database, messageId, senderId, update)
     currentCoroutineContext().ensureActive()

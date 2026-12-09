@@ -213,12 +213,17 @@ class MessageDeletionRepository @Inject constructor(
      * это конверт удаления (разобран или испорчен) - службу не сохранять
      * его как текст.
      */
-    suspend fun routeMirrorIncoming(senderId: String, text: String): Boolean =
-        chatClear.routeMirrorIncoming(senderId, text) || routeIncoming(senderId, text)
+    suspend fun routeMirrorIncoming(senderId: String, text: String, authenticated: Boolean = false): Boolean =
+        chatClear.routeMirrorIncoming(senderId, text, authenticated) ||
+            routeIncoming(senderId, text, authenticated)
 
     suspend fun routeIncoming(senderId: String, text: String, authenticated: Boolean = false): Boolean {
         if (chatClear.routeIncoming(senderId, text, authenticated)) return true
         if (!text.startsWith("$PREFIX|")) return false
+        if (!authenticated) {
+            Log.w(TAG, "unauthenticated delete control from ${senderId.takeLast(8)} dropped")
+            return true
+        }
         val parts = text.split('|')
         // Раунд 137: подтверждение доставки - отправитель снимает команду
         // с очереди и больше не досылает.

@@ -301,17 +301,17 @@ class DiagnosticsContractsTest(unittest.TestCase):
             "com.vladimir.messenger.data.security.EphemeralControl.isTransportId(messageId)",
             body,
         )
-        # Снятие есть на ОБОИХ путях: у старого MQTT-события отправителя нет
-        # вовсе, а именно им приходит «delivery ACK received for eph1-[id]».
+        # Sender-less legacy MQTT ACKs are unauthenticated: they must neither
+        # commit a row nor release service-frame custody. Authenticated ACKs can
+        # release only after a scoped row update, or for a verified service frame.
         legacy = body[body.index("if (senderId == null) {"):body.index("val result = applyPeerScopedDeliveryAck(")]
-        self.assertIn("if (serviceFrame) release(messageId)", legacy)
+        self.assertIn("return false", legacy)
+        self.assertNotIn("release(", legacy)
         scoped = body[body.index("val result = applyPeerScopedDeliveryAck("):]
+        self.assertIn("if (result == ScopedDeliveryAck.UPDATED || result == ScopedDeliveryAck.ALREADY_COMMITTED)", scoped)
+        self.assertIn("release(messageId)", scoped)
         self.assertIn("} else if (serviceFrame) {", scoped)
-        # И между ветками снятия быть не может: чужой узел, назвавшийся
-        # получателем, не имеет права снять нашу резервную копию до сверки.
-        between = body[body.index("return changed"):body.index("val result = applyPeerScopedDeliveryAck(")]
-        self.assertNotIn("release(", between)
-        # Служебный кадр не становится поводом слать зеркальную пересылку.
+        # Only a successfully scoped ACK may be forwarded to the mirror.
         self.assertIn("if (result != ScopedDeliveryAck.REJECTED)", scoped)
 
     def test_every_diagnostics_helper_the_code_calls_actually_exists(self):
@@ -1108,12 +1108,13 @@ class DiagnosticsContractsTest(unittest.TestCase):
         ):
             with self.subTest(marker=marker):
                 self.assertTrue(marker in core, f"нет маркера {marker} в core.rs")
-        # Владелец 2026-10-07: «своё ждёт получателя=1000». Очистка нужна,
-        # но теперь только ПОСЛЕ фиксации ACK в Room: удаление из raw MQTT
-        # обработчика до транзакции могло потерять повтор при сбое процесса.
-        ack = core[core.index('if let Some(rest) = evt.payload.strip_prefix("ack|")'):
+        # Sender-less legacy MQTT ACKs are now rejected because the broker
+        # event does not authenticate its publisher. Only the signed/scoped
+        # receipt path may commit delivery state or release custody.
+        ack = core[core.index("if is_unauthenticated_legacy_mqtt_ack(&evt.payload)"):
                    core.index('} else if evt.payload.starts_with("relay|")')]
-        self.assertIn("CoreEvent::MessageDelivered", ack)
+        self.assertIn("unauthenticated legacy delivery ACK ignored", ack)
+        self.assertNotIn("CoreEvent::MessageDelivered", ack)
         self.assertNotIn("remove_delivered_own", ack)
         self.assertNotIn("remove_encrypted", ack)
         cleanup = source(ROOT / "rust-core/src/engine/mesh_cleanup.rs")
@@ -1127,11 +1128,11 @@ class DiagnosticsContractsTest(unittest.TestCase):
         service = source(MAIN / "service/CoreServerService.kt")
         self.assertIn("routeOutgoingDeliveryAck(messageId", service)
         routing = source(MAIN / "service/ScopedDeliveryRouting.kt")
-        self.assertIn("applyOutgoingDeliveryAck(messageId", routing)  # legacy MQTT has no sender
-        # Старый MQTT-путь: сначала запись, потом снятие (в том числе для
-        # служебного кадра, у которого строки в переписке не бывает).
+        # Sender-less legacy MQTT is rejected before any Room write or custody release.
         legacy = routing[routing.index("if (senderId == null) {"):routing.index("val result = applyPeerScopedDeliveryAck(")]
-        self.assertLess(legacy.index("applyOutgoingDeliveryAck("), legacy.index("release(messageId)"))
+        self.assertIn("return false", legacy)
+        self.assertNotIn("applyOutgoingDeliveryAck(", legacy)
+        self.assertNotIn("release(messageId)", legacy)
         # Ветка с заявленным отправителем: сверка строки с получателем идёт
         # РАНЬШЕ снятия удержания — иначе чужой узел снимал бы нашу резервную
         # копию, назвавшись получателем.
@@ -1153,7 +1154,7 @@ class DiagnosticsContractsTest(unittest.TestCase):
         events = source(ROOT / "rust-core/src/engine/events.rs")
         self.assertIn("fn delivery_ack_ffi_preserves_absent_sender()", events)
         self.assertIn("markMessageDelivered(ackedId, senderId) { mirror?.publishEnvelope", service)
-        self.assertIn("markMessageDelivered(messageId, senderId)", service)
+        self.assertIn("private suspend fun markMessageDelivered(messageId: String, senderId: String? = null", service)
         self.assertIn("markMessageDelivered(messageId, event.senderId)", service)
         deferred = source(MAIN / "data/schedule/DeferredDelivery.kt")
         self.assertIn("DeferredDeliveryPolicy.matchesTransportAckPeer(peer, senderId)", deferred)
@@ -1177,7 +1178,8 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("canAcknowledgeSelfEcho(sealed, preopened)", self_filter)
         self.assertIn("(!sealed || opened != null)", coordinator)
         self.assertIn("!DeliveryAckWire.isPacket(opened)", coordinator)  # no ACK-of-ACK
-        self.assertLess(coordinator.index("if (!storedIncomingText("), coordinator.index("sendAck(openedByExpectedSender())"))
+        self.assertLess(coordinator.index("if (!storedIncomingText("), coordinator.index("if (!openedByExpectedSender())"))
+        self.assertLess(coordinator.index("if (!openedByExpectedSender())"), coordinator.index("sendAck(true)"))
         # Neither a merely recognized group packet nor a CF duplicate proves
         # a durable personal message/sender match for mesh cleanup. CF must
         # open before deduplication: an unopenable copy cannot receive an ACK
@@ -1185,8 +1187,8 @@ class DiagnosticsContractsTest(unittest.TestCase):
         # Якорь — сам вызов, без «if (…»: замер этапов (2026-11-24) оборачивает
         # вызов в `ingressStage("msg_group") { … }`, и проверка не должна
         # ломаться от разметки, смысл которой она не проверяет.
-        group = service[service.rindex("groupRouter.routeIncoming(senderId, chatId, messageId, text)"):
-                        service.rindex("// Реакции на сообщения:")]
+        group_start = service.index('if (ingressStage("msg_group")')
+        group = service[group_start:service.index("// Реакции на сообщения:", group_start)]
         self.assertIn("IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)", group)
         incoming_ack = source(MAIN / "service/IncomingAckDeduplicator.kt")
         self.assertIn("com.vladimir.messenger.data.RustBridge.sendDeliveryAck(", incoming_ack)
@@ -1685,8 +1687,12 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("throw e", block)
         self.assertLess(block.index("Log.w(TAG, \"group packet handling failed; ACK withheld\", e)"), block.index("throw e"))
         service = source(MAIN / "service/CoreServerService.kt")
-        group = service[service.index("groupRouter.routeIncoming(senderId, chatId, messageId, text)"):service.index("// Реакции на сообщения:")]
+        group_start = service.index('if (ingressStage("msg_group")')
+        group = service[group_start:service.index("// Реакции на сообщения:", group_start)]
+        self.assertIn("groupRouter.routeIncoming(", group)
+        self.assertIn("senderAuthenticated = senderAuthenticated", group)
         self.assertIn("IncomingAckDeduplicator.sendDeliveryAck", group)
+        self.assertLess(group.index("groupRouter.routeIncoming("), group.index("IncomingAckDeduplicator.sendDeliveryAck"))
 
 
 if __name__ == "__main__":

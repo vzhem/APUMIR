@@ -386,6 +386,10 @@ class CoreServerService : Service() {
                 .routeIncoming(applicationContext, senderId, text)
             return true
         }
+        if (shouldDropRelayContent(text, authenticated)) {
+            Log.w(TAG, "unsealed relay content/control dropped sender=$senderId")
+            return true
+        }
         if (deferredDelivery.routeIncoming(senderId, chatId, messageId, text, authenticated)) return true
         // р243/р244: подтверждение доставки, пришедшее прямым каналом. Второй
         // путь приёма обязан разбирать его так же, как основной: иначе строка
@@ -394,10 +398,11 @@ class CoreServerService : Service() {
         // Legacy CF payloads have no verified reply source; consume, never apply them as text.
         if (com.vladimir.messenger.data.reply.DirectReplyWire.isPacket(text)) return true
         if (DeliveryAckWire.isPacket(text)) {
+            if (rejectUnauthenticatedDeliveryAck(authenticated, senderId, "relay")) return true
             val ackedId = DeliveryAckWire.messageId(text)
             if (ackedId != null) {
                 // A missing local row may exist on the partner; conflicts stay local.
-                runCatching { markMessageDelivered(ackedId, senderId) { mirror?.publishEnvelope(senderId, chatId, messageId, text) } }
+                runCatching { markMessageDelivered(ackedId, senderId) { mirror?.publishEnvelope(senderId, chatId, messageId, text, replySourceAuthenticated = authenticated) } }
                     .onSuccess { changed ->
                         if (changed) DeliveryAckLog.noteMatched() else DeliveryAckLog.noteUnmatched(ackedId)
                     }
@@ -450,14 +455,14 @@ class CoreServerService : Service() {
             routePacket(TAG, "sticker") { handleStickerEnvelope(senderId, chatId, messageId, text); true }
             return true
         }
-        if (routePacket(TAG, "group") { groupRouter.routeIncoming(senderId, chatId, messageId, text) }) {
+        if (routePacket(TAG, "group") { groupRouter.routeIncoming(senderId, chatId, messageId, text, senderAuthenticated = authenticated) }) {
             return true
         }
         if (routePacket(TAG, "reaction") { reactionRepository.routeIncoming(senderId, text) }) return true
         if (directPolls.incoming(senderId, text)) return true // р252: опрос
         if (routePacket(TAG, "repost") { repostRepository.routeIncoming(senderId, text) }) return true
         if (routePacket(TAG, "deletion") { messageDeletion.routeIncoming(senderId, text, authenticated) }) return true
-        if (routePacket(TAG, "edit") { messageEdit.routeIncoming(senderId, text) }) return true
+        if (routePacket(TAG, "edit") { messageEdit.routeIncoming(senderId, text, authenticated) }) return true
         if (routePacket(TAG, "postViews") { postViews.routeIncoming(senderId, text) }) return true
         if (routePacket(TAG, "hearts") { hearts.routeIncoming(senderId, text) }) return true
         if (routePacket(TAG, "addressBook") { addressBookSwarm.routeIncoming(senderId, text) }) return true
@@ -1099,18 +1104,19 @@ class CoreServerService : Service() {
                         }
                         when (val parsed = RelayEnvelope.parse(payload)) {
                             is RelayEnvelope.Parsed.Ack -> {
-                                // G1 fix: ACK, доставленный через relay, → DELIVERED у отправителя.
-                                val messageId = parsed.messageId
-                                if (markMessageDelivered(messageId, senderId)) {
-                                    Log.i(TAG, "✅ CF ACK from $senderId → DELIVERED msgId=$messageId")
-                                } else {
-                                    Log.d(TAG, "CF ACK ignored (msgId=$messageId not found / not mine / already delivered)")
-                                }
+                                // The legacy relay ACK has no authenticated sender, so it cannot authorize cleanup.
+                                Log.w(TAG, "unauthenticated CF ACK from $senderId ignored")
                             }
 
                             is RelayEnvelope.Parsed.Message -> {
                                 val messageId = parsed.messageId
-                                val cfContent = if (SealedWire.isSealed(parsed.content)) MessageSealer.open(applicationContext, parsed.content) else parsed.content
+                                val verifiedContent = verifyRelayContent(applicationContext, senderId, parsed.content)
+                                if (verifiedContent == null) {
+                                    Log.w(TAG, "unauthenticated or unopened CF message/control dropped sender=$senderId")
+                                    return@launch
+                                }
+                                val cfContent = verifiedContent.content
+                                val cfAuthenticated = verifiedContent.authenticated
                                 // The reserved push-control family stays quarantined here; the
                                 // only honest exception is a sealed epoch packet from the
                                 // pinned peer, which the push feature may import.
@@ -1120,8 +1126,7 @@ class CoreServerService : Service() {
                                 val existingMsg = chatRepository.getMessageById(messageId)
                                 if (cfContent != null && com.vladimir.messenger.data.reply.DirectReplyWire.isPacket(cfContent)) {
                                     val knownChat = chatRepository.getChatByContactId(senderId)
-                                    val authenticated = SealedWire.isSealed(parsed.content) && MessageSealer.openedByExpectedSender(parsed.content, senderId)
-                                    acknowledge = directReplies.network(senderId, knownChat?.id ?: "", messageId, cfContent, authenticated, parsed.content) == com.vladimir.messenger.data.reply.DirectReplyResult.APPLIED
+                                    acknowledge = directReplies.network(senderId, knownChat?.id ?: "", messageId, cfContent, cfAuthenticated, parsed.content) == com.vladimir.messenger.data.reply.DirectReplyResult.APPLIED
                                 } else if (existingMsg != null && cfContent != null) {
                                     Log.i(TAG, "CF duplicate skipped (already in DB): messageId=$messageId")
                                     when (val action = classifyCfDuplicate(existingMsg.isFromMe, existingMsg.senderId, existingMsg.content, senderId, cfContent, SealedWire.isSealed(parsed.content)) { MessageSealer.openedByExpectedSender(parsed.content, senderId) }) {
@@ -1172,8 +1177,8 @@ class CoreServerService : Service() {
                                         // конверта не создаётся.
                                         val knownChat = chatRepository.getChatByContactId(senderId)
                                         val isDeliveryAck = DeliveryAckWire.isPacket(cfContent)
-                                        if (isDeliveryAck && SealedWire.isSealed(parsed.content) && !MessageSealer.openedByExpectedSender(parsed.content, senderId)) return@launch
-                                        if (routeIncomingEnvelope(senderId, knownChat?.id ?: "", messageId, cfContent, SealedWire.isSealed(parsed.content) && MessageSealer.openedByExpectedSender(parsed.content, senderId))) {
+                                        if (isDeliveryAck && !cfAuthenticated) return@launch
+                                        if (routeIncomingEnvelope(senderId, knownChat?.id ?: "", messageId, cfContent, cfAuthenticated)) {
                                             Log.i(TAG, "CF service envelope handled msgId=$messageId")
                                             // Never generate an ACK-of-ACK. RelayEnvelope's own
                                             // custody receipt below remains a separate protocol.
@@ -1235,7 +1240,14 @@ class CoreServerService : Service() {
                                 // разбирается стражем, в чат ему дороги нет.
                                 val legacyMessageId = java.util.UUID.randomUUID().toString()
                                 val knownChat = chatRepository.getChatByContactId(senderId)
-                                if (routeIncomingEnvelope(senderId, knownChat?.id ?: "", legacyMessageId, parsed.raw)) {
+                                val legacy = verifyRelayContent(applicationContext, senderId, parsed.raw)
+                                if (legacy == null) {
+                                    Log.w(TAG, "unauthenticated or unopened legacy CF payload dropped sender=$senderId")
+                                    return@launch
+                                }
+                                val legacyContent = legacy.content
+                                val legacyAuthenticated = legacy.authenticated
+                                if (routeIncomingEnvelope(senderId, knownChat?.id ?: "", legacyMessageId, legacyContent, legacyAuthenticated)) {
                                     Log.i(TAG, "CF legacy service envelope handled")
                                 } else {
                                     val contact = contactRepository.getContactById(senderId)
@@ -1245,7 +1257,7 @@ class CoreServerService : Service() {
                                         chatId = chat.id,
                                         senderId = senderId,
                                         messageId = legacyMessageId,
-                                        content = parsed.raw,
+                                        content = legacyContent,
                                         timestamp = System.currentTimeMillis(),
                                         channel = MessageChannel.CF,
                                     )
@@ -1370,12 +1382,10 @@ class CoreServerService : Service() {
         }
 
         override suspend fun applyEnvelope(
-            senderId: String,
-            chatId: String,
-            messageId: String,
-            text: String, replySourceAuthenticated: Boolean,
+            senderId: String, chatId: String, messageId: String, text: String,
+            mirrorSourceAuthenticated: Boolean, replySourceAuthenticated: Boolean,
         ) {
-            applyMirrorEnvelope(senderId, chatId, messageId, text, replySourceAuthenticated)
+            applyMirrorEnvelope(senderId, chatId, messageId, text, mirrorSourceAuthenticated, replySourceAuthenticated)
         }
 
         override suspend fun onActionFromPartner(
@@ -1668,15 +1678,15 @@ class CoreServerService : Service() {
     }
 
     private suspend fun applyMirrorEnvelope(
-        senderId: String,
-        chatId: String,
-        messageId: String,
-        text: String, replySourceAuthenticated: Boolean,
+        senderId: String, chatId: String, messageId: String, text: String,
+        mirrorSourceAuthenticated: Boolean, replySourceAuthenticated: Boolean,
     ): Boolean {
-        if (deferredDelivery.routeIncoming(senderId, chatId, messageId, text, authenticated = true, fromMirror = true)) return true
+        if (rejectUnverifiedMirrorEnvelope(senderId, mirrorSourceAuthenticated)) return true
+        if (deferredDelivery.routeIncoming(senderId, chatId, messageId, text, authenticated = mirrorSourceAuthenticated, fromMirror = true)) return true
         // р244: подтверждение доставки пришло с партнёрского устройства -
         // помечаем им же и здешнюю строку (переписка общая на обеих).
         if (DeliveryAckWire.isPacket(text)) {
+            if (rejectUnauthenticatedDeliveryAck(mirrorSourceAuthenticated, senderId, "mirror")) return true
             val ackedId = DeliveryAckWire.messageId(text)
             if (ackedId != null) {
                 runCatching { markMessageDelivered(ackedId, senderId) }
@@ -1713,7 +1723,7 @@ class CoreServerService : Service() {
         // Групповой конверт: у группы один и тот же id на всех устройствах,
         // поэтому разбираем его тем же путём, что и обычное входящее.
         if (com.vladimir.messenger.data.group.GroupWire.isGroupPacket(text)) {
-            val applied = routePacket(TAG, "group") { groupRouter.routeIncoming(senderId, chatId, messageId, text) }
+            val applied = routePacket(TAG, "group") { groupRouter.routeIncoming(senderId, chatId, messageId, text, pairedMirrorSourceAuthenticated = mirrorSourceAuthenticated) }
             if (applied) Log.i(TAG, "Mirror envelope: групповой конверт применён")
             return applied
         }
@@ -1728,11 +1738,11 @@ class CoreServerService : Service() {
             Log.i(TAG, "Mirror envelope: repost from ${senderId.takeLast(8)} applied")
             return true
         }
-        if (routePacket(TAG, "deletion") { messageDeletion.routeMirrorIncoming(senderId, text) }) {
+        if (routePacket(TAG, "deletion") { messageDeletion.routeMirrorIncoming(senderId, text, authenticated = mirrorSourceAuthenticated) }) {
             Log.i(TAG, "Mirror envelope: deletion from ${senderId.takeLast(8)} applied")
             return true
         }
-        if (routePacket(TAG, "edit") { messageEdit.routeIncoming(senderId, text) }) {
+        if (routePacket(TAG, "edit") { messageEdit.routeIncoming(senderId, text, authenticated = mirrorSourceAuthenticated) }) {
             Log.i(TAG, "Mirror envelope: edit from ${senderId.takeLast(8)} applied")
             return true
         }
@@ -1809,7 +1819,7 @@ class CoreServerService : Service() {
             com.vladimir.messenger.data.group.GroupWire.isGroupPacket(text)
         ) {
             val me = RustBridge.nodeId().orEmpty()
-            runCatching { groupRouter.routeIncoming(me, groupId, "", text) }
+            runCatching { groupRouter.routeIncoming(me, groupId, "", text, senderAuthenticated = true) }
                 .onFailure { Log.w(TAG, "Mirror group packet apply failed: ${it.message}") }
             Log.i(TAG, "Mirror action: групповой конверт применён локально")
             return
@@ -2193,6 +2203,9 @@ class CoreServerService : Service() {
                     return
                 }
 
+                val sealed = SealedWire.isSealed(rawText)
+                if (shouldDropRawIngress(sealed, rawText, senderId)) return
+
                 // Pairing packets are intentionally raw and use the account routing node. Two
                 // phones of one account therefore look like "from me" here. Route this before
                 // the self-node filter; otherwise the primary silently discards the join request
@@ -2206,38 +2219,19 @@ class CoreServerService : Service() {
                     return
                 }
 
-                // ACK is intentionally a raw control packet so a receiver that
-                // learned the sender binding from the just-opened message can
-                // return it even before HELLO. Handle it before the self-node
-                // filter: mirror devices may share the routing node id, and the
-                // old order turned an ACK into an ACK-of-ACK and dropped it.
-                if (!SealedWire.isSealed(rawText) && DeliveryAckWire.isPacket(rawText)) {
-                    val ackedId = DeliveryAckWire.messageId(rawText)
-                    if (ackedId != null) {
-                        serviceScope.launch {
-                            try {
-                                val changed = markMessageDelivered(ackedId, senderId) { mirror?.publishEnvelope(senderId, chatId, messageId, rawText) }
-                                if (changed) DeliveryAckLog.noteMatched() else DeliveryAckLog.noteUnmatched(ackedId)
-                            } catch (error: Exception) {
-                                Log.w(TAG, "raw delivery ACK apply failed: ${error.message}")
-                            }
-                        }
-                    } else {
-                        Log.w(TAG, "malformed raw delivery ACK; dropped")
-                    }
-                    return
-                }
-
-                if (IncomingAckDeduplicator.acknowledgeDuplicate(senderId, messageId, rawText)) return
-
                 // р239: сообщение «от себя» (в контакты попал собственный узел, «Мой QR»
                 // можно отсканировать самому). Эхо входящим не показываем и не звоним:
                 // владелец, скрин 30.09 16:40. Своя строка уже есть как отправленная.
                 // р243: адрес из кэша зеркала (обновляется в цикле) - вызов в
                 // ядро на каждом входящем тормозил разбор очереди.
-                val sealed = SealedWire.isSealed(rawText)
                 val preopened = if (sealed) ingressStage("msg_open") { MessageSealer.open(applicationContext, rawText) } else rawText
                 if (PushControlIngress.reservedUnlessEpochAvailable(applicationContext, preopened, senderId, rawText.takeIf { sealed }) { acknowledgeEpochPacket(serviceScope, messageId, senderId) }) return
+                val senderAuthenticated = isVerifiedSender(sealed, rawText, senderId)
+                if (sealed && !senderAuthenticated) {
+                    Log.w(TAG, "sealed packet signer does not match claimed sender; dropped")
+                    return
+                }
+                if (senderAuthenticated && IncomingAckDeduplicator.acknowledgeDuplicate(senderId, messageId, rawText)) return
                 val myNodeId = com.vladimir.messenger.data.mirror.MirrorHub.nodeIdCached()
                 if (myNodeId.isNotBlank() && senderId == myNodeId) {
                     Log.w(TAG, "self-addressed packet ignored msgId=$messageId text=" + rawText.take(24))
@@ -2335,7 +2329,7 @@ class CoreServerService : Service() {
                 // узнаём и помечаем своё сообщение доставленным. Строка служебная;
                 // raw ACKs разобраны выше, здесь остаются legacy sealed.
                 if (DeliveryAckWire.isPacket(text)) {
-                    val ackedId = DeliveryAckWire.messageId(text)?.takeIf { !sealed || MessageSealer.openedByExpectedSender(rawText, senderId) }
+                    val ackedId = DeliveryAckWire.messageId(text)?.takeIf { senderAuthenticated }
                     if (ackedId != null) {
                         // The partner can still have the row when this device does not.
                         serviceScope.launch {
@@ -2453,7 +2447,7 @@ class CoreServerService : Service() {
                         return
                     }
 
-                    if (ingressStage("msg_group") { groupRouter.routeIncoming(senderId, chatId, messageId, text) }) {
+                    if (ingressStage("msg_group") { groupRouter.routeIncoming(senderId, chatId, messageId, text, senderAuthenticated = senderAuthenticated) }) {
                         try {
                             IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                             Log.i(TAG, "Group packet ACK sent for msgId=$messageId")
@@ -2489,7 +2483,7 @@ class CoreServerService : Service() {
                     // Раунд 135: «удали у всех» в личном чате - конверт
                     // APUDEL1 разбирается до сохранения, в переписку ему
                     // дороги нет (как у реакций).
-                    if (messageDeletion.routeIncoming(senderId, text, sealed && MessageSealer.openedByExpectedSender(rawText, senderId))) {
+                    if (messageDeletion.routeIncoming(senderId, text, senderAuthenticated)) {
                         try {
                             IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText)
                         } catch (e: Exception) {
@@ -2500,7 +2494,7 @@ class CoreServerService : Service() {
 
                     // Правка своего сообщения (APUEDIT1): применяется к
                     // строке автора, в переписку служебной строкой не идёт.
-                    if (messageEdit.routeIncoming(senderId, text)) {
+                    if (messageEdit.routeIncoming(senderId, text, authenticated = senderAuthenticated)) {
                         try { IncomingAckDeduplicator.sendDeliveryAck(messageId, senderId, rawText) }
                         catch (e: Exception) { Log.w(TAG, "Edit packet ACK failed: " + e.message) }
                         return

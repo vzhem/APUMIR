@@ -21,6 +21,16 @@ object OutgoingPayloadPolicy {
         return result.takeIf { SealedWire.decode(it) != null }
     }
 
+    /**
+     * Unsealed media fallback is limited to call audio frames whose payloads are
+     * already authenticated with the per-call AEAD key. Call signalling remains
+     * sealed; its offer/accept establishes that key.
+     */
+    fun isEncryptedCallMedia(text: String): Boolean = CallWire.isEncryptedMediaPacket(text)
+
+    fun allowsUnsealedTransport(text: String): Boolean =
+        isPublicControl(text) || isEncryptedCallMedia(text)
+
     fun isPublicControl(text: String): Boolean = when {
         ContactResetWire.isPacket(text) -> ContactResetWire.parse(text) != null
         DeviceProfileAnchor.Wire.isPacket(text) ->

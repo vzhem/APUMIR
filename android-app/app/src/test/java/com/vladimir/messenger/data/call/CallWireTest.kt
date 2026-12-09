@@ -14,6 +14,29 @@ class CallWireTest {
     private val key = ByteArray(16) { it.toByte() }
 
     @Test
+    fun onlyAuthenticatedFallbackAudioRefreshesCallActivity() {
+        assertTrue(CallWire.isEncryptedMediaPacket(buildAudio()))
+        assertTrue(CallWire.isEncryptedMediaPacket(buildAudioBatch()))
+        assertFalse(CallWire.isEncryptedMediaPacket(CallWire.buildRing(callId)))
+        assertFalse(CallWire.isEncryptedMediaPacket("APUCALL1|ab|broken"))
+
+        assertFalse(CallWire.shouldCountFallbackMediaActivity(audioChannelOpen = true, authenticatedFrame = true))
+        assertFalse(CallWire.shouldCountFallbackMediaActivity(audioChannelOpen = false, authenticatedFrame = false))
+        assertTrue(CallWire.shouldCountFallbackMediaActivity(audioChannelOpen = false, authenticatedFrame = true))
+
+        assertTrue(isFreshCallMediaSequence(seq = 5, expectedSeq = -1, bufferedSeqs = emptySet()))
+        assertFalse(isFreshCallMediaSequence(seq = 5, expectedSeq = -1, bufferedSeqs = setOf(5)))
+        assertFalse(isFreshCallMediaSequence(seq = 4, expectedSeq = 5, bufferedSeqs = emptySet()))
+    }
+
+    private fun buildAudio(): String = CallWire.buildAudio(callId, 1, 10, ByteArray(32) { 1 })
+
+    private fun buildAudioBatch(): String = CallWire.buildAudioBatch(
+        callId,
+        listOf(CallWire.Packet.Audio(callId, 1, 10, ByteArray(32) { 1 })),
+    )
+
+    @Test
     fun offerRoundTrip() {
         val text = CallWire.buildOffer(
             callId = callId,

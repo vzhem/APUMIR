@@ -134,6 +134,14 @@ class SettingsStyleTest(unittest.TestCase):
         """
         premium = source("components/ApuPremium.kt")
         logs = source("components/ApuDiagnosticsUi.kt")
+        shared_theme = source("theme/Color.kt")
+        app_theme = source("theme/Theme.kt")
+        self.assertIn("primary             = ApuBrandGold", app_theme)
+        self.assertIn("onPrimary           = GoldOnLight", app_theme)
+        self.assertIn("primary             = ApuBrandGold", app_theme)
+        self.assertIn("onPrimary           = GoldOnDark", app_theme)
+        self.assertEqual(hex_color(premium, "ApuGold"), hex_color(shared_theme, "ApuBrandGold"))
+        self.assertEqual(hex_color(premium, "ApuGoldInk"), hex_color(shared_theme, "ApuBrandGoldInk"))
         pairs = (
             ("ApuGold", "DiagGold"),
             ("ApuGoldLight", "DiagGoldLight"),
@@ -227,10 +235,11 @@ class SettingsStyleTest(unittest.TestCase):
 
     def test_fixed_surface_palette_is_readable_in_day_and_night(self):
         shared = source("components/ApuSettingsUi.kt")
-        self.assertIn("primary = ApuBubbleAccentColor", shared)
+        self.assertIn("primary = ApuGold", shared)
+        self.assertIn("onPrimary = ApuGoldInk", shared)
         self.assertIn("onSurface = ApuBubbleTextColor", shared)
         self.assertIn("onSurfaceVariant = ApuBubbleMutedColor", shared)
-        self.assertIn("surfaceTint = ApuBubbleAccentColor", shared)
+        self.assertIn("surfaceTint = ApuGold", shared)
         self.assertIn("outlineVariant = ApuBubbleAccentColor.copy(alpha = 0.16f)", shared)
         # Reuse the existing measured palette checker, not a second palette definition.
         spec = importlib.util.spec_from_file_location("chat_style", ROOT / "scripts/ci/check-chat-style.py")

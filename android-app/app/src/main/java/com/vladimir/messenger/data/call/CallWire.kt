@@ -184,6 +184,16 @@ object CallWire {
     fun isCallPacket(text: String?): Boolean =
         text != null && text.length <= MAX_ENVELOPE_CHARS && text.startsWith("$PREFIX|")
 
+    /** Only strictly parsed AEAD-protected audio data may use the unsealed media fallback. */
+    fun isEncryptedMediaPacket(text: String?): Boolean = when (parse(text)) {
+        is Packet.Audio, is Packet.AudioBatch -> true
+        else -> false
+    }
+
+    /** A fallback frame refreshes call liveness only after call-key authentication. */
+    internal fun shouldCountFallbackMediaActivity(audioChannelOpen: Boolean, authenticatedFrame: Boolean): Boolean =
+        !audioChannelOpen && authenticatedFrame
+
     // ── Сборка ──────────────────────────────────────────────────────────────
 
     fun buildOffer(

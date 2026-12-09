@@ -59,7 +59,7 @@ val ApuBubbleSurfaceColor: Color = Color(0xFFF5F7FA).copy(alpha = 0.92f)
 val ApuBubbleShape = RoundedCornerShape(18.dp)
 
 /** Читаемые на светлом пузыре акценты и ссылки, в том числе в ночной теме. */
-val ApuBubbleAccentColor: Color = Color(0xFF7A5A10)
+val ApuBubbleAccentColor: Color = Color(0xFF8A5A00)
 val ApuBubbleLinkColor: Color = Color(0xFF004782)
 
 /** Единая подложка шапок, сообщений, вложений и карточек. */

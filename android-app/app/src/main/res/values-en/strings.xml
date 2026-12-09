@@ -185,7 +185,7 @@
     <string name="settings_share_profile">Share profile</string>
     <string name="settings_share_profile_hint">Send a link so others can add you as a contact</string>
     <string name="settings_ranks">Ranks and perks</string>
-    <string name="settings_ranks_hint">What unlocks with hearts and confirmed invitations</string>
+    <string name="settings_ranks_hint">What unlocks with hearts, invitations, and pet levels</string>
     <string name="settings_item_profile">Profile</string>
     <string name="settings_item_profile_hint">Name, username, my QR code and invitations</string>
     <string name="settings_font_size">Text size</string>
@@ -498,9 +498,9 @@
     <string name="rank_your_rank">your rank</string>
     <string name="rank_invite_friend">Invite a friend</string>
     <string name="rank_invite_body">Send a link to a friend. After the invitation is confirmed, the game gets 1,000 hearts — the equivalent of one rank step.</string>
-    <string name="rank_grows_title">Your rank grows with hearts and invitations</string>
+    <string name="rank_grows_title">Your rank grows with hearts, invitations, and your pet</string>
     <string name="rank_benefits_title">Ranks and perks</string>
-    <string name="rank_feature_locked">%1$s opens at the “%2$s” rank — that takes %3$d confirmed invitations. Confirmed so far: %4$d.</string>
+    <string name="rank_feature_locked">%1$s opens at the “%2$s” rank — it requires %3$d rank units. Current total: %4$d.</string>
     <!-- Согласие на языковой пакет -->
     <string name="translate_consent_title">Download language pack?</string>
     <string name="translate_consent_body">Translation needs Google language packs (about 30 MB per language). They download once, when text in a new language appears. Message text is not sent to any server.</string>
@@ -655,6 +655,7 @@
     <string name="channel_attach_poll">Attach poll</string>
     <!-- Group chat -->
     <string name="group_chat_manage">Manage group</string>
+    <string name="group_avatar_view">View group photo</string>
     <string name="group_new_topic">New topic</string>
     <string name="group_message_placeholder">Message</string>
     <string name="group_edit_topic">Edit topic</string>
@@ -1720,12 +1721,12 @@
     <string name="ch_photo_index">Photo %1$d</string>
     <string name="ch_more_photos">More photos (%1$d/%2$d)</string>
     <string name="rank_confirmed_friends">Confirmed friends: %1$d</string>
-    <string name="rank_to_vip">Invitations left to VIP: %1$d</string>
+    <string name="rank_to_vip">Rank units left to VIP: %1$d</string>
     <string name="rank_promo_chip">promo code +%1$d</string>
     <string name="rank_total_qualified">Total toward rank: %1$d</string>
     <string name="rank_ahead">To rank “%1$s”</string>
     <string name="rank_needed_chip">%1$d left</string>
-    <string name="rank_need_invites">Invitations needed: %1$d</string>
+    <string name="rank_need_invites">Rank units needed: %1$d</string>
     <string name="rank_promo_hint">Have a promo code? Enter it and %1$d confirmed friends will be added to your rank.</string>
     <string name="pps_online_short">online</string>
     <string name="pps_offline_short">offline</string>
@@ -2640,4 +2641,38 @@ The file is not on this phone</string>
     <string name="contacts_no_vip">No VIP contacts</string>
     <string name="profile_qr_install_hint">If APU is not installed, scan with your camera and download the app. After installation, scan this code again in APU to add the contact.</string>
     <string name="profile_qr_unavailable">The profile QR code is not available yet. Wait for the app to start and try again.</string>
+
+    <!-- Pet progression -->
+    <string name="pet_title">My pet</string>
+    <string name="pet_name_ginger">Ginger cat</string>
+    <string name="pet_name_sunbeam">Sunbeam</string>
+    <string name="pet_name_dragon">Sky dragon</string>
+    <string name="pet_level">Level %1$d of %2$d</string>
+    <string name="pet_section_title">Pet and ranks</string>
+    <string name="pet_enabled_bonus">Feature enabled · rank bonus: +%1$d</string>
+    <string name="pet_disabled_bonus">Disabled · earned rank bonus of +%1$d is retained</string>
+    <string name="pet_disabled_prompt">Disabled · enable your pet to start earning points</string>
+    <string name="pet_progress_rules">Every 100 points unlocks a level. Each new level adds +1 to your rank.</string>
+    <string name="pet_progress_max">%1$d / %2$d points · maximum level reached</string>
+    <string name="pet_progress_next">%1$d / 100 to next level · %2$d points total</string>
+    <string name="pet_level_badge">Lvl. %1$d</string>
+    <string name="pet_daily_title">Today’s task</string>
+    <string name="pet_daily_description">Send a message to three different friends to earn 1 pet point.</string>
+    <string name="pet_daily_done">Completed today — +1 point</string>
+    <string name="pet_daily_counter">Different friends: %1$d / %2$d</string>
+    <string name="pet_daily_enable_hint">Enable your pet first to count this task.</string>
+    <string name="pet_choose_title">Choose your pet</string>
+    <string name="pet_local_progress">Progress and selection are stored only on this device.</string>
+    <string name="pet_selected">Your pet</string>
+    <string name="pet_choose_hint">Tap to select</string>
+    <string name="pet_selected_description">Selected pet</string>
+    <string name="pet_choose_description">Open pet selection</string>
+    <string name="pet_turn_off">Turn pet off</string>
+    <string name="pet_turn_on">Turn pet on</string>
+    <string name="pet_rank_entry_title">My pet</string>
+    <string name="pet_rank_entry_description">Tasks, points, and three levels that raise your rank</string>
+    <string name="pet_rank_entry_open">Open pet</string>
+    <string name="pet_levels_intro">Each level unlocks a new pet. You can choose from the pets you have unlocked.</string>
+    <string name="pet_unlock_level">Unlocks at level %1$d</string>
+    <string name="pet_available_select">Unlocked · tap to select</string>
 </resources>

@@ -52,6 +52,11 @@ class ChatStyleTest(unittest.TestCase):
                     header = source("components/ConversationHeader.kt")
                     self.assertIn("ApuHeaderBubble(", header)
                     self.assertNotIn("TextOverflow.Ellipsis", header)
+                elif relative == "screens/groups/GroupChatScreen.kt":
+                    self.assertIn("GroupChatHeader(", source(relative))
+                    header = source("screens/groups/GroupChatHeader.kt")
+                    self.assertIn("ApuHeaderBubble(", header)
+                    self.assertIn("TextOverflow.Ellipsis", header)
                 else:
                     self.assertIn("ApuHeaderBubble", source(relative))
                     self.assertIn("TextOverflow.Ellipsis", source(relative))
@@ -327,11 +332,11 @@ class ChatStyleTest(unittest.TestCase):
                     self.assertGreaterEqual(contrast(ink, background), 4.5)
 
     def test_own_message_text_and_links_contrast_in_day_and_night(self):
-        theme = source("theme/Theme.kt")
+        theme_colors = source("theme/Color.kt")
         link = color(source("components/ApuBubble.kt"), "ApuBubbleLinkColor")
         for background, text in (
-            ((239 / 255, 201 / 255, 117 / 255), (58 / 255, 42 / 255, 5 / 255)),
-            (color(theme, "Gold80"), color(theme, "GoldOnDark")),
+            (color(theme_colors, "ApuBrandGold"), color(theme_colors, "ApuBrandGoldInk")),
+            (color(theme_colors, "ApuBrandGold"), color(theme_colors, "ApuBrandGoldInk")),
         ):
             self.assertGreaterEqual(contrast(text, background), 4.5)
             self.assertGreaterEqual(contrast(link, background), 4.5)

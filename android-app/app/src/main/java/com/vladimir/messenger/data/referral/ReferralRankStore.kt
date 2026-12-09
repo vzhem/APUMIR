@@ -3,9 +3,10 @@ package com.vladimir.messenger.data.referral
 import android.content.Context
 import com.vladimir.messenger.BuildConfig
 import com.vladimir.messenger.data.heartgame.HeartGameStore
+import com.vladimir.messenger.data.pet.PetProgressStore
 import com.vladimir.messenger.data.rank.RankProgressPolicy
 
-/** Local read boundary for qualified-direct-referral entitlements. */
+/** Local rank-unit calculation and read boundary for referral entitlements. */
 object ReferralRankStore {
 
     /**
@@ -38,21 +39,32 @@ object ReferralRankStore {
      * ранга. Подтверждённые приглашения заранее превращаются в такие же
      * сердечки в [HeartGameStore], поэтому здесь они не прибавляются второй раз.
      * Промокод остаётся отдельным бонусом к рангу и не притворяется игровыми
-     * сердечками или приглашённым человеком.
+     * сердечками или приглашённым человеком. Заработанные уровни питомца также
+     * добавляются к ранговым единицам, но не к счётчику настоящих приглашений.
      */
-    fun qualifiedDirectCount(context: Context): Int {
+    fun qualifiedDirectCount(context: Context): Int =
+        (rankUnitsWithoutPet(context) + PetProgressStore.rankBonus(context.applicationContext))
+            .coerceAtMost(MAX_SUPPORTED_COUNT)
+
+    /**
+     * Existing peer-rank packets carry the established heart/referral/promo
+     * total. Keep pet progress local and out of that wire until a separate sync
+     * format is agreed.
+     */
+    fun rankUnitsWithoutPet(context: Context): Int {
         val app = context.applicationContext
-        if (BuildConfig.DEBUG) {
-            val override = app.getSharedPreferences(TEST_PREFS, Context.MODE_PRIVATE)
-                .getInt(TEST_OVERRIDE, -1)
-            if (override >= 0) return override.coerceAtMost(MAX_SUPPORTED_COUNT)
+        val debugOverride = if (BuildConfig.DEBUG) {
+            app.getSharedPreferences(TEST_PREFS, Context.MODE_PRIVATE)
+                .getInt(TEST_OVERRIDE, -1).takeIf { it >= 0 }
+        } else null
+        return debugOverride?.coerceAtMost(MAX_SUPPORTED_COUNT) ?: run {
+            val earned = qualifiedDirectCountIn(context, REAL_PREFS)
+            val promo = PromoCodes.bonus(context)
+            val heartScore = runCatching {
+                HeartGameStore.ownId()?.let { HeartGameStore.score(app, it) }
+            }.getOrNull() ?: RankProgressPolicy.referralBonusHearts(earned)
+            RankProgressPolicy.rankUnits(heartScore, promo)
         }
-        val earned = qualifiedDirectCountIn(context, REAL_PREFS)
-        val promo = PromoCodes.bonus(context)
-        val heartScore = runCatching {
-            HeartGameStore.ownId()?.let { HeartGameStore.score(app, it) }
-        }.getOrNull() ?: RankProgressPolicy.referralBonusHearts(earned)
-        return RankProgressPolicy.rankUnits(heartScore, promo)
     }
 
     /** Только настоящие приглашения, без промо-бонуса - для честной статистики. */

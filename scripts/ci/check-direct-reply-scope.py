@@ -213,7 +213,8 @@ class DirectReplyScopeTest(unittest.TestCase):
         cf = service[service.index("is RelayEnvelope.Parsed.Message ->"):service.index("is RelayEnvelope.Parsed.Other ->")]
         self.assertLess(cf.index("DirectReplyWire.isPacket(cfContent)"), cf.index("else if (existingMsg != null && cfContent != null)"))
         self.assertIn("MessageSealer.openedByExpectedSender(parsed.content, senderId)", cf)
-        self.assertIn("cfContent, authenticated, parsed.content)", cf)
+        self.assertIn("cfContent, cfAuthenticated, parsed.content)", cf)
+        self.assertIn("val cfAuthenticated = verifiedContent.authenticated", cf)
         self.assertIn("== com.vladimir.messenger.data.reply.DirectReplyResult.APPLIED", cf)
         mirror = (BASE / "data/mirror/MirrorSync.kt").read_text(encoding="utf-8")
         self.assertIn('"env", "reply2" ->', mirror)

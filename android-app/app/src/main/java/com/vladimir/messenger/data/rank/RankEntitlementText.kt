@@ -19,8 +19,8 @@ import com.vladimir.messenger.data.file.FileTransferRankPolicy
 object RankEntitlementText {
 
     /**
-     * «Отправка видео открывается с ранга «Проводник» — это 10 подтверждённых
-     * приглашений. Сейчас подтверждено: 3.»
+     * «Отправка видео открывается с ранга «Проводник» — нужно 10 ранговых
+     * единиц. Сейчас: 3.»
      */
     fun locked(context: Context, qualifiedDirectReferrals: Int, capability: RankCapability): String =
         context.getString(

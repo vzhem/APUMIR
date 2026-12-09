@@ -721,7 +721,6 @@ class ChatDetailViewModel @Inject constructor(
         if (text.isEmpty()) return
         // Черновик снимаем ДО отправки: экран закроют раньше ответа - колбэк успеха уже не выполнится.
         saveDraft("")
-
         viewModelScope.launch {
             _uiState.update { it.copy(isSending = true, inputText = "") }
 
@@ -738,7 +737,7 @@ class ChatDetailViewModel @Inject constructor(
                 reply,
             )
                 .onSuccess {
-                    publishTyping(false) // р235: сообщение ушло - «печатает…» гаснет
+                    publishTyping(false).also { com.vladimir.messenger.data.pet.PetProgressStore.recordSuccessfulFriendMessage(appContext, peerId) }
                     _uiState.update { it.copy(
                         isSending      = false,
                         scrollToBottom = true,

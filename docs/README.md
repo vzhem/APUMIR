@@ -90,6 +90,7 @@
 | [`SCHEDULED_SEND_DATE_TIME.md`](SCHEDULED_SEND_DATE_TIME.md) | Произвольная дата и время отправки |
 | [`SECURE_FILE_TRANSFER.md`](SECURE_FILE_TRANSFER.md) | Безопасная передача файлов |
 | [`SECURITY_RESILIENCE_TEST_PLAN.md`](SECURITY_RESILIENCE_TEST_PLAN.md) | План проверок против спама и DoS |
+| [`SECURITY_THREAT_MODEL.md`](SECURITY_THREAT_MODEL.md) | Карта угроз APU: поверхности атак, возможный ущерб, видимые барьеры и приоритеты проверки |
 | [`SIGNING_KEY_ROTATION.md`](SIGNING_KEY_ROTATION.md) | Смена ключа подписи APK |
 | [`SPLASH_DIGITAL_CORE.md`](SPLASH_DIGITAL_CORE.md) | Заставка цифрового ядра |
 | [`STORY_EDITOR_MULTILINE.md`](STORY_EDITOR_MULTILINE.md) | Многострочный редактор историй |

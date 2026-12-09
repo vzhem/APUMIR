@@ -16,7 +16,7 @@ internal fun canAcknowledgeCfDuplicate(
     claimedSender: String,
     sealed: Boolean,
     openedByExpectedSender: () -> Boolean,
-): Boolean = !isOutgoing && storedSender == claimedSender && (!sealed || openedByExpectedSender())
+): Boolean = !isOutgoing && storedSender == claimedSender && sealed && openedByExpectedSender()
 
 /** Distinguish a repeated text from either a current or accidentally stored ACK. */
 internal sealed interface CfDuplicateAction {
@@ -38,8 +38,14 @@ internal fun classifyCfDuplicate(
         return CfDuplicateAction.Ignore
     }
     val ackText = if (DeliveryAckWire.isPacket(incomingText)) incomingText else storedText
-    return if (DeliveryAckWire.isPacket(ackText)) CfDuplicateAction.ApplyAck(DeliveryAckWire.messageId(ackText))
-    else CfDuplicateAction.AcknowledgeText
+    if (DeliveryAckWire.isPacket(ackText)) {
+        // Unlike ordinary duplicate text, a delivery ACK changes sender state
+        // and releases custody. Require the sealed frame's signer to match the
+        // claimed sender even for a previously stored legacy ACK row.
+        if (!sealed || !openedByExpectedSender()) return CfDuplicateAction.Ignore
+        return CfDuplicateAction.ApplyAck(DeliveryAckWire.messageId(ackText))
+    }
+    return CfDuplicateAction.AcknowledgeText
 }
 
 /**
@@ -71,8 +77,7 @@ internal suspend fun storedIncomingText(
 /**
  * The legacy mesh receipt may clean copies on old peers, so an existing row is
  * not enough: the just-opened envelope must also match its claimed sender.
- * This is only a node-ID check, not proof against an unpinned legacy identity.
- * Ordinary compatible ACKs remain available for an unsealed/legacy message.
+ * Unsealed/legacy messages do not authorize an ACK or custody cleanup.
  */
 internal suspend fun acknowledgeStoredIncomingText(
     messageId: String,
@@ -85,7 +90,8 @@ internal suspend fun acknowledgeStoredIncomingText(
     sendAck: (Boolean) -> Unit,
 ): Boolean {
     if (!storedIncomingText(messageId, senderId, chatId, inserted, serviceFrame, load)) return false
-    sendAck(openedByExpectedSender())
+    if (!openedByExpectedSender()) return false
+    sendAck(true)
     return true
 }
 

@@ -3456,6 +3456,7 @@ class GroupRepository(
 
             is GroupWire.Packet.TopicCreated -> {
                 if (groupDao.getMember(packet.groupId, me) == null) return
+                if (!canManageGroupTopics(groupDao, packet.groupId, senderId)) return
                 if (groupDao.getTopicById(packet.topicId) != null) return
                 groupDao.insertTopic(
                     GroupTopicEntity(
@@ -3663,10 +3664,10 @@ class GroupRepository(
             }
 
             is GroupWire.Packet.GroupInfo -> {
-                // Карточку принимаем только от владельца группы.
-                if (packet.ownerId != senderId) return
                 val current = groupDao.getGroupById(packet.groupId)
-                if (current == null) {
+                if (applyDelegatedGroupProfile(groupDao, packet, senderId, current, ::effectiveMemberMask)) return
+                val currentGroup = current
+                if (currentGroup == null) {
                     // Группы ещё нет - вставляем. Конфликта нет, каскада нет.
                     groupDao.insertGroup(
                         GroupEntity(
@@ -3687,7 +3688,7 @@ class GroupRepository(
                     // участников и темы каскадом по внешнему ключу.
                     groupDao.updateGroupFromOwner(
                         groupId = packet.groupId,
-                        title = packet.title.ifBlank { current.title },
+                        title = packet.title.ifBlank { currentGroup.title },
                         about = packet.about,
                         inviteSlug = packet.inviteSlug,
                         isPublic = packet.isPublic,
@@ -3867,22 +3868,15 @@ class GroupRepository(
             }
 
             is GroupWire.Packet.TopicsRequest -> {
-                val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (group.ownerId != me) return
-                if (groupDao.getMember(packet.groupId, senderId) == null) return
-                // Вместе с темами шлём карточку: просивший мог не получить и её
-                // (пустая группа без названия). Пакет маленький, а один ответ
-                // закрывает сразу обе дыры.
-                infoResync.sendGroupInfo(group, senderId)
-                infoResync.sendTopics(packet.groupId, senderId)
-                Log.i(TAG, "topics sent on request group=${packet.groupId} to=$senderId")
+                answerTopicsRequest(groupDao, infoResync, packet, senderId, me, ::effectiveMemberMask)
             }
 
             is GroupWire.Packet.Topics -> {
-                // Список тем приходит новому участнику от владельца группы.
-                val group = groupDao.getGroupById(packet.groupId)
-                if (group == null || group.ownerId != senderId) return
+                // Список тем может дослать любой участник: это помогает после
+                // одобрения заявки, если владелец был недоступен для синхронизации.
+                val group = groupDao.getGroupById(packet.groupId) ?: return
                 if (groupDao.getMember(packet.groupId, me) == null) return
+                if (!canManageGroupTopics(groupDao, packet.groupId, senderId)) return
                 val now = clock()
                 packet.entries.forEach { entry ->
                     if (groupDao.getTopicById(entry.topicId) == null) {
@@ -4816,7 +4810,12 @@ class GroupRepository(
         if (!GroupPermissions.canChangeInfo(member.role, member.permissions, effectiveMemberMask(group))) {
             return Result.failure(SecurityException("Нет права менять информацию о группе"))
         }
-        groupDao.updateGroupProfile(groupId, clean.take(MAX_TITLE_CHARS), about.trim().take(MAX_ABOUT_CHARS))
+        val cleanAbout = about.trim().take(MAX_ABOUT_CHARS)
+        val cleanTitle = clean.take(MAX_TITLE_CHARS)
+        groupDao.updateGroupProfile(groupId, cleanTitle, cleanAbout)
+        broadcastGroupProfileUpdate(group, cleanTitle, cleanAbout) { id, envelope, excludeSelf ->
+            broadcast(id, envelope, excludeSelf)
+        }
         return Result.success(Unit)
     }
 

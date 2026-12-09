@@ -60,9 +60,10 @@ class ChatClearDelivery @Inject constructor(
             protocol.receive(peer, authenticated, text)
         }
 
-    /** Mirror frames are authenticated by the paired-device channel; never ACK a peer from the mirror. */
-    internal suspend fun routeMirrorIncoming(peer: String, text: String): Boolean {
+    /** A mirror body’s peer field is only a claim; apply controls only with verified source provenance. */
+    internal suspend fun routeMirrorIncoming(peer: String, text: String, authenticated: Boolean = false): Boolean {
         if (!ChatClearWire.isControl(text)) return false
+        if (!authenticated) return true
         val ack = ChatClearWire.decodeAck(text)
         if (ack != null) acknowledge(peer, true, ack)
         else ChatClearWire.decode(text)?.let { apply.apply(peer, it) }
