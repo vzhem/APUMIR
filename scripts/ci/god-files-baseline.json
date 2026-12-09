@@ -15,7 +15,7 @@
     "android-app/app/src/main/java/com/vladimir/messenger/service/CoreServerService.kt": 2969,
     "android-app/app/src/main/java/com/vladimir/messenger/ui/components/AnimatedTopicIcon.kt": 1562,
     "android-app/app/src/main/java/com/vladimir/messenger/ui/components/ApuDiagnosticsUi.kt": 1239,
-    "android-app/app/src/main/java/com/vladimir/messenger/ui/screens/channels/ChannelScreen.kt": 1615,
+    "android-app/app/src/main/java/com/vladimir/messenger/ui/screens/channels/ChannelScreen.kt": 1602,
     "android-app/app/src/main/java/com/vladimir/messenger/ui/screens/chat/ChatDetailScreen.kt": 1211,
     "android-app/app/src/main/java/com/vladimir/messenger/ui/screens/chat/ChatDetailViewModel.kt": 1744,
     "android-app/app/src/main/java/com/vladimir/messenger/ui/screens/chat/ChatListScreen.kt": 1625,

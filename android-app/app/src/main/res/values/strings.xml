@@ -750,6 +750,7 @@
     <!-- Групповой чат -->
     <string name="group_chat_manage">Управление группой</string>
     <string name="group_avatar_view">Открыть фото группы</string>
+    <string name="avatar_photo_view">Открыть фото аватара</string>
     <string name="group_new_topic">Новая тема</string>
     <string name="group_message_placeholder">Сообщение</string>
     <string name="group_edit_topic">Редактирование темы</string>

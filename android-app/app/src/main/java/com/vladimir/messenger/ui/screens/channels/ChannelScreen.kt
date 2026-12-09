@@ -43,7 +43,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -237,19 +236,7 @@ fun ChannelScreen(
                         onClick = if (uiState.canPost) ({ onOpenAdmin(uiState.channelId) }) else null,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            val avatars by com.vladimir.messenger.ui.theme.AvatarStore.avatars
-                                .collectAsStateWithLifecycle()
-                            val avatar = com.vladimir.messenger.ui.components.AvatarBitmaps
-                                .rememberAvatar(avatars["g:${uiState.channelId}"])
-                            if (avatar != null) {
-                                androidx.compose.foundation.Image(
-                                    bitmap = avatar.asImageBitmap(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(34.dp).clip(CircleShape),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            }
+                            ChannelHeaderAvatar(uiState.channelId)
                             Column(Modifier.weight(1f, fill = false)) {
                                 Text(
                                     uiState.channel?.title ?: stringResource(R.string.contacts_channel),

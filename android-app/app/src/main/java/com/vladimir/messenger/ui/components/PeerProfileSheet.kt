@@ -125,29 +125,36 @@ fun PeerProfileSheet(
                 // Аватар: присланная картинка, иначе буквы имени на круге.
                 // У элиты вокруг него объёмное золотое кольцо — то же, что в
                 // списке чатов и в сообщениях групп.
-                PeerAvatar(
-                    name = name,
-                    avatarB64 = avatars[contactId],
-                    vip = vip,
-                    size = 88.dp,
-                    peerId = contactId,
-                    playVideo = true,
-                    modifier = Modifier.then(
-                        if (onStoryClick != null) {
-                            Modifier.border(3.dp, if (unseenStory) Color(0xFFE6BE70) else Color(0xFF84909F), CircleShape)
-                                .clickable(onClickLabel = stringResource(R.string.story_open), onClick = onStoryClick)
-                                .padding(5.dp)
-                        } else if (vip) {
-                            Modifier
-                        } else {
-                            Modifier.border(
-                                width = 2.dp,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                shape = CircleShape,
-                            )
-                        },
-                    ),
-                )
+                val avatarPhoto = avatars[contactId]
+                val hasPhoto = AvatarBitmaps.rememberAvatar(avatarPhoto) != null
+                AvatarPhotoPreview(avatarPhoto.takeIf { hasPhoto }) { previewTap ->
+                    val storyTap = if (!hasPhoto && onStoryClick != null) {
+                        Modifier.clickable(onClickLabel = stringResource(R.string.story_open), onClick = onStoryClick)
+                    } else Modifier
+                    PeerAvatar(
+                        name = name,
+                        avatarB64 = avatarPhoto,
+                        vip = vip,
+                        size = 88.dp,
+                        peerId = contactId,
+                        playVideo = true,
+                        modifier = previewTap.then(
+                            if (onStoryClick != null) {
+                                Modifier.border(3.dp, if (unseenStory) Color(0xFFE6BE70) else Color(0xFF84909F), CircleShape)
+                                    .then(storyTap)
+                                    .padding(5.dp)
+                            } else if (vip) {
+                                Modifier
+                            } else {
+                                Modifier.border(
+                                    width = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                    shape = CircleShape,
+                                )
+                            },
+                        ),
+                    )
+                }
 
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {

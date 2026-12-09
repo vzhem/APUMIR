@@ -656,6 +656,7 @@
     <!-- Group chat -->
     <string name="group_chat_manage">Manage group</string>
     <string name="group_avatar_view">View group photo</string>
+    <string name="avatar_photo_view">View avatar photo</string>
     <string name="group_new_topic">New topic</string>
     <string name="group_message_placeholder">Message</string>
     <string name="group_edit_topic">Edit topic</string>
