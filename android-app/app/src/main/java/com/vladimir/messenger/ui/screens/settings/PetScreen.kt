@@ -192,9 +192,16 @@ fun PetScreen(onBackClick: () -> Unit) {
                     }
                 }
                 item {
-                    Text(stringResource(R.string.pet_choose_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.pet_levels_intro), style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.pet_local_progress), style = MaterialTheme.typography.bodySmall)
+                    ApuSettingsCard {
+                        Column(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(stringResource(R.string.pet_choose_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.pet_levels_intro), style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.pet_local_progress), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
                 items(petOptions.size) { index ->
                     val option = petOptions[index]
