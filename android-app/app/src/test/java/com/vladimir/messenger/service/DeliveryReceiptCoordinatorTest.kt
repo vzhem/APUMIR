@@ -93,7 +93,7 @@ class DeliveryReceiptCoordinatorTest {
                      sender: String = "pk_sender", sealed: Boolean = true, signerMatches: Boolean = true) =
             classifyCfDuplicate(outgoing, sender, stored, "pk_sender", incoming, sealed) { signerMatches }
         assertEquals(CfDuplicateAction.AcknowledgeText, classify("stored text", "repeat text"))
-        assertEquals(CfDuplicateAction.AcknowledgeText, classify("stored text", "repeat text", sealed = false, signerMatches = false))
+        assertEquals(CfDuplicateAction.Ignore, classify("stored text", "repeat text", sealed = false, signerMatches = false))
         assertEquals(CfDuplicateAction.Ignore, classify("stored text", "repeat text", outgoing = true))
         assertEquals(CfDuplicateAction.Ignore, classify("stored text", "repeat text", sender = "pk_other"))
         assertEquals(CfDuplicateAction.Ignore, classify("stored text", "repeat text", signerMatches = false))
