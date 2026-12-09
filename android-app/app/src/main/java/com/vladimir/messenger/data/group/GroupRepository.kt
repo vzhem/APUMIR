@@ -3456,8 +3456,7 @@ class GroupRepository(
 
             is GroupWire.Packet.TopicCreated -> {
                 if (groupDao.getMember(packet.groupId, me) == null) return
-                val sender = groupDao.getMember(packet.groupId, senderId) ?: return
-                if (sender.isBanned || !GroupPermissions.canManageTopics(sender.role, sender.permissions)) return
+                if (!canManageGroupTopics(groupDao, packet.groupId, senderId)) return
                 if (groupDao.getTopicById(packet.topicId) != null) return
                 groupDao.insertTopic(
                     GroupTopicEntity(
@@ -3666,24 +3665,7 @@ class GroupRepository(
 
             is GroupWire.Packet.GroupInfo -> {
                 val current = groupDao.getGroupById(packet.groupId)
-                if (packet.ownerId != senderId) {
-                    // Участники с правом «изменять информацию» могут помочь
-                    // доставить переименование на пропустивший телефон. От них
-                    // принимаем только профильные поля: публичность, темы,
-                    // приглашение и владелец остаются решением владельца.
-                    val sender = groupDao.getMember(packet.groupId, senderId) ?: return
-                    if (current == null || sender.isBanned ||
-                        !GroupPermissions.canChangeInfo(
-                            sender.role, sender.permissions, effectiveMemberMask(current),
-                        )
-                    ) return
-                    if (packet.ownerId != current.ownerId || packet.isChannel != current.isChannel) return
-                    val title = packet.title.ifBlank { current.title }
-                    if (title != current.title || packet.about != current.about) {
-                        groupDao.updateGroupProfile(packet.groupId, title, packet.about)
-                    }
-                    return
-                }
+                if (applyDelegatedGroupProfile(groupDao, packet, senderId, current, ::effectiveMemberMask)) return
                 val currentGroup = current
                 if (currentGroup == null) {
                     // Группы ещё нет - вставляем. Конфликта нет, каскада нет.
@@ -3886,20 +3868,7 @@ class GroupRepository(
             }
 
             is GroupWire.Packet.TopicsRequest -> {
-                val group = groupDao.getGroupById(packet.groupId) ?: return
-                val mine = groupDao.getMember(packet.groupId, me) ?: return
-                val requester = groupDao.getMember(packet.groupId, senderId) ?: return
-                if (mine.isBanned || requester.isBanned) return
-                // Любой действующий участник может помочь дослать темы. Карточку
-                // профиля отправляем только если у этого участника есть право её
-                // менять; получатель отдельно проверит это право по своему roster.
-                if (GroupPermissions.canChangeInfo(mine.role, mine.permissions, effectiveMemberMask(group))) {
-                    infoResync.sendGroupInfo(group, senderId)
-                }
-                if (GroupPermissions.canManageTopics(mine.role, mine.permissions)) {
-                    infoResync.sendTopics(packet.groupId, senderId)
-                }
-                Log.i(TAG, "topics sent on request group=${packet.groupId} to=$senderId")
+                answerTopicsRequest(groupDao, infoResync, packet, senderId, me, ::effectiveMemberMask)
             }
 
             is GroupWire.Packet.Topics -> {
@@ -3907,8 +3876,7 @@ class GroupRepository(
                 // одобрения заявки, если владелец был недоступен для синхронизации.
                 val group = groupDao.getGroupById(packet.groupId) ?: return
                 if (groupDao.getMember(packet.groupId, me) == null) return
-                val sender = groupDao.getMember(packet.groupId, senderId) ?: return
-                if (sender.isBanned || !GroupPermissions.canManageTopics(sender.role, sender.permissions)) return
+                if (!canManageGroupTopics(groupDao, packet.groupId, senderId)) return
                 val now = clock()
                 packet.entries.forEach { entry ->
                     if (groupDao.getTopicById(entry.topicId) == null) {
@@ -4845,27 +4813,9 @@ class GroupRepository(
         val cleanAbout = about.trim().take(MAX_ABOUT_CHARS)
         val cleanTitle = clean.take(MAX_TITLE_CHARS)
         groupDao.updateGroupProfile(groupId, cleanTitle, cleanAbout)
-        // Раньше правка сохранялась только на этом телефоне: карточки участников
-        // навсегда оставались со старым названием. Рассылаем тот же GroupInfo;
-        // получатели от обычного участника применят только title/about, а
-        // чувствительные настройки обновляются исключительно от владельца.
-        val updated = group.copy(title = cleanTitle, about = cleanAbout)
-        runCatching {
-            broadcast(
-                groupId,
-                GroupWire.buildGroupInfo(
-                    groupId = updated.id,
-                    title = updated.title,
-                    about = updated.about,
-                    ownerId = updated.ownerId,
-                    inviteSlug = updated.inviteSlug,
-                    isPublic = updated.isPublic,
-                    topicsEnabled = updated.topicsEnabled,
-                    isChannel = updated.isChannel,
-                ),
-                excludeSelf = true,
-            )
-        }.onFailure { Log.w(TAG, "group profile broadcast failed group=$groupId: ${it.message}") }
+        broadcastGroupProfileUpdate(group, cleanTitle, cleanAbout) { id, envelope, excludeSelf ->
+            broadcast(id, envelope, excludeSelf)
+        }
         return Result.success(Unit)
     }
 

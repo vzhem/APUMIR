@@ -370,9 +370,7 @@ class CallManager @Inject constructor(
     private fun onAudioPacket(senderId: String, audio: CallWire.Packet.Audio, codec: Int) {
         val sm = machine ?: return
         if (sm.callId != audio.callId) return
-        // Text fallback is active only without the authenticated LAN socket.
-        // Do not let an invalid/replayed ciphertext keep the call alive: AEAD
-        // verification must succeed before this frame counts as activity.
+        // Without the authenticated LAN socket, only AEAD-accepted frames count as activity.
         val channelOpen = audioChannel.isOpen()
         val authenticated = !channelOpen && audioEngine?.incomingFrame(audio.seq, codec, audio.payload) == true
         if (!CallWire.shouldCountFallbackMediaActivity(channelOpen, authenticated)) return
