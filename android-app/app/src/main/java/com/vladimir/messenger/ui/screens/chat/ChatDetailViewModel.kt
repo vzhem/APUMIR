@@ -19,7 +19,6 @@ import com.vladimir.messenger.data.local.entity.FileTransferEntity
 import com.vladimir.messenger.data.rank.RankCapability
 import com.vladimir.messenger.data.rank.RankRights
 import com.vladimir.messenger.data.referral.ReferralRankStore
-import com.vladimir.messenger.data.pet.PetProgressStore
 import com.vladimir.messenger.data.repository.ChatRepository
 import com.vladimir.messenger.domain.model.Message
 import com.vladimir.messenger.domain.usecase.GetMessagesUseCase
@@ -722,8 +721,6 @@ class ChatDetailViewModel @Inject constructor(
         if (text.isEmpty()) return
         // Черновик снимаем ДО отправки: экран закроют раньше ответа - колбэк успеха уже не выполнится.
         saveDraft("")
-        val friendIdForPetTask = peerId
-
         viewModelScope.launch {
             _uiState.update { it.copy(isSending = true, inputText = "") }
 
@@ -740,12 +737,7 @@ class ChatDetailViewModel @Inject constructor(
                 reply,
             )
                 .onSuccess {
-                    // Daily pet task: count only a successfully sent personal-chat
-                    // message; the pet store receives an ID, never message text.
-                    if (friendIdForPetTask.isNotBlank()) {
-                        PetProgressStore.recordSuccessfulFriendMessage(appContext, friendIdForPetTask)
-                    }
-                    publishTyping(false) // р235: сообщение ушло - «печатает…» гаснет
+                    publishTyping(false).also { com.vladimir.messenger.data.pet.PetProgressStore.recordSuccessfulFriendMessage(appContext, peerId) }
                     _uiState.update { it.copy(
                         isSending      = false,
                         scrollToBottom = true,
