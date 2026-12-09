@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -149,12 +148,10 @@ fun ForwardChooserDialog(
                 ForwardLoading()
             } else {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
+                    ApuBubbleField(
                         value = query,
                         onValueChange = { query = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp),
+                        modifier = Modifier.padding(bottom = 8.dp),
                         placeholder = { Text(stringResource(R.string.fwd_search_hint)) },
                         singleLine = true,
                     )

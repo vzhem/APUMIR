@@ -73,10 +73,14 @@ val Error90 = Color(0xFFFFDAD6)
 // СПЕЦИФИЧНЫЕ ЦВЕТА МЕССЕНДЖЕРА
 // =============================================================================
 
+// Фирменное золото APU (тот же оттенок, что в постах и премиальных элементах).
+val ApuBrandGold = Color(0xFFF2B836)
+val ApuBrandGoldInk = Color(0xFF241703)
+
 // Пузыри сообщений
-val MessageBubbleOwn      = Color(0xFF0070CC)   // Мои сообщения (синий)
+val MessageBubbleOwn      = ApuBrandGold      // Мои сообщения — фирменное золото
 val MessageBubbleOther    = Color(0xFFF0F0F0)   // Чужие сообщения (серый)
-val MessageBubbleOwnDark  = Color(0xFF004E8C)   // Мои сообщения (тёмная тема)
+val MessageBubbleOwnDark  = ApuBrandGold      // Мои сообщения (тёмная тема)
 val MessageBubbleOtherDark= Color(0xFF2D2D2D)   // Чужие сообщения (тёмная тема)
 
 // Статус соединения

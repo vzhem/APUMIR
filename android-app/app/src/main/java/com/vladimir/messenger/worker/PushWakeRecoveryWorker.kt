@@ -83,6 +83,7 @@ class PushWakeRecoveryWorker @AssistedInject constructor(
         const val UNIQUE_ONE_OFF_NAME = "apu_push_wake_recovery_once_v1"
         private const val KEY_ONE_OFF_RECOVERY = "one_off_recovery"
         const val INTERVAL_MINUTES = 15L
+        const val ONE_OFF_BACKOFF_MINUTES = 15L
 
         /**
          * Installs (once) the periodic request. Only reached after the feature
@@ -116,10 +117,14 @@ class PushWakeRecoveryWorker @AssistedInject constructor(
                 val request = OneTimeWorkRequest.Builder(PushWakeRecoveryWorker::class.java)
                     .setInputData(Data.Builder().putBoolean(KEY_ONE_OFF_RECOVERY, true).build())
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    // A failed mailbox scan is secondary recovery, not a chat-send
+                    // retry. Avoid waking every 30s when the endpoint is unavailable.
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, ONE_OFF_BACKOFF_MINUTES, TimeUnit.MINUTES)
                     .build()
                 WorkManager.getInstance(context.applicationContext)
-                    .enqueueUniqueWork(UNIQUE_ONE_OFF_NAME, ExistingWorkPolicy.REPLACE, request)
+                    // Network/process/token events can cluster. Do not cancel an
+                    // in-flight scan and reset its backoff for every new trigger.
+                    .enqueueUniqueWork(UNIQUE_ONE_OFF_NAME, ExistingWorkPolicy.KEEP, request)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 Log.w(TAG, "one-off recovery request not scheduled")

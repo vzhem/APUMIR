@@ -42,6 +42,7 @@ class MirrorReplyTrustTest {
         assertNull(MirrorReplyPayload.forReceive("reply2", packet, ""))
         val ordinary = MirrorReplyPayload.forSend("ack|message", false)!!
         assertEquals("env", ordinary.kind)
+        assertFalse(ordinary.verifiedSource)
         assertEquals("ack|message", MirrorReplyPayload.forReceive("env", ordinary.legacyText, ordinary.replyText))
     }
 }

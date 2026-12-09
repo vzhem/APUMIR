@@ -17,23 +17,19 @@ use super::events::{CoreEvent, EventBus};
 /// при 25 086 событиях ядра на экран). Числа счётчиков диагностики от этого не
 /// меняются — молчит только журнал.
 static MQTT_MSG_IN_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static MQTT_ACK_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static MQTT_PRESENCE_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Чужие квитанции (`ACK for another node ignored`): пишем первую и степени
-/// двойки, а не каждую.
-///
-/// Почему это не мелочь. В отчётах с пяти телефонов `v11.74.559` (2026-11-22)
-/// в ограниченной выборке logcat из ~250 строк 248 были этой одной строкой, а
-/// всё остальное — таймауты 12 с, STUN, ошибки моста — не попадало в отчёт
-/// вовсе. При подписке на `p2pm2/#` чужие квитанции идут десятками в секунду
-/// (на одном телефоне 7 506 «ACK без локальной строки» за 3 ч 54 мин), то есть
-/// журнал вытеснялся самым бесполезным из всего, что пишется.
-static MQTT_FOREIGN_ACK_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// Отказы relay-очереди «чужие переполнены»: пишем первый и степени двойки.
 static MESH_RELAY_REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Сколько своих кадров уже поставлено в пересылку (см. `MESH origin`).
 static MESH_ORIGIN_QUEUED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The legacy MQTT ACK carries only a message ID; the broker event does not
+/// include an authenticated publisher identity. It must never authorize local
+/// delivery state or relay-custody cleanup.
+fn is_unauthenticated_legacy_mqtt_ack(payload: &str) -> bool {
+    payload.starts_with("ack|")
+}
 use crate::network::direct_transport::{
     BoundFrameFactory, BoundFrameHandler, BoundFrameResult, DirectTransport, FileSessionHandler,
 };
@@ -4056,47 +4052,17 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                         _ => tracing::trace!("MESH cleanup receipt: malformed envelope dropped"),
                     }
                 } else if evt.topic.starts_with("p2pm2/msg/") {
-                    // ACK: "ack|messageId" — подтверждение обычной прямой доставки.
-                    //
-                    // Проверка адресата обязательна: подписка идёт на p2pm2/#,
-                    // то есть приходят и чужие темы. Без неё узел принимал
-                    // СВОЙ же ACK, только что отправленный собеседнику, и метил
-                    // доставленным чужое сообщение, а у настоящего автора
-                    // вторая галочка так и не появлялась.
-                    if let Some(rest) = evt.payload.strip_prefix("ack|") {
-                        let ack_recipient = evt.topic.trim_start_matches("p2pm2/msg/");
-                        let mid = rest.trim();
-                        if ack_recipient != node_id {
-                            let foreign =
-                                MQTT_FOREIGN_ACK_LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                            if crate::network::mqtt_overflow::should_log_bounded_counter(foreign) {
-                                tracing::trace!(
-                                    "MQTT: ACK for another node ignored total={}",
-                                    foreign
-                                );
-                            }
-                        } else if !mid.is_empty() {
-                            // Квитанций в потоке десятки в секунду: строка на каждую
-                            // стоила больше самого действия (отчёт `сервер7`
-                            // 2026-11-21: 91 852 входящих кадра за 1 ч 45 мин).
-                            // Пишем первую и дальше степени двойки.
-                            let ack_seen = MQTT_ACK_LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                            if crate::network::mqtt_overflow::should_log_bounded_counter(ack_seen) {
-                                tracing::info!(
-                                    "MQTT: delivery ACK received for {} total={}",
-                                    mid,
-                                    ack_seen
-                                );
-                            }
-                            events.emit(CoreEvent::MessageDelivered {
-                                message_id: mid.to_string(),
-                            });
-
-                            // Android must commit the outgoing status first. It
-                            // calls confirm_message_delivered afterwards; doing
-                            // relay cleanup here could lose the retry on a crash.
-
-                        }
+                    // Legacy `ack|<messageId>` has no sender identity or signature.
+                    // The default public MQTT brokers are configured without
+                    // per-user credentials; any client able to publish to this
+                    // topic can forge an ACK. Checking that the topic names us
+                    // does not authenticate the publisher. An
+                    // attacker could mark an outgoing row DELIVERED and cause its
+                    // own relay copy to be released. Fail closed until a
+                    // sender-authenticated ACK protocol is available. Keep the
+                    // separate relay-envelope handling below unchanged.
+                    if is_unauthenticated_legacy_mqtt_ack(&evt.payload) {
+                        tracing::debug!("MQTT: unauthenticated legacy delivery ACK ignored");
                     } else if evt.payload.starts_with("relay|") {
                         // M3(a): relay-конверт. Gossip будет добавлен отдельным шагом
                         // после сборки и телефонного теста receipt-cleanup.
@@ -7295,6 +7261,14 @@ mod tests {
     use super::*;
     // Кадр предложения строит автор - в движке он нужен только тестам.
     use crate::network::file_custody_relay::offer_payload as file_offer_payload;
+
+    #[test]
+    fn legacy_mqtt_ack_is_identified_as_unauthenticated_control_data() {
+        assert!(is_unauthenticated_legacy_mqtt_ack("ack|known-outgoing-id"));
+        assert!(is_unauthenticated_legacy_mqtt_ack("ack|"));
+        assert!(!is_unauthenticated_legacy_mqtt_ack("relay|not-an-ack"));
+        assert!(!is_unauthenticated_legacy_mqtt_ack("ack-room|known-outgoing-id"));
+    }
 
     fn make_engine() -> P2PCore {
         P2PCore::with_defaults()

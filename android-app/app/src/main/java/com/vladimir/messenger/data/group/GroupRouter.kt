@@ -11,6 +11,11 @@ import com.vladimir.messenger.data.diagnostics.ingressStageSuspend
 import com.vladimir.messenger.data.security.DeviceIdentityCoordinator
 import com.vladimir.messenger.data.security.DeviceProfileAnchor
 
+internal fun shouldApplyEarlyAvatarVideoControl(
+    senderAuthenticated: Boolean,
+    pairedMirrorSourceAuthenticated: Boolean = false,
+): Boolean = senderAuthenticated || pairedMirrorSourceAuthenticated
+
 /**
  * Приём групповых событий из общего потока сообщений.
  *
@@ -34,6 +39,10 @@ class GroupRouter(
         chatId: String,
         messageId: String,
         text: String,
+        /** True only after cryptographic sender binding verification, not from transport fields. */
+        senderAuthenticated: Boolean = false,
+        /** The exact control was forwarded by a cryptographically verified paired APU device. */
+        pairedMirrorSourceAuthenticated: Boolean = false,
     ): Boolean {
         // Подшаги названы отдельными метками: в отчёте CUBOT KINGKONG 9
         // (2026-11-25 03:15) `msg_group` стоил 236 мс на кадр — 43 % всего
@@ -47,6 +56,10 @@ class GroupRouter(
         // разбирается здесь, а старые клиенты глотают его как неразобранный
         // групповой пакет и не показывают служебный текст в чате.
         if (ingressStage("grp_avv") { AvatarVideoWire.isPacket(text) }) {
+            if (!shouldApplyEarlyAvatarVideoControl(senderAuthenticated, pairedMirrorSourceAuthenticated)) {
+                Log.w(TAG, "video avatar control without verified sender identity dropped sender=$senderId")
+                return true
+            }
             return ingressStage("grp_avv_apply") { avatarVideos.receive(senderId, text) }
         }
         if (ingressStage("grp_profile") { DeviceProfileAnchor.Wire.isPacket(text) }) {
@@ -57,6 +70,17 @@ class GroupRouter(
         val packet = ingressStage("grp_parse") { GroupWire.parse(text) }
         if (packet == null) {
             Log.w(TAG, "group packet from $senderId is malformed, dropped")
+            return true
+        }
+        // Group permissions (owner/admin/member) are keyed by senderId, which
+        // the legacy transport carries as a self-asserted routing field. Never
+        // let that field authorize a group operation unless the outer sealed
+        // envelope was opened and its signed identity binding matched senderId,
+        // or the authenticated paired device forwarded this already-accepted frame.
+        // Consume without dispatch so unauthenticated legacy frames cannot fall
+        // through and appear as ordinary chat text.
+        if (!senderAuthenticated && !pairedMirrorSourceAuthenticated) {
+            Log.w(TAG, "group packet without verified sender identity dropped sender=$senderId")
             return true
         }
 

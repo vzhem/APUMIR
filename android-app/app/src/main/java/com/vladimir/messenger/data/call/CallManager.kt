@@ -370,11 +370,12 @@ class CallManager @Inject constructor(
     private fun onAudioPacket(senderId: String, audio: CallWire.Packet.Audio, codec: Int) {
         val sm = machine ?: return
         if (sm.callId != audio.callId) return
-        // Текстовый фолбэк активен только без живого LAN-сокета (собеседник шлёт
-        // одним путём за раз; повтор seq движок отбросит сам).
-        if (!audioChannel.isOpen()) {
-            audioEngine?.incomingFrame(audio.seq, codec, audio.payload)
-        }
+        // Text fallback is active only without the authenticated LAN socket.
+        // Do not let an invalid/replayed ciphertext keep the call alive: AEAD
+        // verification must succeed before this frame counts as activity.
+        val channelOpen = audioChannel.isOpen()
+        val authenticated = !channelOpen && audioEngine?.incomingFrame(audio.seq, codec, audio.payload) == true
+        if (!CallWire.shouldCountFallbackMediaActivity(channelOpen, authenticated)) return
         feedMachine { it.mediaFrame(nowMs()) }
     }
 
@@ -384,7 +385,7 @@ class CallManager @Inject constructor(
             onIncomingVideo(seq, cipher)
             return
         }
-        audioEngine?.incomingFrame(seq, codec, cipher)
+        if (audioEngine?.incomingFrame(seq, codec, cipher) != true) return
         feedMachine { it.mediaFrame(nowMs()) }
     }
 
@@ -1809,10 +1810,11 @@ class CallManager @Inject constructor(
 
     private var lastVideoSeq = -1L
 
+    @Synchronized
     private fun onIncomingVideo(seq: Long, cipher: ByteArray): Boolean {
+        if (!isFreshCallMediaSequence(seq, lastVideoSeq + 1, emptySet())) return false
         val crypto = recvVideoCrypto ?: return false
         val plain = crypto.decrypt(seq, cipher) ?: return false
-        if (lastVideoSeq >= 0 && seq < lastVideoSeq) return true
         lastVideoSeq = seq
         _remoteVideo.value = plain
         return true

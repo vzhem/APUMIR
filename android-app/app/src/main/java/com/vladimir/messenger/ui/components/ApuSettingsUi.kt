@@ -82,9 +82,9 @@ val ApuSettingsDangerColor: Color = Color(0xFFA12D3A)
 @Composable
 private fun ApuSettingsPalette(content: @Composable () -> Unit) {
     val colours = MaterialTheme.colorScheme.copy(
-        primary = ApuBubbleAccentColor,
-        onPrimary = Color(0xFFFFF8E6),
-        primaryContainer = Color(0xFFF5E8C6),
+        primary = ApuGold,
+        onPrimary = ApuGoldInk,
+        primaryContainer = Color(0xFFFFE9A8),
         onPrimaryContainer = Color(0xFF463205),
         secondary = ApuBubbleLinkColor,
         onSecondary = Color.White,
@@ -97,7 +97,7 @@ private fun ApuSettingsPalette(content: @Composable () -> Unit) {
         outline = ApuBubbleAccentColor.copy(alpha = 0.38f),
         outlineVariant = ApuBubbleAccentColor.copy(alpha = 0.16f),
         error = Color(0xFFA12D3A),
-        surfaceTint = ApuBubbleAccentColor,
+        surfaceTint = ApuGold,
     )
     MaterialTheme(colorScheme = colours, content = content)
 }

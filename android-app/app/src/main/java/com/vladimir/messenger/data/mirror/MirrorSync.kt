@@ -817,7 +817,14 @@ class MirrorChannel(
         suspend fun applySent(row: MirrorRow)
         suspend fun onOutgoingFromPartner(row: MirrorRow)
         /** р227: применить служебный конверт, пришедший от партнёра. */
-        suspend fun applyEnvelope(senderId: String, chatId: String, messageId: String, text: String, replySourceAuthenticated: Boolean)
+        suspend fun applyEnvelope(
+            senderId: String,
+            chatId: String,
+            messageId: String,
+            text: String,
+            mirrorSourceAuthenticated: Boolean,
+            replySourceAuthenticated: Boolean,
+        )
         /**
          * р228: действие, сделанное на партнёрском устройстве - применить у
          * себя (без сети).
@@ -3412,13 +3419,18 @@ class MirrorChannel(
                 val body = openPayload(wire) ?: return
                 val envelopeText = MirrorReplyPayload.forReceive(kind, body.optString("t"), body.optString("r")) ?: return
                 val senderId = body.optString("s").takeIf { it.isNotBlank() } ?: return
+                val mirrorSourceAuthenticated = MirrorReplyTrust.pairedAfterOpen(context, nodeId, wire)
+                val replySourceAuthenticated = kind == "reply2" &&
+                    MirrorReplyTrust.afterOpen(context, nodeId, wire, body.optBoolean("ra", false))
                 scope.launch {
                     MirrorHub.duringApply {
                         bridge.applyEnvelope(
                             senderId,
                             body.optString("c"),
                             body.optString("m"),
-                            envelopeText, kind == "reply2" && MirrorReplyTrust.afterOpen(context, nodeId, wire, body.optBoolean("ra", false)),
+                            envelopeText,
+                            mirrorSourceAuthenticated,
+                            replySourceAuthenticated,
                         )
                     }
                 }

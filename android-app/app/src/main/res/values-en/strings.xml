@@ -655,6 +655,7 @@
     <string name="channel_attach_poll">Attach poll</string>
     <!-- Group chat -->
     <string name="group_chat_manage">Manage group</string>
+    <string name="group_avatar_view">View group photo</string>
     <string name="group_new_topic">New topic</string>
     <string name="group_message_placeholder">Message</string>
     <string name="group_edit_topic">Edit topic</string>

@@ -1,5 +1,6 @@
 package com.vladimir.messenger.data.security
 
+import com.vladimir.messenger.data.call.CallWire
 import com.vladimir.messenger.data.contactreset.ContactResetWire
 import com.vladimir.messenger.data.file.FileTransferWire
 import com.vladimir.messenger.data.file.FileUdpWire
@@ -52,11 +53,28 @@ class OutgoingPayloadPolicyTest {
             assertTrue(OutgoingPayloadPolicy.isPublicControl(signal))
             assertEquals(signal, OutgoingPayloadPolicy.prepare(peer, signal) { error("must not seal bootstrap") })
         }
-        for (private in listOf("Привет", "apu-file1|encoded", "APUGRP1|post|body", "APUGRP1|dir1|broken", "APUGRP1|dva1|bn|forged", "apu-file-hello1|!!!", "APULAN1|private", "APUUDP1|private")) {
+        for (private in listOf("Привет", "apu-file1|encoded", "ack|known-id", "APUEDIT1|target|replacement", "APUDEL1|target", "APUGRP1|post|body", "APUGRP1|dir1|broken", "APUGRP1|dva1|bn|forged", "apu-file-hello1|!!!", "APULAN1|private", "APUUDP1|private")) {
             assertFalse(OutgoingPayloadPolicy.isPublicControl(private))
             assertNull(OutgoingPayloadPolicy.prepare(peer, private) { null })
         }
         assertFalse(OutgoingPayloadPolicy.isPublicControl("APULAN1|req|" + "x".repeat(300)))
+    }
+
+    @Test
+    fun `unsealed fallback admits only strictly parsed encrypted call media not signaling`() {
+        val callId = "0123456789abcdef0123456789abcdef"
+        val encryptedFrame = CallWire.buildAudio(callId, 1, 10, ByteArray(32) { 7 })
+        val batch = CallWire.buildAudioBatch(
+            callId,
+            listOf(CallWire.Packet.Audio(callId, 1, 10, ByteArray(32) { 7 })),
+        )
+        assertTrue(OutgoingPayloadPolicy.allowsUnsealedTransport(encryptedFrame))
+        assertTrue(OutgoingPayloadPolicy.allowsUnsealedTransport(batch))
+        assertFalse(OutgoingPayloadPolicy.allowsUnsealedTransport(CallWire.buildRing(callId)))
+        assertFalse(OutgoingPayloadPolicy.allowsUnsealedTransport("APUCALL1|ab|broken"))
+        // Generic private send still seals media frames; only its dedicated transport
+        // fallback is allowed to carry the already-AEAD-protected frame in clear.
+        assertEquals(envelope, OutgoingPayloadPolicy.prepare(peer, encryptedFrame) { envelope })
     }
 
     @Test

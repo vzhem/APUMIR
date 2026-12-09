@@ -303,13 +303,13 @@ class ScopedDeliveryAckInstrumentedTest {
         assertEquals(listOf("message", "cancel-after"), released)
     }
 
-    @Test fun legacyMqttEventWithoutSenderRemainsUnscopedForCompatibility() = runBlocking {
+    @Test fun senderlessLegacyMqttAckCannotCommitOrReleaseAnything() = runBlocking {
         db.messageDao().insertMessage(row("message"))
         val releases = mutableListOf<String>()
         var forwards = 0
-        assertTrue(routeOutgoingDeliveryAck("message", null, db, ::update, { _, _ -> }, releases::add, { forwards++ }))
-        assertEquals("DELIVERED", db.messageDao().getMessageById("message")!!.status)
-        assertEquals(listOf("message"), releases)
+        assertFalse(routeOutgoingDeliveryAck("message", null, db, ::update, { _, _ -> }, releases::add, { forwards++ }))
+        assertEquals("SENT", db.messageDao().getMessageById("message")!!.status)
+        assertTrue(releases.isEmpty())
         assertEquals(0, forwards)
     }
 }

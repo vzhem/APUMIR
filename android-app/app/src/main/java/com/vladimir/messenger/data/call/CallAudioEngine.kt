@@ -17,6 +17,10 @@ import android.util.Log
 import com.vladimir.messenger.data.voice.VoiceEffect
 import com.vladimir.messenger.data.voice.VoiceEffectProcessor
 
+/** Reject stale and duplicate authenticated frames so replay cannot refresh call liveness. */
+internal fun isFreshCallMediaSequence(seq: Long, expectedSeq: Long, bufferedSeqs: Set<Long>): Boolean =
+    seq >= 0 && (expectedSeq < 0 || seq >= expectedSeq) && seq !in bufferedSeqs
+
 /**
  * Аудио-движок звонка (CALLS_BOOTSTRAP.md, 8.5).
  *
@@ -186,10 +190,11 @@ class CallAudioEngine(context: Context) {
         incomingFrame(seq, CallWire.CODEC_PCM_16K, cipher)
 
     /**
-     * Шифртекст кадра любого кодека: расшифровать, раскодировать, встать в очередь
-     * воспроизведения. @return true, если кадр подлинный (расшифровался ключом
-     * звонка) — даже если опоздал и выброшен; false = мусор или чужой.
+     * Шифртекст кадра любого кодека: расшифровать, раскодировать и встать в очередь
+     * воспроизведения. true только для нового подлинного кадра; неверный, повторный
+     * или уже опоздавший кадр вернёт false и не продлит звонок.
      */
+    @Synchronized
     fun incomingFrame(seq: Long, codec: Int, cipher: ByteArray): Boolean {
         val crypto = recvCrypto ?: return false
         val plain = crypto.decrypt(seq, cipher) ?: return false
@@ -200,7 +205,9 @@ class CallAudioEngine(context: Context) {
         }
         if (pcm.size != FRAME_BYTES) return false
         synchronized(playLock) {
-            if (expectedSeq >= 0 && seq < expectedSeq) return true // подлинный, но опоздал — выкидываем
+            // AEAD authenticates origin but not freshness. A captured valid frame
+            // must not be replayable to keep the call's inactivity timer alive.
+            if (!isFreshCallMediaSequence(seq, expectedSeq, pending.keys)) return false
             pending[seq] = pcm
             // Ограничение очереди: старейшие впереди текущего — мусор, догоняем живой край.
             while (pending.size > maxPendingFrames) {

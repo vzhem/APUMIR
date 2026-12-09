@@ -26,14 +26,15 @@ import androidx.core.view.WindowCompat
 // День: слоновая кость, бронзово-золотой акцент, стальная синь.
 // =============================================================================
 
-// Золото и бронза
-private val Gold40        = Color(0xFF7A5A10)  // акцент дня (контраст на слоновой кости)
-private val Gold80        = Color(0xFFE4B45A)  // акцент ночи
-private val GoldOnDark    = Color(0xFF2A1D04)  // текст на золоте ночью
-private val GoldOnLight   = Color(0xFFFFF8E6)  // текст на бронзе днём
+// Золото APU: тот же тёплый оттенок, что в постах VK и премиальных элементах.
+// Для текста и тонких контуров используется более тёмный, контрастный оттенок.
+private val Gold40        = Color(0xFF8A5A00)  // глубокое золото для текста/ссылок
+private val Gold80        = ApuBrandGold      // яркое фирменное золото
+private val GoldOnDark    = ApuBrandGoldInk   // читаемые тёмные чернила на золоте
+private val GoldOnLight   = ApuBrandGoldInk
 private val GoldContNight = Color(0xFF4A3814)
-private val GoldContOnN   = Color(0xFFF4E3B2)
-private val GoldContDay   = Color(0xFFF3E2AE)
+private val GoldContOnN   = Color(0xFFFFE9A8)
+private val GoldContDay   = Color(0xFFFFE9A8)
 private val GoldContOnD   = Color(0xFF463205)
 
 // Стальная синь — вторичный акцент
@@ -73,7 +74,7 @@ private val ErrorContN    = Color(0xFF93000A)
 private val ErrorContOnN  = Color(0xFFFFDAD6)
 
 private val DayIvoryScheme = lightColorScheme(
-    primary             = Gold40,
+    primary             = ApuBrandGold,
     onPrimary           = GoldOnLight,
     primaryContainer    = GoldContDay,
     onPrimaryContainer  = GoldContOnD,
@@ -103,7 +104,7 @@ private val DayIvoryScheme = lightColorScheme(
 )
 
 private val NightNavyScheme = darkColorScheme(
-    primary             = Gold80,
+    primary             = ApuBrandGold,
     onPrimary           = GoldOnDark,
     primaryContainer    = GoldContNight,
     onPrimaryContainer  = GoldContOnN,
@@ -196,9 +197,9 @@ data class MessengerColors(
 )
 
 private val DayMessengerColors = MessengerColors(
-    messageBubbleOwn       = Color(0xFFEFC975),  // золотистый пузырь своих
+    messageBubbleOwn       = ApuBrandGold,
     messageBubbleOther     = Color(0xFFF5F7FA).copy(alpha = 0.92f),  // фирменный светлый пузырь
-    messageBubbleOwnText   = Color(0xFF3A2A05),
+    messageBubbleOwnText   = ApuBrandGoldInk,
     messageBubbleOtherText = Color(0xFF1E2430),
     statusOnline           = StatusOnline,
     statusOffline          = StatusOffline,
@@ -207,7 +208,7 @@ private val DayMessengerColors = MessengerColors(
 )
 
 private val NightMessengerColors = MessengerColors(
-    messageBubbleOwn       = Gold80,
+    messageBubbleOwn       = ApuBrandGold,
     // Раунд 41: ночью чужие пузыри тоже светлые с тёмным текстом - текст
     // читается на любой подложке (просьба владельца).
     messageBubbleOther     = Color(0xFFF5F7FA).copy(alpha = 0.92f),
