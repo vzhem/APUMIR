@@ -81,7 +81,7 @@ EXPECTED = {"com.vladimir.messenger.ui.screens.feedback.FeedbackScreenInstrument
     "roomTransactionPreventsRetargetingBetweenScopeCheckAndUpdate",
     "failedOrCancelledTransactionCannotReleaseOrForward",
     "observerAndCleanupFailuresAreIndependentButCancellationStillPropagates",
-    "legacyMqttEventWithoutSenderRemainsUnscopedForCompatibility",
+    "senderlessLegacyMqttAckCannotCommitOrReleaseAnything",
 }, MIRROR_OUTGOING_CLASS: {
     "replayedPartnerFramesNeverReplaceDeliveredRows",
     "concurrentFirstFramesHaveExactlyOneInsertionAcrossReopen",
