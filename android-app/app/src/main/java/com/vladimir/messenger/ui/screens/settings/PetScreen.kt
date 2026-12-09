@@ -25,16 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Pets
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -55,6 +52,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.pet.PetProgressStore
 import com.vladimir.messenger.ui.components.ApuBackButton
+import com.vladimir.messenger.ui.components.ApuPremiumButton
+import com.vladimir.messenger.ui.components.ApuPremiumSwitch
 import com.vladimir.messenger.ui.components.ApuSettingsCard
 import com.vladimir.messenger.ui.components.ApuSettingsHeader
 import com.vladimir.messenger.ui.components.ChatWallpaper
@@ -135,7 +134,7 @@ fun PetScreen(onBackClick: () -> Unit) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Switch(
+                                ApuPremiumSwitch(
                                     checked = progress.enabled,
                                     onCheckedChange = { PetProgressStore.setEnabled(context, it) },
                                 )
@@ -232,13 +231,11 @@ fun PetScreen(onBackClick: () -> Unit) {
                     }
                 }
                 item {
-                    Button(
+                    ApuPremiumButton(
+                        label = stringResource(if (progress.enabled) R.string.pet_turn_off else R.string.pet_turn_on),
                         onClick = { PetProgressStore.setEnabled(context, !progress.enabled) },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDD972C)),
-                    ) {
-                        Text(stringResource(if (progress.enabled) R.string.pet_turn_off else R.string.pet_turn_on))
-                    }
+                    )
                 }
             }
         }
