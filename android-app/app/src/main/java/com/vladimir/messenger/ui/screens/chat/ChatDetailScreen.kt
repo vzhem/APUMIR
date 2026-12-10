@@ -613,23 +613,10 @@ fun ChatDetailScreen(
                             }
                         }
                     }
-                    val shownRows = remember(chatRows, searchQuery, textColorRevision) {
-                        // Истории не лежат в переписке: они открываются из профиля собеседника.
-                        val visible = chatRows.filterNot { row ->
-                            com.vladimir.messenger.data.story.StoryStore.isStoryPacket(row.message?.content)
-                        }.filter { row ->
-                            row.message == null ||
-                                com.vladimir.messenger.data.textcolor.TextColorSettingsStore
-                                    .allowsMessage(storeContext, row.message.textColor)
-                        }
-                        if (searchQuery.isBlank()) visible
-                        else visible.filter { row ->
-                            (row.message?.content ?: "").contains(searchQuery.trim(), ignoreCase = true)
-                        }
-                    }
+                    val filteredRows = rememberFilteredChatRows(chatId, chatRows, searchQuery, textColorRevision); val shownRows = filteredRows.rows
                     val dateRevision = com.vladimir.messenger.ui.components.rememberChatDateRevision(); ChatLatestMessageScrollEffect(
                         listState, uiState.scrollToBottom,
-                        if (rowsSnapshot?.messages === uiState.messages && rowsSnapshot?.transfers === uiState.transfers) shownRows.size else 0,
+                        if (filteredRows.current && rowsSnapshot?.messages === uiState.messages && rowsSnapshot?.transfers === uiState.transfers) shownRows.size else 0,
                         viewModel::onScrolledToBottom,
                     )
                     if (searchOpen) {

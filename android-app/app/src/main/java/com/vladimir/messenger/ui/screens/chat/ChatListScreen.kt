@@ -20,7 +20,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import com.vladimir.messenger.ui.theme.AvatarStore
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -1486,15 +1485,10 @@ private fun GroupCard(
 ) {
     // Раунд 42: светлая полосочка со скруглениями и тонкой золотой рамкой -
     // тёмный текст виден на любой подложке и в день, и в ночь.
-    val storeAvatars by AvatarStore.avatars.collectAsState()
-    // Разбор картинки - в фоне и один раз на строку base64 (AvatarBitmaps).
-    val groupAvatarBitmap = com.vladimir.messenger.ui.components.AvatarBitmaps
-        .rememberAvatar(storeAvatars["g:" + group.id])
-    // Раунд 255: недописанный текст поля ввода виден прямо в пузыре списка.
-    val drafts by com.vladimir.messenger.data.draft.DraftStore.drafts.collectAsState()
-    val draftText = drafts[
-        com.vladimir.messenger.data.draft.DraftStore.groupKey(group.id)
-    ].orEmpty()
+    val avatar by rememberGroupCardAvatar(group.id)
+    val groupAvatarBitmap = com.vladimir.messenger.ui.components.AvatarBitmaps.rememberAvatar(avatar, preview = true)
+    val draft by rememberGroupCardDraft(group.id)
+    val draftText = draft.orEmpty()
     // Владелец 2026-11-18: удержание на группе или канале открывает меню.
     var showMenu by remember { mutableStateOf(false) }
     Row(
