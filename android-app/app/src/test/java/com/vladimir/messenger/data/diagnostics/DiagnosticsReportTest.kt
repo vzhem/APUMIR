@@ -1820,7 +1820,7 @@ class DiagnosticsReportTest {
         assertFalse(report.contains("фоновая_задача_пробуждения="))
     }
 
-    @Test fun aStalledOwnQueueIsNamedAsStalledNotAsSlow() {
+    @Test fun aFullOwnQueueWithoutAcknowledgmentsReportsObservedFacts() {
         // Владелец 2026-11-14: очередь стоит на пределе двое суток, и по отчёту
         // нельзя было понять, разгружается она или застряла.
         val stalled = facts(
@@ -1830,12 +1830,12 @@ class DiagnosticsReportTest {
         )
         val report = DiagnosticsReport.render(stalled, emptyList(), emptyList())
         assertTrue(report.contains("снято по подтверждению=0"))
-        assertTrue(report.contains("не разгружается"))
+        assertTrue(report.contains("в сводке очередь на пределе, снятий по ACK не зафиксировано"))
 
         val moving = facts(relayQueueOwn = 1000, relayQueueOwnLimit = 1000, relayQueueOwnDrained = 7)
         val live = DiagnosticsReport.render(moving, emptyList(), emptyList())
         assertTrue(live.contains("снято по подтверждению=7"))
-        assertFalse(live.contains("не разгружается"))
+        assertFalse(live.contains("в сводке очередь на пределе, снятий по ACK не зафиксировано"))
     }
 
     @Test fun theQueueDrainFieldIsParsedOnlyFromTheCoresOwnSummary() {
