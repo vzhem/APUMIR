@@ -12,6 +12,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -153,7 +154,12 @@ fun chosenAnimationPreferences(): AnimationPreferences {
 
 /** Never schedules frames in static mode or while the screen is not resumed. */
 @Composable
-fun decorativePhase(rest: Float, durationMs: Int = 4200): Float {
+fun decorativePhase(rest: Float, durationMs: Int = 4200): Float =
+    decorativePhaseState(rest, durationMs).value
+
+/** Consumers can read the phase in drawing rather than invalidate composition. */
+@Composable
+internal fun decorativePhaseState(rest: Float, durationMs: Int): State<Float> {
     val enabled = animationPreferences().decorations
     val owner = LocalLifecycleOwner.current
     var resumed by remember(owner) { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
@@ -162,12 +168,11 @@ fun decorativePhase(rest: Float, durationMs: Int = 4200): Float {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    if (!enabled || !resumed) return rest
+    if (!enabled || !resumed) return remember(rest) { mutableStateOf(rest) }
     val transition = rememberInfiniteTransition(label = "apu-decoration")
-    val phase by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(durationMs, easing = LinearEasing), RepeatMode.Restart),
         label = "apu-decoration-phase",
     )
-    return phase
 }

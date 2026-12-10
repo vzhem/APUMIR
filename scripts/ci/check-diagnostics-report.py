@@ -134,6 +134,7 @@ class DiagnosticsContractsTest(unittest.TestCase):
         for marker in ("RustBridge.isRunning()", "triggerGossipDiscovery()", "onForegroundRecovery()"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, wake)
+        self.assertNotIn("isForeground()", wake, "видимость не определяет, работает ли ядро")
         self.assertNotIn("startForegroundService", wake, "пробуждение не поднимает службу само")
 
     def test_a_failed_registration_names_the_step_that_stopped(self):

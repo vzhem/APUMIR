@@ -128,7 +128,7 @@ class ApuFirebaseMessagingService : FirebaseMessagingService() {
             // the queue for hours under Doze, which is exactly the case this
             // signal exists for. Only when there is no engine to nudge (the usual
             // "phone was killed" case) does the bounded worker take over.
-            val nudged = PushCoreWake.nudge(context)
+            val nudged = PushCoreWake.nudge()
             if (nudged) {
                 note(Stage.CORE_NUDGED)
                 com.vladimir.messenger.data.push.PushDiagnostics.noteInProcessWake()
