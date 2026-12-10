@@ -449,14 +449,16 @@ internal object PushWakePublish {
      * рядом стояло `принято_службой=8 дн 20 ч назад`: вопрос «служба сломана
      * или троттлит» оставался без ответа.
      *
-     * 429 и 503 — разные поломки: 429 лечится паузой у нас, 503 — снаружи
-     * (гейт `PUSH_ENABLED`/`MAILBOX_ENABLED` в `tools/worker/push/worker.mjs`).
+     * Различаем отказ службы, неожиданный HTTP-ответ и ошибку транспорта.
      * Ни токена, ни адреса, ни текста ответа здесь нет — только код.
      */
     private fun wakeRejectTag(result: PushHttpClient.WakeResult): String = when (result) {
         PushHttpClient.WakeResult.THROTTLED -> "wake_rejected_429"
         PushHttpClient.WakeResult.REJECTED -> "wake_rejected_4xx"
-        PushHttpClient.WakeResult.UNAVAILABLE -> "wake_rejected_5xx"
+        PushHttpClient.WakeResult.SERVICE_UNAVAILABLE -> "wake_http_503"
+        PushHttpClient.WakeResult.SERVER_ERROR -> "wake_http_5xx"
+        PushHttpClient.WakeResult.TRANSPORT_ERROR -> "wake_transport_error"
+        PushHttpClient.WakeResult.UNEXPECTED_STATUS -> "wake_unexpected_status"
         // ACCEPTED сюда не попадает: его разбирает вызывающий.
         PushHttpClient.WakeResult.ACCEPTED -> NO_DETAIL
     }
