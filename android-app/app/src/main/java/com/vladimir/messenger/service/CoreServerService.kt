@@ -102,7 +102,7 @@ class CoreServerService : Service() {
     @Inject lateinit var directPollRepository: com.vladimir.messenger.data.directpoll.DirectPollRepository
     private val directPolls by lazy { DirectPollRouting.bind(this, directPollRepository) }
     @Inject lateinit var replyPeerPins: com.vladimir.messenger.data.file.FileExchangePeerStore
-    private val directReplies by lazy { directReplyIngress(applicationContext, chatRepository, replyPeerPins) { mirror } }
+    private val directReplies by lazy { directReplyIngress(applicationContext, chatRepository, appDatabase, replyPeerPins) { mirror } }
     @Inject lateinit var repostRepository: com.vladimir.messenger.data.repost.RepostRepository
     // Отклики на истории: значки и комментарии зрителей (см. docs/STORY_REACTIONS_AND_COMMENTS.md).
     @Inject lateinit var storyFeedback: com.vladimir.messenger.data.story.StoryFeedbackRepository

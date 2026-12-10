@@ -6,6 +6,8 @@ import com.vladimir.messenger.data.push.PushStageTimeline.note
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.vladimir.messenger.data.push.PushCoreWake
+import com.vladimir.messenger.data.RustBridge
+import com.vladimir.messenger.service.DeliveryAssurance
 import com.vladimir.messenger.data.push.PushServiceLocator
 import com.vladimir.messenger.data.push.PushSignalPolicy
 import com.vladimir.messenger.data.push.PushSignalSink
@@ -76,6 +78,16 @@ class ApuFirebaseMessagingService : FirebaseMessagingService() {
         val data = message.data
         val highPrioritySignal = message.priority == RemoteMessage.PRIORITY_HIGH &&
             PushSignalPolicy.inspect(data, message.notification != null) == PushSignalPolicy.Decision.LookInMailbox
+        // Ask while the high-priority callback is still active. Reuse the
+        // normal service (with its identity checks and Room ingress), not a
+        // second consumer of the native event queue.
+        val requestedReceiveService = if (highPrioritySignal && !RustBridge.isRunningCached() &&
+            DeliveryAssurance.isEnabled(context)
+        ) {
+            DeliveryAssurance.startService(context).also { requested ->
+                note(if (requested) Stage.CORE_SERVICE_REQUESTED else Stage.CORE_SERVICE_REFUSED)
+            }
+        } else false
         scope.launch {
             try {
                 // Reception must be confirmed before a callback is trusted to be
@@ -130,6 +142,7 @@ class ApuFirebaseMessagingService : FirebaseMessagingService() {
             // the queue for hours under Doze, which is exactly the case this
             // signal exists for. Only when there is no engine to nudge (the usual
             // "phone was killed" case) does the bounded worker take over.
+            if (requestedReceiveService) return@launch
             val nudged = PushCoreWake.nudge()
             if (nudged) {
                 note(Stage.CORE_NUDGED)

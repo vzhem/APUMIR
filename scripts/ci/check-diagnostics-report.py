@@ -142,6 +142,10 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("highPrioritySignal && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S", relay)
         self.assertIn("OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST", relay)
         self.assertIn("ExistingWorkPolicy.KEEP", relay)
+        self.assertIn("highPrioritySignal && !RustBridge.isRunningCached()", service)
+        self.assertIn("DeliveryAssurance.isEnabled(context)", service)
+        self.assertIn("DeliveryAssurance.startService(context)", service)
+        self.assertIn("if (requestedReceiveService) return@launch", service)
 
     def test_a_failed_registration_names_the_step_that_stopped(self):
         """«фаза=failed» обязана сопровождаться причиной, иначе отчёт бесполезен.
