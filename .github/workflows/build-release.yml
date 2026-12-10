@@ -112,6 +112,7 @@ jobs:
         run: |
           python3 scripts/ci/check-online-helper.py
           python3 scripts/ci/check-diagnostics-report.py
+          python3 scripts/ci/check-push-ingress.py
           # Отчёт `apu-diag/6` (2026-11-24) показал ≈85 минут CPU в `WM.task-1..4`:
           # это пул, а не задача. Гейт держит имя задачи в отчёте и запрещает
           # задаче пробуждения ставить саму себя (число запусков удваивалось).

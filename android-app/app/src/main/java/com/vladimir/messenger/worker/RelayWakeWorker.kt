@@ -92,15 +92,16 @@ class RelayWakeWorker @AssistedInject constructor(
                     "quarantined=${wake.quarantineCount} windowMs=$ACTIVE_WINDOW_MS"
             )
             Result.success()
-        } catch (error: InterruptedException) {
+        } catch (_: InterruptedException) {
             note(Stage.RELAY_FAILED)
             Thread.currentThread().interrupt()
-            Log.w(TAG, "M8 wake interrupted; lifecycle cleanup may still be running", error)
+            Log.w(TAG, "M8 wake interrupted; lifecycle cleanup may still be running")
             Result.failure()
         } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
             note(Stage.RELAY_FAILED)
             // Следующее periodic окно — единственный retry: не создаём быстрый цикл.
-            Log.e(TAG, "M8 wake failed; no immediate retry", error)
+            Log.e(TAG, "M8 wake failed; no immediate retry")
             Result.failure()
         }
     }
