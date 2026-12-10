@@ -161,6 +161,7 @@ data class PushSnapshot(
     val groupWakeAttempts: Long = 0L,
     /** Сколько из них принято службой (202 Accepted; не равно доставке). */
     val groupWakeAccepted: Long = 0L,
+    val recentStages: List<Pair<Long, String>> = emptyList(),
 )
 
 /**
@@ -238,7 +239,7 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
     if (push.workerWakeAtMs > 0L) {
         // agoOrNever уже говорит «назад»: второй «назад» давал
         // «9 ч 58 мин назад назад» в отчёте 536.
-        appendLine("фоновая_задача_пробуждения=${agoOrNever(facts.createdAtMs, push.workerWakeAtMs)}")
+        appendLine("фоновая_задача_пробуждения=${agoOrNever(facts.createdAtMs, push.workerWakeAtMs)} (запрос планировщику, не запуск)")
     }
     // Причина рядом с исходом: not_registered у собеседника без закреплённого
     // ключа и not_registered при неготовом своём ключе обмена — разные поломки.
@@ -337,6 +338,9 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
     )
     appendLine("ящик_пробуждения=${push.inboxPending}")
     appendLine("последняя_ошибка=${push.lastError}")
+    appendLine("этапы_push (до 16 исходящих и 32 входящих отметок текущего процесса; время Unix в мс; не квитанции доставки):")
+    if (push.recentStages.isEmpty()) appendLine("  нет записей")
+    push.recentStages.forEach { (at, stage) -> appendLine("  $at $stage") }
     appendLine()
 }
 

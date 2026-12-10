@@ -49,6 +49,9 @@ internal class PushMailboxIncoming(
                     currentCoroutineContext().ensureActive()
                     if (message == null) return@withPinnedBinding PushMailboxDrain.Commit.RETRY
                     val result = store.commit(message, pin, ::live)
+                    if (result == PushMailboxDrain.Commit.COMMITTED) {
+                        PushStageTimeline.note(PushStageTimeline.Stage.MAILBOX_MESSAGE_COMMITTED)
+                    }
                     currentCoroutineContext().ensureActive()
                     result
                 } finally { pin?.fill(0) }

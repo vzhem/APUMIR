@@ -205,6 +205,15 @@ internal object PushWakePublish {
                     when (decision) {
                         is PushWakeSignal.Decision.Send -> {
                             val result = http.wake(decision.request)
+                            PushStageTimeline.note(when (result) {
+                                PushHttpClient.WakeResult.ACCEPTED -> PushStageTimeline.Stage.HTTP_ACCEPTED
+                                PushHttpClient.WakeResult.THROTTLED -> PushStageTimeline.Stage.HTTP_THROTTLED
+                                PushHttpClient.WakeResult.REJECTED -> PushStageTimeline.Stage.HTTP_REJECTED
+                                PushHttpClient.WakeResult.SERVICE_UNAVAILABLE -> PushStageTimeline.Stage.HTTP_503
+                                PushHttpClient.WakeResult.SERVER_ERROR -> PushStageTimeline.Stage.HTTP_5XX
+                                PushHttpClient.WakeResult.UNEXPECTED_STATUS -> PushStageTimeline.Stage.HTTP_UNEXPECTED
+                                PushHttpClient.WakeResult.TRANSPORT_ERROR -> PushStageTimeline.Stage.HTTP_TRANSPORT_ERROR
+                            })
                             if (PushWakeSignal.wasAccepted(result)) {
                                 // Only an acceptance consumes the budget: a refused
                                 // or unreachable service must not silence the peer
