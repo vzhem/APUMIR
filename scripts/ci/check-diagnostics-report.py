@@ -184,7 +184,7 @@ class DiagnosticsContractsTest(unittest.TestCase):
         # прохода — то есть от другой ошибки.
         self.assertIn("JOURNAL_UNAVAILABLE", source(MAIN / "data/push/PushRuntimeCoordinator.kt"))
         # Причина не заменяет фазу: фаза говорит «что вышло», причина — «где встали».
-        self.assertIn('appendLine("фаза=${push.phase.name.lowercase()}")', report)
+        self.assertIn('appendLine("фаза=${push.phase.name.lowercase()} (локальный статус, не проверка доставки push)")', report)
 
     def test_file_pump_time_names_waiting_separately_from_work(self):
         """`файлы` 69 889 411 мс — сумма с ожиданием очереди, а не 19 часов передачи.

@@ -76,7 +76,7 @@ data class PowerActivitySnapshot(
                 "battery_charge_uah=${chargeCounterUah ?: -1} · battery_current_now_ua=${currentNowUa ?: -1} · " +
                     "app_uid_rx_bytes=${rxBytesUid ?: -1} · app_uid_tx_bytes=${txBytesUid ?: -1}",
             )
-            appendLine("Счётчики Android с момента загрузки телефона (ток со знаком прошивки); не точный ваттметр.")
+            appendLine("Трафик UID — накопленный с загрузки телефона, не скорость. Заряд и ток — снимок; знак тока зависит от прошивки.")
         }
         appendLine(
             "piggyback_window_15s: active=${piggyback.active} · remaining_ms=${piggyback.remainingMs} · " +
@@ -114,7 +114,7 @@ data class PowerActivitySnapshot(
             // прячет число: самый долгий ОДИН круг виден рядом.
             appendLine(
                 "Сумма — не задержка: это все круги вместе с запуска службы. " +
-                    "Самый долгий один круг виден в макс, паузы процесса — в paused.",
+                    "Задачи могут идти параллельно; эти суммы нельзя складывать как время CPU или расход батареи.",
             )
             if (coreEventDetails.isNotEmpty()) {
                 appendLine(
@@ -124,10 +124,10 @@ data class PowerActivitySnapshot(
                         },
                 )
             }
-            val paused = operations.filter { it.paused > 0 }.take(3)
+            val paused = operations.filter { it.paused > 0 }.sortedByDescending { it.pausedMaxMs }.take(3)
             if (paused.isNotEmpty()) {
                 appendLine(
-                    "паузы процесса (не работа): " + paused.joinToString(", ") { op ->
+                    "самые длинные паузы процесса (не время работы и не доказательство завершения процесса): " + paused.joinToString(", ") { op ->
                         "${humanOpName(op.operation)}=${op.paused} раз, макс ${op.pausedMaxMs}мс"
                     },
                 )

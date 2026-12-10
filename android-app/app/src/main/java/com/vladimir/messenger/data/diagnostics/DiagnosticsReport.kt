@@ -1018,7 +1018,7 @@ object DiagnosticsReport {
         appendLine("swarm=${facts.swarmMode}")
         appendLine("online_helper_participation=${facts.onlineHelperParticipationEnabled?.toString() ?: "unknown"}")
         appendLine("im_the_server=${facts.serverMode}")
-        appendLine("power_save=${facts.powerSave} · doze=${facts.deviceIdle} · battery_exempt=${facts.batteryExempt}")
+        appendLine("power_save=${facts.powerSave} · doze=${facts.deviceIdle} · battery_exempt=${facts.batteryExempt} (на момент отчёта, не история сна)")
         appendLine("battery=${facts.batteryPercent}% (${if (facts.batteryCharging) "зарядка" else "разряд"})")
         appendLine()
     }
@@ -1117,7 +1117,7 @@ object DiagnosticsReport {
         appendLine("не ушло (узел отказал или нет сети)=${c[Counters.MSG_SEND_FAILED] ?: 0L}")
         appendLine("последнее входящее=${lastSeenText(facts, facts.lastIncomingAtMs)}")
         appendLine("последнее исходящее=${lastSeenText(facts, facts.lastOutgoingAtMs)}")
-        appendLine("последнее подтверждение=${lastSeenText(facts, facts.lastAckAtMs)}")
+        appendLine("последнее подтверждение=${lastSeenText(facts, facts.lastAckAtMs)} (отметки не связывают отправку, приём и ACK одного сообщения)")
         appendLine("не вскрылось (попытки; адресат/причина не подтверждены)=$notOpened")
         appendLine("из них при неготовой локальной identity при старте=${c[Counters.MSG_IN_LOCAL_CRYPTO_UNAVAILABLE] ?: 0L}")
         appendLine(
