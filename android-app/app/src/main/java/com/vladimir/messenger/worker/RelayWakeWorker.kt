@@ -1,6 +1,7 @@
 package com.vladimir.messenger.worker
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import com.vladimir.messenger.data.push.PushStageTimeline.Stage
 import com.vladimir.messenger.data.push.PushStageTimeline.note
@@ -10,6 +11,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.vladimir.messenger.data.RustBridge
@@ -121,7 +123,7 @@ class RelayWakeWorker @AssistedInject constructor(
          * one pending pass rather than a queue of them, and KEEP means an already
          * scheduled pass is not restarted.
          */
-        fun enqueueOnce(context: android.content.Context): Boolean {
+        fun enqueueOnce(context: Context, highPrioritySignal: Boolean): Boolean {
             return try {
                 val request = OneTimeWorkRequest.Builder(RelayWakeWorker::class.java)
                     .setConstraints(
@@ -129,6 +131,13 @@ class RelayWakeWorker @AssistedInject constructor(
                             .setRequiredNetworkType(NetworkType.CONNECTED)
                             .build(),
                     )
+                    .apply {
+                        // Android 12+ uses a job; older WorkManager expedited jobs
+                        // require a foreground notification. Keep the old path there.
+                        if (highPrioritySignal && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                        }
+                    }
                     .build()
                 WorkManager.getInstance(context.applicationContext)
                     .enqueueUniqueWork(

@@ -2692,4 +2692,12 @@
     <string name="pet_levels_intro">Каждый уровень открывает нового питомца. Открытые варианты можно выбирать.</string>
     <string name="pet_unlock_level">Откроется на уровне %1$d</string>
     <string name="pet_available_select">Открыт · коснитесь, чтобы выбрать</string>
+    <string name="chat_delivery_pending">Ожидает отправки</string>
+    <string name="chat_delivery_waiting">В очереди, ждёт условий для отправки</string>
+    <string name="chat_delivery_unconfirmed">Отправлено, доставка не подтверждена</string>
+    <string name="chat_delivery_delivered">Доставлено</string>
+    <string name="chat_delivery_read">Прочитано</string>
+    <string name="chat_delivery_failed">Не удалось отправить</string>
+    <string name="chat_delivery_file_local">Файл на этом устройстве</string>
+    <string name="chat_delivery_file_expired">Срок передачи файла истёк</string>
 </resources>

@@ -74,6 +74,8 @@ class ApuFirebaseMessagingService : FirebaseMessagingService() {
         if (message.priority == RemoteMessage.PRIORITY_HIGH) note(Stage.FCM_HIGH_PRIORITY)
         else if (message.originalPriority == RemoteMessage.PRIORITY_HIGH) note(Stage.FCM_PRIORITY_LOWERED)
         val data = message.data
+        val highPrioritySignal = message.priority == RemoteMessage.PRIORITY_HIGH &&
+            PushSignalPolicy.inspect(data, message.notification != null) == PushSignalPolicy.Decision.LookInMailbox
         scope.launch {
             try {
                 // Reception must be confirmed before a callback is trusted to be
@@ -134,7 +136,7 @@ class ApuFirebaseMessagingService : FirebaseMessagingService() {
                 com.vladimir.messenger.data.push.PushDiagnostics.noteInProcessWake()
             } else {
                 try {
-                    if (RelayWakeWorker.enqueueOnce(context)) {
+                    if (RelayWakeWorker.enqueueOnce(context, highPrioritySignal)) {
                         note(Stage.RELAY_ENQUEUE_REQUESTED)
                         com.vladimir.messenger.data.push.PushDiagnostics.noteWorkerWake()
                     } else note(Stage.RELAY_ENQUEUE_FAILED)

@@ -442,7 +442,16 @@ private fun MessageStatusIcon(status: MessageStatus, tint: Color) {
     }
     Icon(
         imageVector = icon,
-        contentDescription = status.name,
+        contentDescription = stringResource(when (status) {
+            MessageStatus.PENDING -> R.string.chat_delivery_pending
+            MessageStatus.QUEUED_OFFLINE -> R.string.chat_delivery_waiting
+            MessageStatus.SENT -> R.string.chat_delivery_unconfirmed
+            MessageStatus.DELIVERED -> R.string.chat_delivery_delivered
+            MessageStatus.READ -> R.string.chat_delivery_read
+            MessageStatus.FAILED -> R.string.chat_delivery_failed
+            MessageStatus.LOCAL_FILE -> R.string.chat_delivery_file_local
+            MessageStatus.FILE_EXPIRED -> R.string.chat_delivery_file_expired
+        }),
         tint = iconTint,
         modifier = Modifier.size(14.dp),
     )

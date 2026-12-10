@@ -2676,4 +2676,12 @@ The file is not on this phone</string>
     <string name="pet_levels_intro">Each level unlocks a new pet. You can choose from the pets you have unlocked.</string>
     <string name="pet_unlock_level">Unlocks at level %1$d</string>
     <string name="pet_available_select">Unlocked · tap to select</string>
+    <string name="chat_delivery_pending">Waiting to send</string>
+    <string name="chat_delivery_waiting">Queued, waiting for delivery conditions</string>
+    <string name="chat_delivery_unconfirmed">Sent, delivery not confirmed</string>
+    <string name="chat_delivery_delivered">Delivered</string>
+    <string name="chat_delivery_read">Read</string>
+    <string name="chat_delivery_failed">Could not send</string>
+    <string name="chat_delivery_file_local">File on this device</string>
+    <string name="chat_delivery_file_expired">File transfer expired</string>
 </resources>
