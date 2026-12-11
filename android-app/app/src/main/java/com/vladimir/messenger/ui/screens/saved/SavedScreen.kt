@@ -32,7 +32,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +49,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,7 +63,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
@@ -132,6 +135,13 @@ fun SavedScreen(
     var showStickerPicker by remember { mutableStateOf(false) }
     var showGifCatalog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<SavedItemEntity?>(null) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+    var showSavedMenu by remember { mutableStateOf(false) }
+    var showInternalForward by remember { mutableStateOf(false) }
+    var internalForwardItems by remember { mutableStateOf<List<SavedItemEntity>>(emptyList()) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectionMode by remember { mutableStateOf(false) }
     // Черновик нижней панели ввода: пишем заметку прямо здесь, как сообщение в
     // чате (просьба владельца от 2026-10-06). Раньше текст можно было ввести
     // только через «+» → «Заметка» в диалоге.
@@ -168,6 +178,22 @@ fun SavedScreen(
         }
     }
 
+    if (showInternalForward) {
+        com.vladimir.messenger.ui.components.ShareTextInApuDialog(
+            loadTargets = { viewModel.forwardTargets() },
+            loadTopics = { viewModel.forwardTopics(it) },
+            onSend = { target ->
+                viewModel.forwardSavedItems(internalForwardItems, target)
+                showInternalForward = false
+                internalForwardItems = emptyList()
+            },
+            onDismiss = {
+                showInternalForward = false
+                internalForwardItems = emptyList()
+            },
+        )
+    }
+
     // Куда выгрузить файл наружу - спрашивает система.
     val exportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
@@ -194,6 +220,41 @@ fun SavedScreen(
             containerColor = Color.Transparent,
             bottomBar = {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    if (selectionMode) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ApuTextAction(
+                                label = stringResource(R.string.sv_forward_selected),
+                                onClick = {
+                                    val selected = uiState.items.filter { it.id in selectedIds }
+                                    if (selected.isNotEmpty()) {
+                                        if (selected.all { it.kind != SavedItemsRepository.KIND_FILE && it.photos.isBlank() && it.text.isNotBlank() }) {
+                                            internalForwardItems = selected
+                                            showInternalForward = true
+                                        } else {
+                                            viewModel.share(selected)
+                                        }
+                                    }
+                                    selectionMode = false
+                                    selectedIds = emptySet()
+                                },
+                                enabled = selectedIds.isNotEmpty(),
+                            )
+                            ApuTextAction(
+                                label = stringResource(R.string.sv_delete_selected),
+                                onClick = { showBulkDeleteConfirm = true },
+                                enabled = selectedIds.isNotEmpty(),
+                            )
+                            ApuTextAction(
+                                label = stringResource(R.string.action_cancel),
+                                onClick = { selectionMode = false; selectedIds = emptySet() },
+                            )
+                        }
+                    }
+                    if (!selectionMode) {
                     // Пишем в избранное как в чате: поле и кнопка «Отправить».
                     SavedInputBar(
                         text = draft,
@@ -207,6 +268,7 @@ fun SavedScreen(
                     // Панель разделов не мешает набору: пока печатаешь, она
                     // уходит, освобождая место под клавиатурой.
                     if (!inputFocused) bottomBar()
+                    }
                 }
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -217,16 +279,66 @@ fun SavedScreen(
                     // Прокрутка НЕ должна красить панель: под ней обои APU.
                     scrolledContainerColor = Color.Transparent,
                     ),
-                    title = { ApuSettingsHeader(stringResource(R.string.chat_saved)) },
-                    navigationIcon = { ApuBackButton(onClick = onBackClick) },
+                    title = {
+                        if (selectionMode) Text(stringResource(R.string.sv_selected_count, selectedIds.size))
+                        else ApuSettingsHeader(stringResource(R.string.chat_saved))
+                    },
+                    navigationIcon = {
+                        if (selectionMode) {
+                            IconButton(onClick = { selectionMode = false; selectedIds = emptySet() }) {
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_cancel))
+                            }
+                        } else ApuBackButton(onClick = onBackClick)
+                    },
+                    actions = {
+                        Box {
+                            IconButton(onClick = { showSavedMenu = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.sv_menu))
+                            }
+                            ApuActionsMenu(
+                                expanded = showSavedMenu,
+                                onDismiss = { showSavedMenu = false },
+                                actions = buildList {
+                                    add(ApuAction(
+                                        stringResource(if (selectionMode) R.string.sv_deselect_all else R.string.sv_select),
+                                        Icons.Default.Bookmark,
+                                    ) {
+                                        showSavedMenu = false
+                                        if (selectionMode) {
+                                            selectedIds = emptySet()
+                                        } else {
+                                            selectionMode = true
+                                            selectedIds = emptySet()
+                                        }
+                                    })
+                                    if (selectionMode && selectedIds.size < uiState.items.size) {
+                                        add(ApuAction(stringResource(R.string.sv_select_all), Icons.Default.Bookmark) {
+                                            selectedIds = uiState.items.map { it.id }.toSet()
+                                            showSavedMenu = false
+                                        })
+                                    }
+                                    add(ApuAction(
+                                        stringResource(R.string.sv_clear_all),
+                                        Icons.Filled.Delete,
+                                        destructive = true,
+                                    ) {
+                                        showSavedMenu = false
+                                        showClearAllConfirm = true
+                                    })
+                                },
+                            )
+                        }
+                    },
                 )
             },
             floatingActionButton = {
-                ApuPremiumFloatingActionButton(
-                    onClick = { showAddMenu = true },
-                    icon = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.mtproxy_add_btn),
-                )
+                if (!selectionMode) {
+                    ApuPremiumFloatingActionButton(
+                        onClick = { showAddMenu = true },
+                        icon = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.mtproxy_add_btn),
+                    )
+                }
             },
         ) { padding ->
             when {
@@ -302,6 +414,12 @@ fun SavedScreen(
                         items(uiState.items, key = { it.id }) { item ->
                             SavedItemBubble(
                                 item = item,
+                                selectionMode = selectionMode,
+                                selected = item.id in selectedIds,
+                                onSelect = {
+                                    if (!selectionMode) selectionMode = true
+                                    selectedIds = if (item.id in selectedIds) selectedIds - item.id else selectedIds + item.id
+                                },
                                 previewProvider = { viewModel.previewFor(item) },
                                 onShare = { viewModel.share(item) },
                                 onExport = { viewModel.requestExport(item) },
@@ -489,6 +607,50 @@ fun SavedScreen(
         )
     }
 
+    if (showClearAllConfirm) {
+        ApuSettingsDialog(
+            onDismissRequest = { showClearAllConfirm = false },
+            title = { Text(stringResource(R.string.sv_clear_all_title)) },
+            text = { Text(stringResource(R.string.sv_clear_all_body)) },
+            confirmButton = {
+                ApuTextAction(
+                    label = stringResource(R.string.sv_clear_all),
+                    onClick = {
+                        viewModel.clearAll()
+                        selectedIds = emptySet()
+                        selectionMode = false
+                        showClearAllConfirm = false
+                    },
+                )
+            },
+            dismissButton = {
+                ApuTextAction(label = stringResource(R.string.action_cancel), onClick = { showClearAllConfirm = false })
+            },
+        )
+    }
+
+    if (showBulkDeleteConfirm) {
+        ApuSettingsDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            title = { Text(stringResource(R.string.sv_delete_selected_title)) },
+            text = { Text(stringResource(R.string.sv_delete_selected_body)) },
+            confirmButton = {
+                ApuTextAction(
+                    label = stringResource(R.string.sv_delete_selected),
+                    onClick = {
+                        viewModel.deleteItems(selectedIds)
+                        selectedIds = emptySet()
+                        selectionMode = false
+                        showBulkDeleteConfirm = false
+                    },
+                )
+            },
+            dismissButton = {
+                ApuTextAction(label = stringResource(R.string.action_cancel), onClick = { showBulkDeleteConfirm = false })
+            },
+        )
+    }
+
     confirmDelete?.let { item ->
         ApuSettingsDialog(
             onDismissRequest = { confirmDelete = null },
@@ -520,9 +682,13 @@ fun SavedScreen(
 }
 
 /** Одна запись избранного в пузыре APU. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SavedItemBubble(
     item: SavedItemEntity,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onSelect: () -> Unit,
     previewProvider: suspend () -> java.io.File?,
     onShare: () -> Unit,
     onExport: () -> Unit,
@@ -555,7 +721,13 @@ private fun SavedItemBubble(
     // картинка по-прежнему парит внутри (раунд 169), а текст читается на
     // светлой поверхности. Заодно и «⋯» у стикера получает свою карточку.
     ApuBubble(
-        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+        modifier = Modifier
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(24.dp)) else Modifier)
+            .combinedClickable(
+                onClick = { if (selectionMode) onSelect() },
+                onLongClick = onSelect,
+            ),
     ) {
         if (item.sourceTitle.isNotBlank()) {
             Text(
@@ -615,9 +787,9 @@ private fun SavedItemBubble(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 240.dp)
+                        .then(if (isStickerItem) Modifier.heightIn(max = 360.dp).aspectRatio(1f) else Modifier.heightIn(max = 240.dp))
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { showFull = true },
+                        .clickable(enabled = !selectionMode) { showFull = true },
                 )
             } else if (shownBitmap != null) {
                 Image(
@@ -628,25 +800,8 @@ private fun SavedItemBubble(
                         .fillMaxWidth()
                         .heightIn(max = 240.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { showFull = true },
+                        .clickable(enabled = !selectionMode) { showFull = true },
                 )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.InsertDriveFile,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = ApuBubbleMutedColor,
-                )
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(item.fileName, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        formatSize(item.sizeBytes),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ApuBubbleMutedColor,
-                    )
-                }
             }
         } else {
             // Пост канала с фотографиями: снимки идут первыми, как в ленте.
@@ -681,7 +836,7 @@ private fun SavedItemBubble(
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!selectionMode) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 time,
                 style = MaterialTheme.typography.labelSmall,
@@ -800,14 +955,6 @@ private fun NoteDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
             ApuTextAction(label = stringResource(R.string.action_cancel), onClick = onDismiss)
         },
     )
-}
-
-@Composable
-private fun formatSize(bytes: Long): String = when {
-    bytes >= 1024L * 1024 * 1024 -> stringResource(R.string.unit_gb, bytes / 1024.0 / 1024 / 1024)
-    bytes >= 1024L * 1024 -> stringResource(R.string.unit_mb, bytes / 1024.0 / 1024)
-    bytes >= 1024L -> stringResource(R.string.unit_kb, bytes / 1024.0)
-    else -> stringResource(R.string.unit_b, bytes)
 }
 
 /**

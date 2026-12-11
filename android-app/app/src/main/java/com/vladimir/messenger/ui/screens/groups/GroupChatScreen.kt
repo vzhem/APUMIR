@@ -25,7 +25,6 @@ import com.vladimir.messenger.ui.components.ApuMessageModerationDialog
 import com.vladimir.messenger.ui.components.ApuPollCard
 import androidx.compose.material.icons.filled.BarChart
 import com.vladimir.messenger.ui.components.ApuSettingsDangerColor
-import com.vladimir.messenger.ui.components.PeerProfileSheet
 import com.vladimir.messenger.ui.components.apuBubbleSurface
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.CheckCircle
@@ -73,6 +72,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Search
 import android.widget.Toast
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -191,9 +191,12 @@ fun GroupChatScreen(
     onOpenGroup: (groupId: String, topicId: String?) -> Unit = { _, _ -> },
     /** Раунд 203: источника нет на телефоне - карточка «Вступить»/«Подписаться». */
     onJoinByLink: (link: String) -> Unit = {},
+    /** Добавить собеседника из состава группы в контакты. */
+    onAddContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
     viewModel: GroupChatViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(uiState.groupId) { mutableStateOf(0) }
+    val peerActions: com.vladimir.messenger.ui.components.PeerContactActionsViewModel = hiltViewModel()
     val textColorContext = LocalContext.current
     val textColorRevision by com.vladimir.messenger.data.textcolor.TextColorSettingsStore.revision
         .collectAsStateWithLifecycle()
@@ -464,42 +467,13 @@ fun GroupChatScreen(
         )
     }
 
-    // Карточка профиля участника (сердечки ❤️ и анти-рейтинг 👎).
-    val inspectedPeerId = uiState.inspectedPeerId
-    if (!inspectedPeerId.isNullOrBlank()) {
-        val isSelfPeer = uiState.me?.nodeId == inspectedPeerId
-        val peerClipboardCtx = androidx.compose.ui.platform.LocalContext.current
-        PeerProfileSheet(
-            name = uiState.inspectedPeerName.ifBlank { stringResource(R.string.member_fallback, inspectedPeerId.takeLast(4)) },
-            contactId = inspectedPeerId,
-            isOnline = true,
-            // Элита в группе: знак и кольцо в карточке участника тоже.
-            vip = inspectedPeerId.lowercase() in uiState.vipNodeIds,
-            heartCount = uiState.inspectedPeerHearts,
-            heartMine = uiState.inspectedPeerHeartMine,
-            onHeartClick = if (!isSelfPeer) {
-                { viewModel.togglePeerHeart(inspectedPeerId) }
-            } else {
-                null
-            },
-            antiRatingCount = uiState.inspectedPeerAntiCount,
-            antiRatingWarning = uiState.inspectedPeerAntiWarning,
-            antiRatingUntilMs = uiState.inspectedPeerAntiUntilMs,
-            antiRatingMine = uiState.inspectedPeerAntiMine,
-            onAntiRatingClick = if (!isSelfPeer) {
-                { viewModel.togglePeerAntiRating(inspectedPeerId) }
-            } else {
-                null
-            },
-            onDismiss = { viewModel.closePeerProfile() },
-            onCopyId = {
-                val clipboard = peerClipboardCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                    as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(peerClipboardCtx.getString(R.string.grp_node), inspectedPeerId))
-                Toast.makeText(peerClipboardCtx, peerClipboardCtx.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-            },
-        )
-    }
+    GroupPeerProfileDialog(
+        state = uiState,
+        viewModel = viewModel,
+        peerActions = peerActions,
+        onAddContact = onAddContact,
+        onOpenChat = onOpenChat,
+    )
 
     // Раунд 203: «Поделиться в APU» в группах и каналах - та же пересылка
     // с указанием источника, что и в личном чате.
@@ -1019,8 +993,6 @@ fun GroupChatScreen(
                     }
                 }
             }
-
-            // ── Панель множественного выбора сообщений (как в современных мессенджерах)
             if (uiState.selectedMessageIds.isNotEmpty()) {
                 val selCount = uiState.selectedMessageIds.size
                 val selCtx = androidx.compose.ui.platform.LocalContext.current
@@ -1074,6 +1046,31 @@ fun GroupChatScreen(
                             )
                         }
                         IconButton(
+                            onClick = {
+                                val selected = uiState.messages.filter { it.id in uiState.selectedMessageIds }
+                                val combined = selected.joinToString("\n\n") {
+                                    com.vladimir.messenger.util.ForwardMarker.stripHeader(
+                                        com.vladimir.messenger.util.QuietMessage.strip(it.content),
+                                    )
+                                }
+                                selected.firstOrNull()?.let { first ->
+                                    forwardPayload = com.vladimir.messenger.ui.components.ForwardPayload(
+                                        text = combined,
+                                        label = uiState.group?.title ?: selCtx.getString(R.string.group_default_title),
+                                        messageId = first.id,
+                                    )
+                                }
+                                viewModel.clearMessageSelection()
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.Share,
+                                contentDescription = stringResource(R.string.channel_share_selected),
+                                tint = ApuBubbleAccentColor,
+                            )
+                        }
+                        IconButton(
                             onClick = { showBulkModeration = true },
                             modifier = Modifier.size(36.dp),
                         ) {
@@ -1086,7 +1083,6 @@ fun GroupChatScreen(
                     }
                 }
             }
-
             // ── Лента темы
             // Раунд 144: при входе в тема открывается на первом непрочитанном
             // (или внизу, если всё прочитано), ниже - остальные непрочитанные.
@@ -1714,6 +1710,10 @@ fun GroupChatScreen(
             members = uiState.members,
             canView = uiState.group != null && (uiState.group?.memberListVisible == true || iAmGroupAdmin),
             onDismiss = { showMembers = false },
+            onMemberClick = { member ->
+                showMembers = false
+                viewModel.openPeerProfile(member.nodeId, member.displayName)
+            },
             onInvite = {
                 showMembers = false
                 inviteMethodGroup = uiState.group
@@ -2284,7 +2284,7 @@ private fun MessageBubble(
                 .combinedClickable(
                     // В режиме выбора клик отмечает сообщение; иначе - реакции / меню действий.
                     onClick = { if (selectionMode) onToggleSelect() else showReactions = true },
-                    onLongClick = { showMenu = true },
+                    onLongClick = onToggleSelect,
                 ),
             backgroundColor = if (isSosMessage) Color(0xFFC62828)
                 else if (message.isFromMe) messenger.messageBubbleOwn else messenger.messageBubbleOther,

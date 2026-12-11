@@ -31,12 +31,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.detectTapGestures
 import com.vladimir.messenger.ui.components.PeerProfileSheet
@@ -103,11 +103,12 @@ fun ChatDetailScreen(
         }
     }
     val listState = rememberLazyListState()
-    // Поиск внутри чата: кнопка в шапке открывает строку над лентой.
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var activeMessage by remember { mutableStateOf<Message?>(null) }
     var showCopyDialog by remember { mutableStateOf<Message?>(null) }
+    val messageSelection = rememberDirectMessageSelection(chatId)
+    val selectedMessageIds = messageSelection.ids
     // Раунд 203: «Поделиться в APU» - пересылка с указанием источника.
     var forwardMessage by remember { mutableStateOf<Message?>(null) }
     val fwdScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -118,7 +119,6 @@ fun ChatDetailScreen(
     if (fwdSent) {
         com.vladimir.messenger.ui.components.ForwardSentOverlay(visible = true, onTimeout = { fwdSent = false })
     }
-
     // Раунд 135: подтверждение «удалить у всех» - действие необратимое.
     var deleteForAllTarget by remember { mutableStateOf<Message?>(null) }
     var editTarget by remember { mutableStateOf<Message?>(null) }
@@ -411,6 +411,24 @@ fun ChatDetailScreen(
             )
         },
         bottomBar = {
+            DirectMessageSelectionBar(
+                selectedCount = selectedMessageIds.size,
+                onClear = { messageSelection.clear() },
+                onShare = {
+                    val selected = uiState.messages.filter { it.id in selectedMessageIds }
+                    val combined = selected.joinToString("\n\n") {
+                        com.vladimir.messenger.util.ForwardMarker.stripHeader(
+                            com.vladimir.messenger.util.QuietMessage.strip(it.content),
+                        )
+                    }
+                    selected.firstOrNull()?.let { forwardMessage = it.copy(content = combined) }
+                    messageSelection.clear()
+                },
+                onDeleteConfirmed = {
+                    selectedMessageIds.toList().forEach(viewModel::deleteMessageForMe)
+                    messageSelection.clear()
+                },
+            )
             // р252: кнопка опроса — одна и та же для открытого и закрытого ранга.
             val directPollEntry: () -> Unit = {
                 if (uiState.canCreatePoll) showCreatePoll = true else viewModel.onCreatePollLocked()
@@ -640,13 +658,25 @@ fun ChatDetailScreen(
                             items = shownRows,
                             key   = { _, row -> row.key },
                         ) { index, row ->
-                            Column { com.vladimir.messenger.ui.components.ChatDateSeparator(row.orderMs, shownRows.getOrNull(index - 1)?.orderMs, dateRevision); Box(modifier = Modifier.fillMaxWidth().messageAppearance(row.message?.id?.let { it in recentIds } == true)) {
+                            Column { com.vladimir.messenger.ui.components.ChatDateSeparator(row.orderMs, shownRows.getOrNull(index - 1)?.orderMs, dateRevision); Box(modifier = Modifier.fillMaxWidth().messageAppearance(row.message?.id?.let { it in recentIds } == true).combinedClickable(
+                                onClick = { row.message?.let { if (selectedMessageIds.isNotEmpty()) messageSelection.toggle(it.id) } },
+                                onLongClick = { row.message?.let { messageSelection.toggle(it.id) } },
+                            )) {
                             val transfer = row.transfer
                             if (transfer != null) {
+                                row.message?.takeIf { selectedMessageIds.isNotEmpty() }?.let { selectionMessage ->
+                                    com.vladimir.messenger.ui.components.ApuCircleCheckIndicator(
+                                        checked = selectionMessage.id in selectedMessageIds,
+                                        modifier = Modifier.align(Alignment.CenterStart).clickable {
+                                            messageSelection.toggle(selectionMessage.id)
+                                        },
+                                    )
+                                }
                                 FileTransferBubble(
                                     transfer = transfer,
                                     isFromMe = transfer.direction == "OUTGOING",
                                     messageStatus = row.message?.status,
+                                    modifier = if (selectedMessageIds.isNotEmpty()) Modifier.padding(start = 30.dp) else Modifier,
                                     previewFile = viewModel.previewFileFor(transfer),
                                     onShareClick = { viewModel.shareTransferFile(transfer) },
                                     onSaveClick = if (viewModel.saveableFile(transfer) != null) {
@@ -659,16 +689,7 @@ fun ChatDetailScreen(
                                     } else {
                                         null
                                     },
-                                    // Раунд 120: долгое нажатие на картинке/гифке -
-                                    // то же меню действий, что у текстового пузыря:
-                                    // оттуда и «Поставить реакцию». Раньше реакцию
-                                    // на гифке поставить было нельзя никому.
-                                    onLongPress = row.message?.let { message ->
-                                        {
-                                            activeMessage = message
-                                            showCopyDialog = message
-                                        }
-                                    },
+                                    onLongPress = row.message?.let { message -> { messageSelection.toggle(message.id) } },
                                     // Реакция на голосовое - из его собственного
                                     // меню (точки на проигрывателе).
                                     onReactClick = row.message?.let { message ->
@@ -739,24 +760,9 @@ fun ChatDetailScreen(
                                 }
                                 val fwdSource = remember(message.id) { com.vladimir.messenger.util.ForwardMarker.parseRef(message.content) }
                                 val fwdHasHeader = remember(message.id) { com.vladimir.messenger.util.ForwardMarker.hasHeader(message.content) }
-                                // Раунд 203: над карточками (гифка, файл/стикер) шапку
-                                // рисует сам экран - карточки про источник не знают.
-                                @Composable fun CardForwardHeader() {
-                                    if (!fwdHasHeader) return
-                                    val fwdLabel = fwdSource?.label
-                                        ?: com.vladimir.messenger.util.ForwardMarker.plainHeaderLabel(message.content)
-                                    Text(
-                                        stringResource(R.string.fwd_from_label, fwdLabel),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        textDecoration = TextDecoration.Underline,
-                                        color = ApuBubbleLinkColor,
-                                        modifier = Modifier
-                                            .apuBubbleSurface()
-                                            .clickable(enabled = fwdSource != null) { if (fwdSource != null) onForwardTap(fwdSource) }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
+                                @Composable fun CardForwardHeader() = ChatCardForwardHeader(
+                                    fwdHasHeader, fwdSource, message.content, onForwardTap,
+                                )
                                 // Раунд 203: пересланный файл/стикер - визитка без
                                 // передачи: рисуем стикер из локальной библиотеки,
                                 // иначе честную карточку, но не «код».
@@ -814,8 +820,6 @@ fun ChatDetailScreen(
                                             if (message.isFromMe) Alignment.End else Alignment.Start
                                         ),
                                         onEnsure = { sha -> viewModel.ensureGifRef(sha) },
-                                        // Раунд 210: точки на гифке - то же меню
-                                        // «Действия с сообщением», что по удержанию.
                                         onMenu = {
                                             activeMessage = message
                                             showCopyDialog = message
@@ -825,20 +829,16 @@ fun ChatDetailScreen(
                                     else -> MessageBubble(
                                     message = message, bubbleModifier = deleteEffect.bubbleModifier(message.id, if (message.isFromMe) com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOwn else com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOther),
                                     isSelected = activeMessage?.id == message.id,
+                                    isMessageSelected = message.id in selectedMessageIds,
+                                    selectionMode = selectedMessageIds.isNotEmpty(),
+                                    onToggleSelect = { messageSelection.toggle(message.id) },
                                     linkColor = ApuBubbleLinkColor,
                                     onContactInvite = onAddContactInvite,
                                     onGroupInvite = { viewModel.joinByInviteLink(it) },
-                                    // Один тап - сразу пузырь с реакциями (просьба владельца).
-                                    // Остальные действия - долгое нажатие.
                                     onTap = { reactionFor = message.id },
                                     onReply = { viewModel.startReply(message) },
-                                    // Долгое нажатие открывает действия сразу -
-                                    // как в группе. Раньше требовалось нажать
-                                    // дважды, и «В избранное» никто не находил.
-                                    onLongClick = {
-                                        activeMessage = message
-                                        showCopyDialog = message
-                                    },
+                                    // Удержание запускает множественный выбор; последующие касания отмечают другие сообщения.
+                                    onLongClick = { messageSelection.toggle(message.id) },
                                     onOpenForward = onForwardTap,
                                     // Раунд 211: «три точки» на пузыре - то же
                                     // меню «Действия с сообщением».

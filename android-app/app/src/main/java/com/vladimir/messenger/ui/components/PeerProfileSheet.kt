@@ -15,10 +15,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
@@ -102,6 +105,11 @@ fun PeerProfileSheet(
     onCopyId: (() -> Unit)? = null,
     /** Открыть историю собеседника; null - кнопки нет (историй нет). */
     onStoryClick: (() -> Unit)? = null,
+    /** Добавить собеседника, найденного в группе/канале. */
+    onAddContact: (() -> Unit)? = null,
+    /** Открыть личную переписку; кнопка доступна только для контакта. */
+    onMessage: (() -> Unit)? = null,
+    isContact: Boolean = false,
 ) {
     val avatars by AvatarStore.avatars.collectAsState()
     val viewedStories by com.vladimir.messenger.data.story.StoryStore.seen.collectAsState()
@@ -208,6 +216,50 @@ fun PeerProfileSheet(
                         ApuBubbleMutedColor
                     },
                 )
+
+                if (onAddContact != null || onMessage != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (onAddContact != null) {
+                            ApuPremiumContentButton(
+                                onClick = onAddContact,
+                                modifier = Modifier.weight(1f),
+                                style = DiagnosticsActionStyle.PRIMARY,
+                                enabled = !isContact,
+                            ) {
+                                Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    stringResource(if (isContact) R.string.pps_contact_added else R.string.chat_add_contact),
+                                    maxLines = 2,
+                                )
+                            }
+                        }
+                        if (onMessage != null) {
+                            ApuPremiumContentButton(
+                                onClick = onMessage,
+                                modifier = Modifier.weight(1f),
+                                style = DiagnosticsActionStyle.GLASS,
+                                enabled = isContact,
+                            ) {
+                                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text(stringResource(R.string.pps_message_contact), maxLines = 2)
+                            }
+                        }
+                    }
+                    if (!isContact) {
+                        Text(
+                            stringResource(R.string.pps_add_contact_before_message),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ApuBubbleMutedColor,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
 
                 Spacer(Modifier.height(12.dp))
 

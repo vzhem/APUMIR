@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.groups
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +50,7 @@ internal fun GroupMembersDialog(
     canView: Boolean,
     onDismiss: () -> Unit,
     onInvite: () -> Unit = {},
+    onMemberClick: ((MemberSummary) -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     val avatars by AvatarStore.avatars.collectAsState()
@@ -93,7 +95,14 @@ internal fun GroupMembersDialog(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(shown, key = { it.nodeId }) { member ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = if (onMemberClick != null && !member.isMe) {
+                                    Modifier.fillMaxWidth().clickable { onMemberClick(member) }
+                                } else {
+                                    Modifier
+                                },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 PeerAvatar(
                                     name = member.displayName.ifBlank { member.nodeId.take(8) },
                                     avatarB64 = avatars[member.nodeId],

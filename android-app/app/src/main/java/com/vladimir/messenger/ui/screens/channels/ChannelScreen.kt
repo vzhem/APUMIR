@@ -34,7 +34,6 @@ import com.vladimir.messenger.ui.components.ApuSettingsDangerColor
 import com.vladimir.messenger.ui.components.ApuSettingsDivider
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.PeerAvatar
-import com.vladimir.messenger.ui.components.PeerProfileSheet
 import com.vladimir.messenger.ui.components.apuBubbleSurface
 import com.vladimir.messenger.ui.components.swipeBack
 import com.vladimir.messenger.ui.components.ApuScrollbar
@@ -138,9 +137,12 @@ fun ChannelScreen(
     onOpenComments: (channelId: String, topicId: String) -> Unit,
     onOpenAdmin: (channelId: String) -> Unit,
     onBackClick: () -> Unit,
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
+    onAddContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
     viewModel: ChannelViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val peerActions: com.vladimir.messenger.ui.components.PeerContactActionsViewModel = hiltViewModel()
     var showWallpaper by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(uiState.channel?.id) {
         if (uiState.channel != null) viewModel.refreshConversationWallpaper()
@@ -458,44 +460,20 @@ fun ChannelScreen(
                     )
                 }
 
-                val inspectedPeerId = uiState.inspectedPeerId
-                if (!inspectedPeerId.isNullOrBlank()) {
-                    val isSelfPeer = uiState.myId.isNotBlank() && uiState.myId == inspectedPeerId
-                    PeerProfileSheet(
-                        name = uiState.inspectedPeerName.ifBlank { stringResource(R.string.member_fallback, inspectedPeerId.takeLast(4)) },
-                        contactId = inspectedPeerId,
-                        isOnline = true,
-                        // Элита: знак и кольцо в карточке автора.
-                        vip = inspectedPeerId.lowercase() in uiState.vipNodeIds,
-                        heartCount = uiState.inspectedPeerHearts,
-                        heartMine = uiState.inspectedPeerHeartMine,
-                        onHeartClick = if (!isSelfPeer) {
-                            { viewModel.togglePeerHeart(inspectedPeerId) }
-                        } else {
-                            null
-                        },
-                        antiRatingCount = uiState.inspectedPeerAntiCount,
-                        antiRatingWarning = uiState.inspectedPeerAntiWarning,
-                        antiRatingUntilMs = uiState.inspectedPeerAntiUntilMs,
-                        antiRatingMine = uiState.inspectedPeerAntiMine,
-                        onAntiRatingClick = if (!isSelfPeer) {
-                            { viewModel.togglePeerAntiRating(inspectedPeerId) }
-                        } else {
-                            null
-                        },
-                        onDismiss = { viewModel.closePeerProfile() },
-                        onCopyId = {
-                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(context.getString(R.string.grp_node), inspectedPeerId))
-                            Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-                        },
-                    )
-                }
+                ChannelPeerProfileDialog(
+                    state = uiState,
+                    viewModel = viewModel,
+                    peerActions = peerActions,
+                    onAddContact = onAddContact,
+                    onOpenChat = onOpenChat,
+                )
 
                 Column(modifier = Modifier.fillMaxSize()) {
                 if (uiState.selectedPostIds.isNotEmpty()) {
                     val selCount = uiState.selectedPostIds.size
+                    val selectedPosts = uiState.posts.filter { it.messageId in uiState.selectedPostIds }
+                    val canDeleteSelected = uiState.canModerate ||
+                        (uiState.myId.isNotBlank() && selectedPosts.isNotEmpty() && selectedPosts.all { it.authorId == uiState.myId })
                     ApuBubbleCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -545,7 +523,26 @@ fun ChannelScreen(
                                     tint = ApuBubbleAccentColor,
                                 )
                             }
-                            if (uiState.canModerate) {
+                            IconButton(
+                                onClick = {
+                                    val selected = uiState.posts.filter { it.messageId in uiState.selectedPostIds }
+                                    val combined = selected.joinToString("\n\n") {
+                                        listOf(it.title, it.text).filter { text -> text.isNotBlank() }.joinToString("\n")
+                                    }
+                                    selected.firstOrNull()?.let { first ->
+                                        forwardPost = first.copy(title = "", text = combined, images = emptyList(), file = null)
+                                    }
+                                    viewModel.clearPostSelection()
+                                },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Share,
+                                    contentDescription = stringResource(R.string.channel_share_selected),
+                                    tint = ApuBubbleAccentColor,
+                                )
+                            }
+                            if (canDeleteSelected) {
                                 IconButton(
                                     onClick = { showBulkPostModeration = true },
                                     modifier = Modifier.size(36.dp),
@@ -940,7 +937,7 @@ private fun PostCard(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = { if (selectionMode) onToggleSelect() },
-                onLongClick = { showPostMenu = true },
+                onLongClick = onToggleSelect,
             ),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {

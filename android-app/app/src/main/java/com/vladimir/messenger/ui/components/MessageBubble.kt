@@ -63,6 +63,9 @@ fun MessageBubble(
     modifier: Modifier = Modifier,
     bubbleModifier: Modifier = Modifier,
     isSelected: Boolean = false,
+    isMessageSelected: Boolean = false,
+    selectionMode: Boolean = false,
+    onToggleSelect: () -> Unit = {},
     linkColor: Color = ApuBubbleLinkColor,
     onTap: () -> Unit = {},
     onLongClick: (() -> Unit)? = null,
@@ -105,6 +108,13 @@ fun MessageBubble(
             .swipeToReply(enabled = onReply != null) { onReply?.invoke() },
         horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start,
     ) {
+        if (selectionMode) {
+            ApuCircleCheckIndicator(
+                checked = isMessageSelected,
+                modifier = Modifier.align(Alignment.CenterVertically).clickable { onToggleSelect() },
+            )
+            Spacer(Modifier.width(6.dp))
+        }
         // Раунд 211: «три точки» рядом с пузырём (те же, что у картинок и
         // гифок) - открывают то же меню действий, что и удержание пальца.
         if (onMenu != null && isOwn) {
@@ -122,8 +132,8 @@ fun MessageBubble(
                     shape = if (isOwn) OwnBubbleShape else OtherBubbleShape,
                 )
                 .combinedClickable(
-                    onClick = onTap,
-                    onLongClick = { onLongClick?.invoke() }
+                    onClick = { if (selectionMode) onToggleSelect() else onTap() },
+                    onLongClick = { if (selectionMode) onToggleSelect() else onLongClick?.invoke() },
                 )
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {

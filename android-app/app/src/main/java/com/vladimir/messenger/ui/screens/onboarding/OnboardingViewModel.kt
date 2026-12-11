@@ -58,6 +58,9 @@ data class OnboardingUiState(
     val recognizedDeviceProfile: DeviceProfileAnchor.DeviceHintRecord? = null,
     /** Диалог подтверждения замены прежнего профиля этого телефона, чтобы исключить случайное нажатие. */
     val showReplaceConfirmDialog: Boolean = false,
+    /** Подтверждение совершеннолетия требуется только перед созданием нового профиля. */
+    val showAdultAgeConfirmDialog: Boolean = false,
+    val hasConfirmedAdultAge: Boolean = false,
     val error: String?         = null,
     /** nodeId пригласившего, найденного по введённому @никнейму. */
     val resolvedInviterId: String? = null,
@@ -217,6 +220,7 @@ class OnboardingViewModel @Inject constructor(
             it.copy(
                 restoreMode = restore,
                 showReplaceConfirmDialog = false,
+                showAdultAgeConfirmDialog = false,
                 nameError = null,
                 nicknameError = null,
                 passwordError = null,
@@ -288,8 +292,21 @@ class OnboardingViewModel @Inject constructor(
         submitCreateProfile(confirmedReplace = false)
     }
 
+    fun onConfirmAdultAge() {
+        _uiState.update { it.copy(showAdultAgeConfirmDialog = false, hasConfirmedAdultAge = true) }
+        submitCreateProfile(confirmedReplace = false)
+    }
+
+    fun onDismissAdultAge() {
+        _uiState.update { it.copy(showAdultAgeConfirmDialog = false) }
+    }
+
     private fun submitCreateProfile(confirmedReplace: Boolean) {
         val state = _uiState.value
+        if (!state.hasConfirmedAdultAge) {
+            _uiState.update { it.copy(showAdultAgeConfirmDialog = true) }
+            return
+        }
         val name = state.displayName.trim()
         val nick = state.nickname.trim().trimStart('@')
 

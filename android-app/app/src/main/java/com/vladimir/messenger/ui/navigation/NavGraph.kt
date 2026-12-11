@@ -109,11 +109,14 @@ sealed class Screen(val route: String) {
     }
 
     // Р”РѕР±Р°РІР»РµРЅРёРµ РєРѕРЅС‚Р°РєС‚Р°
-    data object AddContact : Screen("add_contact?inviteLink={inviteLink}") {
-        // inviteLink РѕРїС†РёРѕРЅР°Р»РµРЅ (РјРѕР¶РµС‚ РїСЂРёР№С‚Рё РёР· Deep Link)
+    data object AddContact : Screen("add_contact?inviteLink={inviteLink}&displayName={displayName}") {
+        // inviteLink optional for the ordinary Add Contact screen/deep links.
         fun createRoute(inviteLink: String? = null) =
             if (inviteLink != null) "add_contact?inviteLink=$inviteLink"
             else "add_contact"
+
+        fun createPeerRoute(peerId: String, peerName: String) =
+            "add_contact?inviteLink=${android.net.Uri.encode(peerId)}&displayName=${android.net.Uri.encode(peerName)}"
     }
 
     // РќР°СЃС‚СЂРѕР№РєРё
@@ -593,6 +596,11 @@ fun MessengerNavGraph(
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
+                },
+                navArgument("displayName") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
                 }
             ),
             // Deep Link: p2p://invite/BASE64...
@@ -603,9 +611,11 @@ fun MessengerNavGraph(
             )
         ) { backStackEntry ->
             val inviteLink = backStackEntry.arguments?.getString("inviteLink")
+            val initialDisplayName = backStackEntry.arguments?.getString("displayName")
 
             AddContactScreen(
                 initialInviteLink = inviteLink,
+                initialDisplayName = initialDisplayName,
                 onContactAdded    = {
                     navController.popBackStack()
                 },
@@ -948,6 +958,9 @@ fun MessengerNavGraph(
                 onJoinByLink = { link ->
                     navController.navigate(Screen.Groups.createJoinRoute(link))
                 },
+                onAddContact = { peerId, peerName ->
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
+                },
             )
         }
 
@@ -965,6 +978,12 @@ fun MessengerNavGraph(
                     navController.navigate(Screen.GroupAdmin.createRoute(channelId))
                 },
                 onBackClick = { navController.popBackStack() },
+                onOpenChat = { chatId, contactName, contactId ->
+                    navController.navigate(Screen.ChatDetail.createRoute(chatId, contactName, contactId))
+                },
+                onAddContact = { peerId, peerName ->
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
+                },
             )
         }
 

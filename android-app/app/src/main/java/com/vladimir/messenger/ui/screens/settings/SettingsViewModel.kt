@@ -5,6 +5,8 @@ import com.vladimir.messenger.R
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vladimir.messenger.data.RustBridge
+import com.vladimir.messenger.data.backup.BackupLogoutCheck
+import com.vladimir.messenger.data.backup.BackupLogoutStatus
 import com.vladimir.messenger.data.diagnostics.MqttLinkText
 import com.vladimir.messenger.data.notification.NotificationMuteScope
 import com.vladimir.messenger.data.notification.NotificationMuteStore
@@ -62,6 +64,8 @@ data class SettingsUiState(
     val antiRatingUntilMs: Long = 0,
     /** Раунд 249: никнейм «Защиты личности» — от него зависит текст окна выхода. */
     val protectedNick: String? = null,
+    val logoutBackupChecking: Boolean = false,
+    val logoutBackupStatus: BackupLogoutStatus? = null,
 )
 
 @HiltViewModel
@@ -128,6 +132,16 @@ class SettingsViewModel @Inject constructor(
      * можно только по никнейму и паролю («Защита личности»), поэтому экран
      * настроек предупреждает, если пароль не задан.
      */
+    fun checkBackupBeforeLogout() {
+        _uiState.update { it.copy(logoutBackupChecking = true, logoutBackupStatus = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val status = runCatching { BackupLogoutCheck.inspect(context) }
+                .onFailure { Log.w("SettingsVM", "logout backup inspection failed: ${it.javaClass.simpleName}: ${it.message}") }
+                .getOrElse { BackupLogoutStatus(found = false, lastSavedAtMs = 0L, needsUpdate = true) }
+            _uiState.update { it.copy(logoutBackupChecking = false, logoutBackupStatus = status) }
+        }
+    }
+
     fun logout() {
         viewModelScope.launch {
             // Движок гасим первым: он держит открытыми базы, которые сейчас
@@ -695,8 +709,8 @@ class SettingsViewModel @Inject constructor(
             _uiState.update { it.copy(displayName = instantName) }
         }
         _uiState.update { it.copy(proxyTunnelEnabled = proxyTunnelEnabled()) }
-        // Раунд 249: для окна «Выйти из APU» важно сразу знать, защищён ли
-        // профиль никнеймом и паролем - от этого зависит предупреждение.
+        // Раунд 249: для окна «Выйти из APU» сразу читаем состояние защиты
+        // личности; проверка резервных копий запускается при открытии диалога.
         _uiState.update {
             it.copy(protectedNick = runCatching { identityBackup.protectedNickname(context) }.getOrNull())
         }
