@@ -244,6 +244,16 @@ fun SavedScreen(
                                 enabled = selectedIds.isNotEmpty(),
                             )
                             ApuTextAction(
+                                label = stringResource(R.string.sv_share_selected),
+                                onClick = {
+                                    val selected = uiState.items.filter { it.id in selectedIds }
+                                    if (selected.isNotEmpty()) viewModel.share(selected)
+                                    selectionMode = false
+                                    selectedIds = emptySet()
+                                },
+                                enabled = selectedIds.isNotEmpty(),
+                            )
+                            ApuTextAction(
                                 label = stringResource(R.string.sv_delete_selected),
                                 onClick = { showBulkDeleteConfirm = true },
                                 enabled = selectedIds.isNotEmpty(),

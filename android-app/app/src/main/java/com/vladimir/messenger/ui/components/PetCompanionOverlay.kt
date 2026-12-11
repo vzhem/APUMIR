@@ -48,7 +48,7 @@ import com.vladimir.messenger.data.pet.PetProgressStore
 import kotlinx.coroutines.delay
 import kotlin.random.Random
 
-private enum class PetPose { HIDDEN, PEEKING, WALKING, SLEEPING, LEAVING }
+private enum class PetPose { HIDDEN, PEEKING, WALKING, SLEEPING, DANCING, HAPPY, LEAVING }
 
 /** An occasional, local-only pet cameo; its timer runs only while the feature is enabled. */
 @Composable
@@ -95,11 +95,13 @@ fun PetCompanionOverlay(
         val peekX = if (appearsFromRight) maxWidth - 44.dp else -44.dp
         val sleepX = (maxWidth - 92.dp).coerceAtLeast(0.dp) * sleepPosition
         val walkX = if (appearsFromRight) -106.dp else maxWidth + 106.dp
+        val danceX = if (appearsFromRight) (maxWidth - 104.dp).coerceAtLeast(0.dp) else 16.dp
         val targetX = when (pose) {
             PetPose.HIDDEN, PetPose.LEAVING -> sideX
-            PetPose.PEEKING -> peekX
+            PetPose.PEEKING, PetPose.HAPPY -> peekX
             PetPose.WALKING -> walkX
             PetPose.SLEEPING -> sleepX
+            PetPose.DANCING -> danceX
         }
         val x by animateDpAsState(
             targetValue = targetX,
@@ -107,8 +109,8 @@ fun PetCompanionOverlay(
             label = "pet_cameo_x",
         )
         val y by animateDpAsState(
-            targetValue = (maxHeight - 112.dp).coerceAtLeast(0.dp),
-            animationSpec = tween(durationMillis = 520),
+            targetValue = (maxHeight - (if (pose == PetPose.HAPPY) 152.dp else 112.dp)).coerceAtLeast(0.dp),
+            animationSpec = tween(durationMillis = if (pose == PetPose.HAPPY) 220 else 520),
             label = "pet_cameo_y",
         )
 
@@ -119,7 +121,7 @@ fun PetCompanionOverlay(
                 x = x,
                 y = y,
                 mirrored = appearsFromRight,
-                onTap = { pose = PetPose.LEAVING },
+                onTap = { pose = if (pose == PetPose.SLEEPING) PetPose.LEAVING else PetPose.HAPPY },
             )
         }
 
@@ -133,10 +135,10 @@ fun PetCompanionOverlay(
                     // Start a fresh idle window after returning from background.
                     lastTouchAt = SystemClock.elapsedRealtime()
                     while (true) {
-                        // Long idle gaps plus a random interval keep the cameo occasional, not distracting.
-                        delay(Random.nextLong(35_000L, 80_001L))
+                        // A moderate randomized interval keeps it visible after a short idle without constant looping.
+                        delay(Random.nextLong(20_000L, 45_001L))
                         val idleFor = SystemClock.elapsedRealtime() - lastTouchAt
-                        if (pose != PetPose.HIDDEN || idleFor < 35_000L) continue
+                        if (pose != PetPose.HIDDEN || idleFor < 25_000L) continue
 
                         appearsFromRight = Random.nextBoolean()
                         if (Random.nextInt(5) == 0) {
@@ -148,7 +150,11 @@ fun PetCompanionOverlay(
                             pose = PetPose.PEEKING
                             delay(Random.nextLong(4_000L, 7_001L))
                             if (pose == PetPose.PEEKING) {
-                                pose = if (Random.nextInt(3) == 0) PetPose.WALKING else PetPose.LEAVING
+                                pose = when (Random.nextInt(4)) {
+                                    0 -> PetPose.DANCING
+                                    1 -> PetPose.WALKING
+                                    else -> PetPose.LEAVING
+                                }
                             }
                         }
                     }
@@ -163,6 +169,14 @@ fun PetCompanionOverlay(
                 PetPose.WALKING -> {
                     delay(5_300L)
                     if (pose == PetPose.WALKING) pose = PetPose.HIDDEN
+                }
+                PetPose.DANCING -> {
+                    delay(3_200L)
+                    if (pose == PetPose.DANCING) pose = PetPose.LEAVING
+                }
+                PetPose.HAPPY -> {
+                    delay(1_500L)
+                    if (pose == PetPose.HAPPY) pose = PetPose.LEAVING
                 }
                 PetPose.LEAVING -> {
                     delay(1_100L)
@@ -185,15 +199,28 @@ private fun PetCameoSticker(
 ) {
     val waving = pose == PetPose.PEEKING
     val sleeping = pose == PetPose.SLEEPING
-    val waveTransition = rememberInfiniteTransition(label = "pet_wave")
-    val waveAngle by waveTransition.animateFloat(
-        initialValue = -22f,
-        targetValue = 22f,
-        animationSpec = infiniteRepeatable(tween(230), repeatMode = RepeatMode.Reverse),
-        label = "pet_wave_angle",
-    )
+    val dancing = pose == PetPose.DANCING
+    val happy = pose == PetPose.HAPPY
+    val playful = waving || dancing || happy
+    val playfulMotion = if (playful) {
+        val transition = rememberInfiniteTransition(label = "pet_playful_motion")
+        val motion by transition.animateFloat(
+            initialValue = -1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(if (dancing) 260 else 210), repeatMode = RepeatMode.Reverse),
+            label = "pet_playful_phase",
+        )
+        motion
+    } else {
+        0f
+    }
     val contentDescription = stringResource(
-        if (sleeping) R.string.pet_animation_wake else R.string.pet_animation_peek,
+        when {
+            sleeping -> R.string.pet_animation_wake
+            dancing -> R.string.pet_animation_dance
+            happy -> R.string.pet_animation_happy
+            else -> R.string.pet_animation_peek
+        },
     )
 
     Box(
@@ -212,7 +239,17 @@ private fun PetCameoSticker(
             modifier = Modifier
                 .size(122.dp)
                 .graphicsLayer {
-                    rotationZ = if (sleeping) 90f else 0f
+                    rotationZ = when {
+                        sleeping -> 90f
+                        dancing -> playfulMotion * 14f
+                        happy -> playfulMotion * 7f
+                        else -> 0f
+                    }
+                    translationY = when {
+                        dancing -> playfulMotion * 7f
+                        happy -> -((playfulMotion + 1f) * 7f)
+                        else -> 0f
+                    }
                     scaleX = if (mirrored) -1f else 1f
                 },
         )
@@ -221,12 +258,43 @@ private fun PetCameoSticker(
                 text = "👋",
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .graphicsLayer { rotationZ = waveAngle },
+                    .graphicsLayer { rotationZ = playfulMotion * 22f },
                 style = MaterialTheme.typography.titleLarge,
             )
             Text(
                 text = "😉",
                 modifier = Modifier.align(Alignment.TopStart),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        if (waving) {
+            Text(
+                text = "😊",
+                modifier = Modifier.align(Alignment.BottomEnd),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        if (dancing) {
+            Text(
+                text = "💃",
+                modifier = Modifier.align(Alignment.TopStart),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = "✨",
+                modifier = Modifier.align(Alignment.TopEnd),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        }
+        if (happy) {
+            Text(
+                text = "😸",
+                modifier = Modifier.align(Alignment.TopEnd),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Text(
+                text = "💖",
+                modifier = Modifier.align(Alignment.BottomStart),
                 style = MaterialTheme.typography.titleMedium,
             )
         }

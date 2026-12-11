@@ -110,16 +110,17 @@ class FileTransferRankPolicyTest {
         assertTrue(!FileTransferRankPolicy.canUseAutomaticProxy(9))
         assertTrue(FileTransferRankPolicy.canUseAutomaticProxy(10))
         assertTrue(FileTransferRankPolicy.canUseAutomaticProxy(1_000))
+        // Прокси временно выключены и не рекламируются на экране рангов,
+        // хотя пороги политики сохраняются для будущего включения.
         assertTrue("Автосбор и автоматический выбор прокси" !in
             FileTransferRankPolicy.entitlement(9).unlockedFeatureSummary())
-        assertTrue("Автосбор и автоматический выбор прокси" in
+        assertTrue("Автосбор и автоматический выбор прокси" !in
             FileTransferRankPolicy.entitlement(10).unlockedFeatureSummary())
-        // Ручные прокси — с первого квалифицированного приглашения; свежая установка — нет.
         assertTrue(!FileTransferRankPolicy.canUseManualProxy(0))
         assertTrue(FileTransferRankPolicy.canUseManualProxy(1))
         assertTrue("Ручное добавление прокси" !in
             FileTransferRankPolicy.entitlement(0).unlockedFeatureSummary())
-        assertTrue("Ручное добавление прокси" in
+        assertTrue("Ручное добавление прокси" !in
             FileTransferRankPolicy.entitlement(1).unlockedFeatureSummary())
     }
 

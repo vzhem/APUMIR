@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -148,8 +150,11 @@ internal fun MessageInputBar(
                 onClear = onClearReply,
             )
         }
-        // Раунд 148: как в темах - при наборе скрепка и GIF уходят НАД
-        // полем, «Отправить» - своим пузырём во всю ширину ПОД полем.
+        // Вложения и дополнительные действия находятся в верхней строке;
+        // поле и одна сменная кнопка записи/отправки собраны в нижней.
+        val voice = com.vladimir.messenger.ui.components.rememberVoiceRecorder(onVoiceReady)
+        var showSendOptions by remember { mutableStateOf(false) }
+        var showVoiceEffectPicker by remember { mutableStateOf(false) }
         var inputFocused by remember { mutableStateOf(false) }
         Column {
             if (inputFocused) {
@@ -225,7 +230,7 @@ internal fun MessageInputBar(
                     IconButton(
                         onClick = createPoll,
                         enabled = !isPreparingFile && !isSending,
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
                             Icons.Default.BarChart,
@@ -234,9 +239,32 @@ internal fun MessageInputBar(
                         )
                     }
                 }
+                IconButton(
+                    onClick = { showVoiceEffectPicker = true },
+                    enabled = !isSending && !isSelfChat,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.GraphicEq,
+                        contentDescription = stringResource(R.string.voice_effect_title),
+                        tint = if (voice.effect == com.vladimir.messenger.data.voice.VoiceEffect.ORIGINAL) Color(0xFF5A6472) else ApuGoldDeep,
+                    )
+                }
+                IconButton(
+                    onClick = { showSendOptions = true },
+                    enabled = inputState.text.isNotBlank() && !isSending && !isSelfChat,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Schedule,
+                        contentDescription = stringResource(R.string.schedule_send_action),
+                        tint = if (inputState.text.isNotBlank() && !isSending && !isSelfChat) Color(0xFF5A6472) else Color(0xFF9AA3AF),
+                    )
+                }
                 }
             }
 
+            Row(verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(
                 state     = inputState,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -263,7 +291,7 @@ internal fun MessageInputBar(
                     }
                 },
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .weight(1f)
                     .onFocusChanged { inputFocused = it.isFocused }
                     // Раунд 41: стикеры/картинки/гифки с клавиатуры (Gboard и
                     // др.) вставляются прямо в поле. Раньше система писала
@@ -289,6 +317,26 @@ internal fun MessageInputBar(
                         }
                     },
             )
+            val hasDraft = inputState.text.isNotBlank()
+            IconButton(
+                onClick = {
+                    if (hasDraft) onSend()
+                    else if (canAttach) voice.toggle() else onVoiceLocked()
+                },
+                enabled = !isSending && !isSelfChat && !isPreparingFile,
+                modifier = Modifier
+                    .padding(start = 4.dp)
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (hasDraft) MaterialTheme.colorScheme.primary else Color.White),
+            ) {
+                Icon(
+                    imageVector = if (hasDraft) Icons.Filled.Send else Icons.Filled.Mic,
+                    contentDescription = stringResource(if (hasDraft) R.string.action_send else R.string.voice_record),
+                    tint = if (hasDraft) Color.White else Color(0xFF5A6472),
+                )
+            }
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
 
@@ -357,8 +405,6 @@ internal fun MessageInputBar(
             // она шла через родителя (snapshotFlow -> onTextChange ->
             // recomposition), и кнопка активировалась с задержкой; плюс
             // золотая заливка и белый текст (как в темах) - видно сразу.
-            val canSend = inputState.text.isNotBlank() && !isSending && !isSelfChat
-            val voice = com.vladimir.messenger.ui.components.rememberVoiceRecorder(onVoiceReady)
             if (voice.recording || voice.processing) {
                 com.vladimir.messenger.ui.components.VoiceRecordBar(voice)
             }
@@ -366,42 +412,6 @@ internal fun MessageInputBar(
                 com.vladimir.messenger.ui.components.ScheduledSendBanner(
                     items = scheduled,
                     onCancel = onCancelScheduled,
-                )
-            }
-            var showSendOptions by remember { mutableStateOf(false) }
-            var showVoiceEffectPicker by remember { mutableStateOf(false) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Эффект голоса выбирается ДО записи: та же кнопка, что во время записи.
-                ApuTextAction(
-                    label = if (voice.effect == com.vladimir.messenger.data.voice.VoiceEffect.ORIGINAL) {
-                        stringResource(R.string.voice_effect_short)
-                    } else {
-                        stringResource(voice.effect.labelRes)
-                    },
-                    onClick = { showVoiceEffectPicker = true },
-                    enabled = !isSending && !isSelfChat,
-                    icon = Icons.Filled.GraphicEq,
-                    modifier = Modifier.weight(1f),
-                )
-                // Три кнопки делят ширину строки: на узких экранах не вылетают за край.
-                ApuTextAction(
-                    label = stringResource(R.string.voice_record_short),
-                    onClick = { if (canAttach) voice.toggle() else onVoiceLocked() },
-                    enabled = !isSending && !isSelfChat,
-                    icon = Icons.Filled.Mic,
-                    modifier = Modifier.weight(1f),
-                )
-                ApuTextAction(
-                    label = stringResource(R.string.action_send),
-                    onClick = onSend,
-                    enabled = canSend,
-                    modifier = Modifier.weight(1.3f),
-                )
-                ApuTextAction(
-                    label = stringResource(R.string.send_more),
-                    onClick = { showSendOptions = true },
-                    enabled = canSend,
-                    modifier = Modifier.weight(1f),
                 )
             }
             if (showVoiceEffectPicker) {

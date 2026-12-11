@@ -358,6 +358,20 @@ fun ChatDetailScreen(
                         if (selected.isNotEmpty()) forwardMessages = selected
                         messageSelection.clear()
                     },
+                    onShareExternally = {
+                        val selected = uiState.messages.filter { it.id in selectedMessageIds }
+                        val text = selected.joinToString("\n\n") {
+                            com.vladimir.messenger.util.ForwardMarker.stripHeader(
+                                com.vladimir.messenger.util.QuietMessage.strip(it.content),
+                            )
+                        }.trim()
+                        com.vladimir.messenger.ui.components.shareSelectedText(
+                            storeContext,
+                            text,
+                            storeContext.getString(R.string.channel_share_selected),
+                        )
+                        messageSelection.clear()
+                    },
                     onDeleteConfirmed = {
                         selectedMessageIds.toList().forEach(viewModel::deleteMessageForMe)
                         messageSelection.clear()

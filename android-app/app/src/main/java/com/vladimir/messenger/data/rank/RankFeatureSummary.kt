@@ -36,14 +36,26 @@ object RankFeatureSummary {
         RankCapability.CREATE_CHANNEL -> "Создание каналов"
     }
 
-    /** Все возможности, открытые на этом ранге, по-русски. */
-    fun describe(qualifiedDirectReferrals: Int): List<String> =
-        FeatureRankPolicy.unlockedFeatures(qualifiedDirectReferrals).map(::titleOf)
+    /** Capability UI-ны учитываются только включённые в текущем приложении функции. */
+    private fun isAvailableForDisplay(capability: RankCapability): Boolean = when (capability) {
+        RankCapability.PROXY_MANUAL, RankCapability.PROXY_AUTOMATIC ->
+            com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE
+        else -> true
+    }
 
-    /** Только те возможности, которые открывает именно эта ступень. */
+    /** Все действующие возможности, открытые на этом ранге, по-русски. */
+    fun describe(qualifiedDirectReferrals: Int): List<String> =
+        FeatureRankPolicy.unlockedFeatures(qualifiedDirectReferrals)
+            .filter(::isAvailableForDisplay)
+            .map(::titleOf)
+
+    /** Только действующие возможности, которые открывает именно эта ступень. */
     fun describeNewAt(qualifiedDirectReferrals: Int): List<String> {
-        val previous = FeatureRankPolicy.unlockedFeatures(qualifiedDirectReferrals - 1).toSet()
+        val previous = FeatureRankPolicy.unlockedFeatures(qualifiedDirectReferrals - 1)
+            .filter(::isAvailableForDisplay)
+            .toSet()
         return FeatureRankPolicy.unlockedFeatures(qualifiedDirectReferrals)
+            .filter(::isAvailableForDisplay)
             .filterNot { it in previous }
             .map(::titleOf)
     }

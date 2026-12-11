@@ -585,9 +585,13 @@
     <string name="rank_file_size_body">Приложение не задаёт лимит размера файла. Фактическая передача зависит от свободного места, возможностей устройства и доступной сети.</string>
     <string name="rank_file_size_title">О размере файлов</string>
     <string name="rank_section_vip">VIP — элита APU</string>
-    <string name="rank_section_ranks">Ранги</string>
+    <string name="rank_section_ranks">Ступени ранга</string>
+    <string name="rank_vip_roadmap_title">Готовим новые возможности</string>
+    <string name="rank_vip_roadmap_body">После «Проводника» растут статус и оформление VIP. Новые преимущества для высоких уровней уже в разработке — откроем их здесь, когда они будут готовы.</string>
+    <string name="rank_tier_unlocks">На этой ступени открывается:</string>
+    <string name="rank_tier_next_step">Следующие возможности откроются на «Круге друзей».</string>
     <string name="rank_referral_rules">Приглашение засчитывается, когда друг установил приложение по вашей ссылке, добавил вас в контакты и ваши сообщения дошли друг до друга. Засчитываются только те, кого вы позвали сами. Ранг, полученный по промокоду, действует наравне с заработанным.</string>
-    <string name="rank_top">Это наивысший ранг: открыты все возможности приложения.</string>
+    <string name="rank_top">Вы достигли максимальной ступени. Все действующие ранговые возможности открыты.</string>
     <string name="rank_available_now">Что вам уже доступно:</string>
     <string name="rank_unlocks_next">Откроется на следующем ранге:</string>
     <string name="rank_vip_body">VIP - элита APU: ваш ранг не ниже «Проводника» (10-й). Знак и золотое кольцо стоят рядом с вашим именем и аватаркой — в чатах, группах и каналах; возможности приложения открываются рангами.</string>
@@ -1019,8 +1023,9 @@
     <string name="sv_menu">Меню избранного</string>
     <string name="sv_select">Выбрать записи</string>
     <string name="sv_selected_count">Выбрано: %1$d</string>
-    <string name="sv_forward_selected">Переслать</string>
+    <string name="sv_forward_selected">Переслать в APU</string>
     <string name="sv_forwarded">Записи пересланы</string>
+    <string name="sv_share_selected">Поделиться выбранным</string>
     <string name="sv_delete_selected">Удалить выбранное</string>
     <string name="sv_clear_all">Очистить избранное</string>
     <string name="sv_clear_all_title">Очистить всё избранное?</string>
@@ -2026,6 +2031,8 @@
     <string name="voice_empty">Речь в сообщении не нашлась.</string>
     <string name="voice_too_long">Сообщение слишком длинное для перевода в текст (до 12 минут).</string>
     <string name="voice_play">Слушать</string>
+    <string name="voice_preview">Предпрослушивание голосового</string>
+    <string name="voice_finish_recording">Остановить запись</string>
     <string name="voice_pause">Пауза</string>
     <string name="voice_speed_normal">1×</string>
     <string name="voice_speed_half">0,5×</string>
@@ -2062,6 +2069,7 @@
     <string name="voice_effect_short">Эффект</string>
     <string name="call_voice_effect">Голос: %1$s</string>
     <string name="send_more">Ещё</string>
+    <string name="schedule_send_action">Запланировать отправку</string>
     <string name="send_options_title">Отправка</string>
     <string name="send_quiet_on">Без звука: вкл</string>
     <string name="send_quiet_off">Без звука: выкл</string>
@@ -2708,9 +2716,11 @@
     <string name="pet_level">Уровень %1$d из %2$d</string>
     <string name="pet_section_title">Питомец и ранги</string>
     <string name="pet_animation_title">Прогулки и шалости</string>
-    <string name="pet_animation_hint">Питомец появляется, когда экран долго не трогают. Можно выключить отдельно.</string>
+    <string name="pet_animation_hint">Появляется после бездействия. Анимация выключена по умолчанию и почти не расходует заряд, пока выключена.</string>
     <string name="pet_animation_wake">Разбудить питомца</string>
     <string name="pet_animation_peek">Питомец машет лапкой</string>
+    <string name="pet_animation_dance">Питомец танцует</string>
+    <string name="pet_animation_happy">Питомец радуется, что его заметили</string>
     <string name="pet_enabled_bonus">Функция включена · бонус к рангу: +%1$d</string>
     <string name="pet_disabled_bonus">Выключен · заработанный бонус к рангу +%1$d сохранён</string>
     <string name="pet_disabled_prompt">Выключен · включите питомца, чтобы начать получать очки</string>

@@ -74,13 +74,18 @@ fun PetScreen(onBackClick: () -> Unit) {
     val progress = remember(context, revision) { PetProgressStore.read(context) }
     val selected = petOptions.firstOrNull { it.id == progress.selectedPet } ?: petOptions.first()
     val selectedName = stringResource(selected.name)
-    val transition = rememberInfiniteTransition(label = "pet_bob")
-    val bob by transition.animateFloat(
-        initialValue = -4f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(tween(1250), repeatMode = RepeatMode.Reverse),
-        label = "pet_bob_offset",
-    )
+    val bob = if (progress.animationEnabled) {
+        val transition = rememberInfiniteTransition(label = "pet_bob")
+        val offset by transition.animateFloat(
+            initialValue = -4f,
+            targetValue = 4f,
+            animationSpec = infiniteRepeatable(tween(1250), repeatMode = RepeatMode.Reverse),
+            label = "pet_bob_offset",
+        )
+        offset
+    } else {
+        0f
+    }
 
     Box(Modifier.fillMaxSize()) {
         ChatWallpaper()

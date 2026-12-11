@@ -492,9 +492,13 @@
     <string name="rank_file_size_body">The app sets no file size limit. Actual transfer depends on free space, device capabilities, and the available network.</string>
     <string name="rank_file_size_title">About file sizes</string>
     <string name="rank_section_vip">VIP — APU elite</string>
-    <string name="rank_section_ranks">Ranks</string>
+    <string name="rank_section_ranks">Rank stages</string>
+    <string name="rank_vip_roadmap_title">New perks are in the works</string>
+    <string name="rank_vip_roadmap_body">Beyond Pathfinder, VIP status and styling continue to grow. New high-rank perks are in development and will appear here when they are ready.</string>
+    <string name="rank_tier_unlocks">Unlocked at this stage:</string>
+    <string name="rank_tier_next_step">The next features unlock at Circle of Friends.</string>
     <string name="rank_referral_rules">An invitation counts when your friend has installed the app via your link, added you to their contacts, and your messages have reached each other. Only people you invited yourself count. A rank received with a promo code counts the same as an earned one.</string>
-    <string name="rank_top">This is the highest rank: all app features are unlocked.</string>
+    <string name="rank_top">You have reached the highest stage. All currently available rank perks are unlocked.</string>
     <string name="rank_available_now">Already available to you:</string>
     <string name="rank_unlocks_next">Unlocks at the next rank:</string>
     <string name="rank_vip_body">VIP is APU’s elite: your rank is no lower than “Pathfinder” (10th). The badge and the gold ring appear next to your name and avatar in chats, groups, and channels. The app’s features unlock with ranks.</string>
@@ -925,8 +929,9 @@
     <string name="sv_menu">Saved menu</string>
     <string name="sv_select">Select entries</string>
     <string name="sv_selected_count">Selected: %1$d</string>
-    <string name="sv_forward_selected">Forward</string>
+    <string name="sv_forward_selected">Forward in APU</string>
     <string name="sv_forwarded">Entries forwarded</string>
+    <string name="sv_share_selected">Share selected</string>
     <string name="sv_delete_selected">Delete selected</string>
     <string name="sv_clear_all">Clear Saved</string>
     <string name="sv_clear_all_title">Clear all Saved items?</string>
@@ -1908,6 +1913,8 @@ The file is not on this phone</string>
     <string name="voice_empty">No speech found in this message.</string>
     <string name="voice_too_long">This message is too long to transcribe (up to 12 minutes).</string>
     <string name="voice_play">Play</string>
+    <string name="voice_preview">Voice preview</string>
+    <string name="voice_finish_recording">Stop recording</string>
     <string name="voice_pause">Pause</string>
     <string name="voice_speed_normal">1x</string>
     <string name="voice_speed_half">0.5x</string>
@@ -1944,6 +1951,7 @@ The file is not on this phone</string>
     <string name="voice_effect_short">Effect</string>
     <string name="call_voice_effect">Voice: %1$s</string>
     <string name="send_more">More</string>
+    <string name="schedule_send_action">Schedule message</string>
     <string name="send_options_title">Send options</string>
     <string name="send_quiet_on">Silent: on</string>
     <string name="send_quiet_off">Silent: off</string>
@@ -2692,9 +2700,11 @@ The file is not on this phone</string>
     <string name="pet_level">Level %1$d of %2$d</string>
     <string name="pet_section_title">Pet and ranks</string>
     <string name="pet_animation_title">Wanders and waves</string>
-    <string name="pet_animation_hint">Your pet appears after the screen has been idle for a while. Turn this off separately.</string>
+    <string name="pet_animation_hint">Your pet appears after the screen has been idle. Animation is off by default and uses almost no power while off.</string>
     <string name="pet_animation_wake">Wake up your pet</string>
     <string name="pet_animation_peek">Your pet is waving</string>
+    <string name="pet_animation_dance">Your pet is dancing</string>
+    <string name="pet_animation_happy">Your pet is happy you noticed</string>
     <string name="pet_enabled_bonus">Feature enabled · rank bonus: +%1$d</string>
     <string name="pet_disabled_bonus">Disabled · earned rank bonus of +%1$d is retained</string>
     <string name="pet_disabled_prompt">Disabled · enable your pet to start earning points</string>

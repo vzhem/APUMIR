@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ internal fun DirectMessageSelectionBar(
     selectedCount: Int,
     onClear: () -> Unit,
     onForwardToApu: () -> Unit,
+    onShareExternally: () -> Unit,
     onDeleteConfirmed: () -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -66,16 +68,16 @@ internal fun DirectMessageSelectionBar(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
                         onClick = onForwardToApu,
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 4.dp),
                     ) {
                         Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(3.dp))
                         Text(
                             stringResource(R.string.chat_forward_selected_apu),
                             maxLines = 1,
@@ -83,9 +85,22 @@ internal fun DirectMessageSelectionBar(
                         )
                     }
                     TextButton(
+                        onClick = onShareExternally,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 4.dp),
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            stringResource(R.string.channel_share_selected),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(
                         onClick = { confirmDelete = true },
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 4.dp),
                     ) {
                         Icon(
                             Icons.Default.Delete,

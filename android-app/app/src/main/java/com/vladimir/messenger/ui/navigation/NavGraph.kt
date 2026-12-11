@@ -361,8 +361,9 @@ fun MessengerNavGraph(
     // остановилась анимация, снизу всегда свой фон, а не белый.
     val cameoRoute = currentBackStack?.destination?.route
     PetCompanionOverlay(
-        visible = cameoRoute != null && cameoRoute != Screen.Onboarding.route &&
-            cameoRoute != Screen.Call.route && cameoRoute != Screen.Pet.route,
+        // The companion belongs to the app shell, not a particular tab or chat.
+        // It remains available on every destination while the host is active.
+        visible = cameoRoute != null,
     ) {
     CallAwareNavContainer(
         phase = callUiState.phase,

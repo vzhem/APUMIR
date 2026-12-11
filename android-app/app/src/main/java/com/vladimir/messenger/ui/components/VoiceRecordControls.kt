@@ -12,6 +12,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,6 +51,8 @@ import com.vladimir.messenger.data.voice.VoiceRecorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
+import android.media.MediaPlayer
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
 
@@ -56,6 +67,11 @@ class VoiceRecordController(
     /** Идёт обработка записи эффектом перед отправкой. */
     val processing: Boolean = false,
     val selectEffect: (VoiceEffect) -> Unit = {},
+    val startHold: () -> Unit = {},
+    val stopHold: () -> Unit = {},
+    val previewUri: Uri? = null,
+    val sendPreview: () -> Unit = {},
+    val discardPreview: () -> Unit = {},
 )
 
 /**
@@ -72,6 +88,10 @@ fun rememberVoiceRecorder(onReady: (Uri) -> Unit): VoiceRecordController {
     var seconds by remember { mutableIntStateOf(0) }
     var effect by remember { mutableStateOf(VoiceEffectPreferences.load(context)) }
     var processing by remember { mutableStateOf(false) }
+    var holdActive by remember { mutableStateOf(false) }
+    var permissionStartRequested by remember { mutableStateOf(false) }
+    var previewUri by remember { mutableStateOf<Uri?>(null) }
+    var previewFile by remember { mutableStateOf<File?>(null) }
 
     fun selectEffect(newEffect: VoiceEffect) {
         effect = newEffect
@@ -114,16 +134,49 @@ fun rememberVoiceRecorder(onReady: (Uri) -> Unit): VoiceRecordController {
         }
     }
     fun cancelRecording() {
+        holdActive = false
+        permissionStartRequested = false
         recording = false
         recorder.cancel()
     }
+    fun showPreview(file: File) {
+        previewFile?.takeIf { it != file }?.delete()
+        previewFile = file
+        previewUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+
+    fun stopToPreview() {
+        holdActive = false
+        if (!recording) return
+        recording = false
+        val result = recorder.stop() ?: return
+        val chosen = effect
+        if (chosen == VoiceEffect.ORIGINAL) {
+            showPreview(result.file)
+        } else {
+            processing = true
+            scope.launch {
+                val processed = withContext(Dispatchers.IO) {
+                    runCatching { VoiceEffectFileProcessor.process(result.file, chosen) }.getOrNull()
+                }
+                processing = false
+                val file = processed?.file ?: result.file
+                if (processed != null) runCatching { result.file.delete() }
+                showPreview(file)
+            }
+        }
+    }
+
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted && recorder.start(scope)) recording = true
+        val shouldStart = holdActive || permissionStartRequested
+        permissionStartRequested = false
+        if (granted && shouldStart && recorder.start(scope)) recording = true
     }
     fun startRecording() {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (!granted) {
+            permissionStartRequested = true
             permission.launch(Manifest.permission.RECORD_AUDIO)
         } else if (recorder.start(scope)) {
             recording = true
@@ -138,12 +191,39 @@ fun rememberVoiceRecorder(onReady: (Uri) -> Unit): VoiceRecordController {
         effect = effect,
         processing = processing,
         selectEffect = ::selectEffect,
+        startHold = {
+            holdActive = true
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                if (recorder.start(scope)) recording = true
+            } else {
+                permission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        },
+        stopHold = ::stopToPreview,
+        previewUri = previewUri,
+        sendPreview = {
+            previewUri?.let(readyCallback)
+            previewUri = null
+            previewFile = null
+        },
+        discardPreview = {
+            previewFile?.delete()
+            previewFile = null
+            previewUri = null
+        },
     )
 }
 
 /** Полоса во время записи: красная точка, время, «Отмена» и «Отправить». */
 @Composable
-fun VoiceRecordBar(controller: VoiceRecordController, modifier: Modifier = Modifier) {
+fun VoiceRecordBar(
+    controller: VoiceRecordController,
+    modifier: Modifier = Modifier,
+    stopToPreview: Boolean = false,
+    showEffectAction: Boolean = true,
+) {
     if (controller.processing) {
         Row(
             modifier = modifier
@@ -178,23 +258,97 @@ fun VoiceRecordBar(controller: VoiceRecordController, modifier: Modifier = Modif
             )
             Spacer(Modifier.weight(1f))
             ApuTextAction(label = stringResource(R.string.voice_cancel), onClick = controller.cancel)
-            ApuTextAction(label = stringResource(R.string.voice_stop), onClick = controller.toggle)
+            ApuTextAction(
+                label = stringResource(if (stopToPreview) R.string.voice_finish_recording else R.string.voice_stop),
+                onClick = if (stopToPreview) controller.stopHold else controller.toggle,
+            )
         }
-        // Эффект можно сменить прямо во время записи: он применится ко всей
-        // записи целиком, когда нажмут «Отправить».
-        ApuTextAction(
-            label = stringResource(
-                R.string.voice_effect_button,
-                controller.effect.symbol + " " + stringResource(controller.effect.labelRes),
-            ),
-            onClick = { showEffectPicker = true },
-        )
+        if (showEffectAction) {
+            // Эффект можно сменить прямо во время записи: он применится ко всей
+            // записи целиком после остановки.
+            ApuTextAction(
+                label = stringResource(
+                    R.string.voice_effect_button,
+                    controller.effect.symbol + " " + stringResource(controller.effect.labelRes),
+                ),
+                onClick = { showEffectPicker = true },
+            )
+        }
     }
-    if (showEffectPicker) {
+    if (showEffectAction && showEffectPicker) {
         VoiceEffectPickerDialog(
             selected = controller.effect,
             onSelected = controller.selectEffect,
             onDismiss = { showEffectPicker = false },
         )
+    }
+}
+
+
+/** Локальный предпросмотр голосовой записи перед явной отправкой. */
+@Composable
+fun VoicePreviewBar(controller: VoiceRecordController, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val uri = controller.previewUri ?: return
+    var player by remember(uri) { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember(uri) { mutableStateOf(false) }
+
+    val latestPlayer by rememberUpdatedState(player)
+    DisposableEffect(uri) {
+        onDispose {
+            latestPlayer?.release()
+            player = null
+            playing = false
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = {
+                val current = player
+                if (current?.isPlaying == true) {
+                    current.pause()
+                    playing = false
+                } else {
+                    runCatching {
+                        val playback = current ?: MediaPlayer().apply {
+                            setDataSource(context, uri)
+                            setOnCompletionListener {
+                                playing = false
+                                it.seekTo(0)
+                            }
+                            prepare()
+                        }.also { player = it }
+                        playback.start()
+                        playing = true
+                    }
+                }
+            },
+        ) {
+            Icon(
+                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = stringResource(if (playing) R.string.voice_pause else R.string.voice_play),
+            )
+        }
+        Text(
+            text = stringResource(R.string.voice_preview),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = controller.discardPreview) {
+            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.voice_cancel))
+        }
+        IconButton(onClick = controller.sendPreview) {
+            Icon(Icons.Filled.Send, contentDescription = stringResource(R.string.voice_stop))
+        }
     }
 }

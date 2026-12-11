@@ -60,8 +60,8 @@ object PetProgressStore {
         val friends = if (savedDay == day) prefs.getStringSet(KEY_FRIENDS, emptySet()).orEmpty().size else 0
         val taskDone = savedDay == day && prefs.getBoolean(KEY_DAILY_DONE, false)
         return Progress(
-            enabled = prefs.getBoolean(KEY_ENABLED, false),
-            animationEnabled = prefs.getBoolean(KEY_ANIMATION_ENABLED, true),
+            enabled = prefs.getBoolean(KEY_ENABLED, true),
+            animationEnabled = prefs.getBoolean(KEY_ANIMATION_ENABLED, false),
             selectedPet = prefs.getString(KEY_PET, PET_GINGER_CAT)
                 ?.takeIf { it in availablePets && unlockLevelFor(it) <= PetProgressPolicy.levelFor(points) }
                 ?: PET_GINGER_CAT,
@@ -76,7 +76,7 @@ object PetProgressStore {
     @Synchronized
     fun setEnabled(context: Context, enabled: Boolean) {
         val prefs = preferences(context)
-        if (prefs.getBoolean(KEY_ENABLED, false) == enabled) return
+        if (prefs.getBoolean(KEY_ENABLED, true) == enabled) return
         prefs.edit().putBoolean(KEY_ENABLED, enabled).commit()
         changed()
     }
@@ -84,7 +84,7 @@ object PetProgressStore {
     @Synchronized
     fun setAnimationEnabled(context: Context, enabled: Boolean) {
         val prefs = preferences(context)
-        if (prefs.getBoolean(KEY_ANIMATION_ENABLED, true) == enabled) return
+        if (prefs.getBoolean(KEY_ANIMATION_ENABLED, false) == enabled) return
         if (!prefs.edit().putBoolean(KEY_ANIMATION_ENABLED, enabled).commit()) return
         _revision.value += 1
     }
@@ -113,7 +113,7 @@ object PetProgressStore {
         if (friendNode != null && friendNode == ownNode) return false
         val localFriendId = friendNode ?: friendId.trim().lowercase(Locale.ROOT)
         val prefs = preferences(context)
-        if (!prefs.getBoolean(KEY_ENABLED, false)) return false
+        if (!prefs.getBoolean(KEY_ENABLED, true)) return false
 
         val day = todayKey(nowMs)
         val previousDay = prefs.getString(KEY_DAY, null)
