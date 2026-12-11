@@ -116,7 +116,7 @@ fun ChatDetailScreen(
     val messageSelection = rememberDirectMessageSelection(chatId)
     val selectedMessageIds = messageSelection.ids
     // Раунд 203: «Поделиться в APU» - пересылка с указанием источника.
-    var forwardMessage by remember { mutableStateOf<Message?>(null) }
+    var forwardMessages by remember { mutableStateOf<List<Message>?>(null) }
     val fwdScope = androidx.compose.runtime.rememberCoroutineScope()
     val localSettingsScope = androidx.compose.runtime.rememberCoroutineScope()
     var localSettingsUndo by remember { mutableStateOf<LocalSettingsUndo?>(null) }
@@ -355,12 +355,7 @@ fun ChatDetailScreen(
                     onClear = { messageSelection.clear() },
                     onForwardToApu = {
                         val selected = uiState.messages.filter { it.id in selectedMessageIds }
-                        val combined = selected.joinToString("\n\n") {
-                            com.vladimir.messenger.util.ForwardMarker.stripHeader(
-                                com.vladimir.messenger.util.QuietMessage.strip(it.content),
-                            )
-                        }
-                        selected.firstOrNull()?.let { forwardMessage = it.copy(content = combined) }
+                        if (selected.isNotEmpty()) forwardMessages = selected
                         messageSelection.clear()
                     },
                     onDeleteConfirmed = {
@@ -863,7 +858,7 @@ fun ChatDetailScreen(
                         androidx.compose.material.icons.Icons.Filled.Send,
                     ) {
                         showCopyDialog = null
-                        forwardMessage = message
+                        forwardMessages = listOf(message)
                     }
                     com.vladimir.messenger.ui.components.ApuActionBubble(
                         stringResource(R.string.chat_copy_all),
@@ -968,20 +963,33 @@ fun ChatDetailScreen(
         )
     }
 
-    // Раунд 203: «Поделиться в APU» - выбрать друга, группу+тему или
-    // канал+пост; над пересылаемым текстом пишется ссылка на источник.
-    forwardMessage?.let { original ->
+    // «Переслать в APU» - выбор друга, группы+темы или канала+поста.
+    // Множественный выбор отправляет исходные сообщения по отдельности.
+    forwardMessages?.let { selectedMessages ->
         val sourceLabel = contactName.ifBlank { stringResource(R.string.fwd_default_chat) }
         ChatForwardFlow(
-            message = original,
+            messages = selectedMessages,
             sourceLabel = sourceLabel,
             loadTargets = { viewModel.forwardTargets() },
             loadTopics = { viewModel.forwardTopics(it) },
-            onSend = { target, cb ->
-                viewModel.forwardMessage(original.content, sourceLabel, target, sourceMessageId = original.id, onResult = cb)
+            onSend = { messages, target, cb ->
+                sendSelectedMessagesToTarget(
+                    messages = messages,
+                    target = target,
+                    sendOne = { text, sourceId, destination, result ->
+                        viewModel.forwardMessage(
+                            text,
+                            sourceLabel,
+                            destination,
+                            sourceMessageId = sourceId,
+                            onResult = result,
+                        )
+                    },
+                    onDone = cb,
+                )
             },
             onSent = { fwdSent = true },
-            onDismiss = { forwardMessage = null },
+            onDismiss = { forwardMessages = null },
         )
     }
 
