@@ -1461,7 +1461,7 @@ class GroupRepository(
                     wakeOnUnreachable = GroupPushWakePolicy.shouldWakeForMessageText(body),
                 )
             }.onSuccess { report ->
-                Log.i(TAG, "group message id=$messageId fanout=${report.delivered}/${report.attempted}")
+                Log.i(TAG, "group message id=$messageId fanout_accepted=${report.accepted}/${report.attempted}")
             }.onFailure { Log.w(TAG, "group message fanout failed id=$messageId: ${it.message}") }
         }
         // Куски текста и фотографий разлетаются в фоне: до двух десятков
@@ -1618,9 +1618,9 @@ class GroupRepository(
         check(groupDao.setWallpaper(groupId, value, revision) == 1) { "Фон уже изменён. Повторите выбор." }
         var failed = false
         for (packet in GroupWire.buildWallpaper(groupId, revision, value)) {
-            if (!delivery.deliver(groupId, packet, allRecipients(groupId, me)).isFullSuccess) failed = true
+            if (!delivery.deliver(groupId, packet, allRecipients(groupId, me)).allAccepted) failed = true
         }
-        check(!failed) { "Фон сохранён, но не доставлен части участников. Он будет запрошен при открытии чата." }
+        check(!failed) { "Фон сохранён, но отправка не принята для части участников. Он будет запрошен при открытии чата." }
     }
 
     suspend fun requestWallpaper(groupId: String) {
@@ -2262,7 +2262,7 @@ class GroupRepository(
         // Кому не доехало — дослать при появлении узла в сети.
         val editEnvelope = GroupWire.buildEdit(groupId, topicIdValue, messageId, wireText)
         GroupEditResend.remember(
-            groupId, editEnvelope, broadcast(groupId, editEnvelope, excludeSelf = true).failed, now,
+            groupId, editEnvelope, broadcast(groupId, editEnvelope, excludeSelf = true).notAccepted, now,
         )
         if (partRows.isNotEmpty()) {
             val senderName = member.displayName
@@ -5303,10 +5303,10 @@ class GroupRepository(
         // р229: тень не рассылает (защита от петли) и отдаёт исходящий конверт активному устройству.
         if (com.vladimir.messenger.data.mirror.MirrorHub.isApplyingFrame() &&
             !com.vladimir.messenger.data.mirror.MirrorHub.isActiveDevice()
-        ) return DeliveryReport(attempted = 0, delivered = 0, failed = emptyList())
+        ) return DeliveryReport(attempted = 0, accepted = 0, notAccepted = emptyList())
         if (com.vladimir.messenger.data.mirror.MirrorHub.deliverGroupEnvelope(groupId, envelope)) {
             Log.i(TAG, "group envelope via mirror (тень): " + envelope.take(16))
-            return DeliveryReport(attempted = 1, delivered = 1, failed = emptyList())
+            return DeliveryReport(attempted = 1, accepted = 1, notAccepted = emptyList())
         }
         // р229: синхронизируем собственный конверт со вторым устройством личности.
         com.vladimir.messenger.data.mirror.MirrorHub.publishEnvelope(me, groupId, "", envelope)

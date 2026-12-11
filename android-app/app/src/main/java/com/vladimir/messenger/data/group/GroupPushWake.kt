@@ -55,7 +55,7 @@ internal object GroupPushWake {
                 val plan = GroupPushWakePolicy.planFanout(
                     ownNodeId = RustBridge.nodeId(),
                     allRecipients = orderedRecipients,
-                    failedRecipients = report.failed,
+                    notAcceptedRecipients = report.notAccepted,
                     wakeRequested = wakeOnUnreachable,
                     envelope = envelope,
                 ) { peerId -> mapReadiness(PushWakePublish.peerReadiness(app, peerId)) }

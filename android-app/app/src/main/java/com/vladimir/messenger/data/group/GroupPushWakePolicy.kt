@@ -118,7 +118,7 @@ object GroupPushWakePolicy {
     suspend fun planFanout(
         ownNodeId: String?,
         allRecipients: List<String>,
-        failedRecipients: List<String>,
+        notAcceptedRecipients: List<String>,
         wakeRequested: Boolean,
         envelope: String,
         maxWakes: Int = MAX_WAKES_PER_FANOUT,
@@ -141,8 +141,8 @@ object GroupPushWakePolicy {
         }
 
         val orderedAll = normalize(allRecipients)
-        val orderedFailed = normalize(failedRecipients)
-        if (orderedAll.isEmpty() && orderedFailed.isEmpty()) return FanoutPlan.EMPTY
+        val orderedNotAccepted = normalize(notAcceptedRecipients)
+        if (orderedAll.isEmpty() && orderedNotAccepted.isEmpty()) return FanoutPlan.EMPTY
 
         val cachedState = HashMap<String, CandidateState>()
         suspend fun inspect(peerId: String): CandidateState =
@@ -158,7 +158,7 @@ object GroupPushWakePolicy {
             val wakeLimit = maxWakes.coerceAtLeast(0)
             val reqLimit = maxEpochRequests.coerceAtLeast(0)
             val helloLimit = maxHellos.coerceAtLeast(0)
-            for (peerId in orderedFailed) {
+            for (peerId in orderedNotAccepted) {
                 val needMore = wakes.size < wakeLimit ||
                     epochRequests.size < reqLimit ||
                     hellos.size < helloLimit

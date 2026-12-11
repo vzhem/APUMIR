@@ -1312,6 +1312,7 @@
     <string name="sp_short_link">Short link for other messengers:</string>
     <string name="sp_extra_link">Additional profile link:</string>
     <string name="sp_not_installed">If APU is not installed:</string>
+    <string name="sp_link_interaction_hint">Tap a link to copy it. To select text, touch and hold.</string>
     <string name="sp_copied_excl">Copied!</string>
     <string name="share_copy_btn">Copy</string>
     <string name="sp_copy_short">Copy short link</string>

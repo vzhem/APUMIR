@@ -97,13 +97,13 @@ class GroupPushWakePolicyTest {
 
         val all = listOf(me, "not-a-node", onlineReady.first()) +
             onlineReady + offlineReady + offlineNoEpoch + offlineCooldown + offlineUnpinned
-        val failed = listOf(me, "CUSTD_123", offlineReady.first()) +
+        val notAccepted = listOf(me, "CUSTD_123", offlineReady.first()) +
             offlineReady + offlineNoEpoch + offlineCooldown + offlineUnpinned
 
         val plan = GroupPushWakePolicy.planFanout(
             ownNodeId = me,
             allRecipients = all,
-            failedRecipients = failed,
+            notAcceptedRecipients = notAccepted,
             wakeRequested = true,
             envelope = envelope,
         ) { id -> stateMap.getValue(id) }
@@ -134,7 +134,7 @@ class GroupPushWakePolicyTest {
         val plan = GroupPushWakePolicy.planFanout(
             ownNodeId = me,
             allRecipients = recipients,
-            failedRecipients = recipients,
+            notAcceptedRecipients = recipients,
             // Even if a caller mistakenly asked to wake, non-message packets never wake.
             wakeRequested = true,
             envelope = roster,
@@ -154,21 +154,23 @@ class GroupPushWakePolicyTest {
     @Test fun perMemberFanoutReportsFailedPeersAndWakeFlagToHook() = runBlocking {
         val online = peer(2)
         val sleeping = peer(3)
-        var observedFailed: List<String> = emptyList()
+        var observedNotAccepted: List<String> = emptyList()
         var observedWake = false
         val delivery = PerMemberFanoutDelivery(
             send = { _, recipient, _ -> recipient == online },
             afterDelivery = { _, _, _, report, wake ->
-                observedFailed = report.failed
+                observedNotAccepted = report.notAccepted
                 observedWake = wake
             },
         )
         val msg = GroupWire.buildMessage(groupId, topicId, "Тест", "m-1", "Alice")
         val report = delivery.deliver(groupId, msg, listOf(online, sleeping), wakeOnUnreachable = true)
         assertEquals(2, report.attempted)
-        assertEquals(1, report.delivered)
-        assertEquals(listOf(sleeping), report.failed)
-        assertEquals(listOf(sleeping), observedFailed)
+        assertEquals(1, report.accepted)
+        assertEquals(0.5, report.acceptedRatio)
+        assertFalse(report.allAccepted)
+        assertEquals(listOf(sleeping), report.notAccepted)
+        assertEquals(listOf(sleeping), observedNotAccepted)
         assertTrue(observedWake)
     }
 }

@@ -1406,6 +1406,7 @@
     <string name="sp_short_link">Короткая ссылка для других мессенджеров:</string>
     <string name="sp_extra_link">Дополнительная ссылка для профиля:</string>
     <string name="sp_not_installed">Если APU не установлен:</string>
+    <string name="sp_link_interaction_hint">Нажмите на ссылку, чтобы скопировать. Чтобы выделить текст, нажмите и удерживайте.</string>
     <string name="sp_copied_excl">Скопировано!</string>
     <string name="share_copy_btn">Копировать</string>
     <string name="sp_copy_short">Скопировать короткую ссылку</string>

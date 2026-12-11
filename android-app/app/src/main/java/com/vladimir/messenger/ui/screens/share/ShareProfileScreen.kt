@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.vladimir.messenger.ui.components.ProfileScreenBackground
@@ -33,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -50,6 +52,15 @@ fun ShareProfileScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
+    val copyProfileLink: (String) -> Unit = { link ->
+        clipboardManager.setText(AnnotatedString(link))
+        copied = true
+        android.widget.Toast.makeText(
+            context,
+            context.getString(R.string.toast_link_copied),
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
 
     // Подложка на весь экран, в том числе под верхней панелью.
     Box(modifier = Modifier.fillMaxSize()) {
@@ -184,11 +195,19 @@ fun ShareProfileScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        uiState.shareLink,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = uiState.shareLink,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.primary,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { copyProfileLink(uiState.shareLink) },
+                        )
+                    }
 
                     Spacer(Modifier.height(8.dp))
 
@@ -201,11 +220,19 @@ fun ShareProfileScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        uiState.alternativeLink,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = uiState.alternativeLink,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.primary,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { copyProfileLink(uiState.alternativeLink) },
+                        )
+                    }
 
                     Spacer(Modifier.height(8.dp))
 
@@ -214,10 +241,24 @@ fun ShareProfileScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    SelectionContainer {
+                        Text(
+                            text = uiState.installLink,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.primary,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { copyProfileLink(uiState.installLink) },
+                        )
+                    }
+
                     Text(
-                        uiState.installLink,
+                        text = stringResource(R.string.sp_link_interaction_hint),
                         style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -227,10 +268,7 @@ fun ShareProfileScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ApuPremiumContentButton(
-                    onClick = {
-                        clipboardManager.setText(AnnotatedString(uiState.shareLink))
-                        copied = true
-                    },
+                    onClick = { copyProfileLink(uiState.shareLink) },
                     style = DiagnosticsActionStyle.PRIMARY,
                     modifier = Modifier.weight(1f),
                 ) {
@@ -274,10 +312,7 @@ fun ShareProfileScreen(
             }
 
             ApuPremiumContentButton(
-                onClick = {
-                    clipboardManager.setText(AnnotatedString(uiState.alternativeLink))
-                    copied = true
-                },
+                onClick = { copyProfileLink(uiState.alternativeLink) },
                 style = DiagnosticsActionStyle.QUIET,
                 modifier = Modifier.fillMaxWidth(),
             ) {

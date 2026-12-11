@@ -42,6 +42,7 @@ pub mod file_wire;
 pub mod ice;
 pub mod mdns;
 pub mod message_queue;
+pub(crate) mod mqtt_secondary_diagnostics;
 pub mod nat_types;
 pub mod offline_send;
 pub mod peer_exchange;

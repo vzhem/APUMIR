@@ -15,6 +15,7 @@
 | [`RELEASE_LINEAGE_SAFETY.md`](RELEASE_LINEAGE_SAFETY.md) | Как проверяется линия релизов и восстановление | постоянно |
 | [`PUSH_SUBSCRIBER_POWER_INVESTIGATION.md`](PUSH_SUBSCRIBER_POWER_INVESTIGATION.md) | Экономия энергии абонента и проверка push | по мере надобности |
 | [`PHONE_TEST_CHECKLIST.md`](PHONE_TEST_CHECKLIST.md) | Что проверять на реальных телефонах перед выпуском | по мере надобности |
+| [`APU_TELEGRAM_PERFORMANCE_AUDIT.md`](APU_TELEGRAM_PERFORMANCE_AUDIT.md) | Статический аудит производительности Android с оговорками о замерах | исторический аудит |
 
 `AGENTS.md` в корне репозитория задаёт правила работы (назначенная ветка, обновление
 трекера, запрет публикации без разрешения владельца).

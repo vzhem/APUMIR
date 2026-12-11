@@ -428,7 +428,7 @@ class GroupFileSwarm @Inject constructor(
         Log.i(
             TAG,
             "file want sent key=${entry.sha256.take(12)} to=${seed.takeLast(8)} attempt=${entry.attempts} " +
-                "delivered=${report.delivered}/${report.attempted}" +
+                "send_accepted=${report.accepted}/${report.attempted}" +
                 (if (entry.striping.isNotEmpty()) " striping=${entry.striping.size}" else ""),
         )
     }

@@ -4,13 +4,17 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
+/**
+ * Result of local send calls. `accepted` means Rust accepted a direct send or
+ * retained an offline relay copy; it is not a remote-peer delivery receipt.
+ */
 data class DeliveryReport(
     val attempted: Int,
-    val delivered: Int,
-    val failed: List<String>,
+    val accepted: Int,
+    val notAccepted: List<String>,
 ) {
-    val isFullSuccess: Boolean get() = failed.isEmpty()
-    val deliveredRatio: Double get() = if (attempted == 0) 1.0 else delivered.toDouble() / attempted
+    val allAccepted: Boolean get() = notAccepted.isEmpty()
+    val acceptedRatio: Double get() = if (attempted == 0) 1.0 else accepted.toDouble() / attempted
 }
 
 /**
@@ -49,6 +53,7 @@ interface GroupDelivery {
 class PerMemberFanoutDelivery(
     override val name: String = "per-member-fanout",
     private val maxConcurrent: Int = 8,
+    /** True means the local Rust send API accepted the direct send or offline custody, not peer ACK. */
     private val send: suspend (groupId: String, recipientId: String, envelope: String) -> Boolean,
     /**
      * Порядок обхода получателей: свои, проверенные, стабильные, остальные;
@@ -85,8 +90,8 @@ class PerMemberFanoutDelivery(
             if (targets.isEmpty()) return@coroutineScope DeliveryReport(0, 0, emptyList())
 
             val width = concurrency().coerceAtLeast(1)
-            val failed = ArrayList<String>()
-            var delivered = 0
+            val notAccepted = ArrayList<String>()
+            var accepted = 0
 
             targets.chunked(width).forEach { batch ->
                 val results = batch.map { id ->
@@ -98,11 +103,11 @@ class PerMemberFanoutDelivery(
                     }
                 }.awaitAll()
                 results.forEach { (id, ok) ->
-                    if (ok) delivered++ else failed.add(id)
+                    if (ok) accepted++ else notAccepted.add(id)
                 }
             }
 
-            DeliveryReport(targets.size, delivered, failed).also { report ->
+            DeliveryReport(targets.size, accepted, notAccepted).also { report ->
                 runCatching { afterDelivery(groupId, envelope, targets, report, wakeOnUnreachable) }
             }
         }
