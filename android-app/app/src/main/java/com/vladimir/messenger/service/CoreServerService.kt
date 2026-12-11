@@ -1866,8 +1866,8 @@ class CoreServerService : Service() {
                     .getOrNull()
                 Log.i(
                     TAG,
-                    "Mirror action: групповой конверт разослан " +
-                        "${report?.delivered ?: 0}/${report?.attempted ?: 0}",
+                    "Mirror action: групповой конверт принят отправкой " +
+                        "${report?.accepted ?: 0}/${report?.attempted ?: 0}",
                 )
                 return
             }
