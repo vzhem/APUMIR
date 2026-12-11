@@ -625,6 +625,8 @@
     <string name="channel_clear_selection">Clear selection</string>
     <string name="channel_copy_selected">Copy selected</string>
     <string name="channel_share_selected">Share selected</string>
+    <string name="chat_forward_selected_apu">Forward in APU</string>
+    <string name="chat_delete_selected_action">Delete</string>
     <string name="chat_delete_selected_title">Delete selected messages?</string>
     <string name="chat_delete_selected_body">Selected messages will be removed only from this chat on your device.</string>
     <string name="channel_delete_selected">Delete selected</string>

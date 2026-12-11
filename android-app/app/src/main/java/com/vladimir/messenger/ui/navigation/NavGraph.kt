@@ -542,6 +542,9 @@ fun MessengerNavGraph(
                 onAddContactInvite = { link ->
                     navController.navigate(Screen.AddContact.createRoute(android.net.Uri.encode(link)))
                 },
+                onAddPeerContact = { peerId, peerName ->
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
+                },
                 onOpenChat = { cId, cName, cContact ->
                     navController.navigate(Screen.ChatDetail.createRoute(cId, cName, cContact))
                 },

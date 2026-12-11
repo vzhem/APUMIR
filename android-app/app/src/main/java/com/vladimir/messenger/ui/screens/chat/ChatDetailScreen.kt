@@ -40,7 +40,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.detectTapGestures
-import com.vladimir.messenger.ui.components.PeerProfileSheet
+import com.vladimir.messenger.ui.components.PeerContactActionsViewModel
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -69,6 +69,8 @@ fun ChatDetailScreen(
     onVideoCallClick: (contactId: String, contactName: String) -> Unit = { _, _ -> },
     /** Раунд 176: открыть добавление контакта по ссылке из карточки в чате. */
     onAddContactInvite: (String) -> Unit = {},
+    /** Добавить собеседника из профиля в контакты. */
+    onAddPeerContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
     /** Раунд 203: тап по источнику пересылки - открыть чат друга. */
     onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
     /** Раунд 203: тап по источнику пересылки - открыть группу/канал (тему). */
@@ -77,7 +79,10 @@ fun ChatDetailScreen(
     onJoinByLink: (link: String) -> Unit = {},
     viewModel: ChatDetailViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }; val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, !uiState.isLoading && uiState.historyError == null)
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val peerContactActions: PeerContactActionsViewModel = hiltViewModel()
+    val peerContactIds by peerContactActions.contactIds.collectAsStateWithLifecycle()
+    var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }; val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, !uiState.isLoading && uiState.historyError == null)
     val deleteEffect = com.vladimir.messenger.ui.components.rememberMessageDeleteEffect(chatId); com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
     var showWallpaper by remember { mutableStateOf(false) }; var showCommunityInvite by remember(chatId) { mutableStateOf(false) }
     if (showCommunityInvite) ChatCommunityInviteFlow(chatId, contactId, contactName) { showCommunityInvite = false }; if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
@@ -266,86 +271,18 @@ fun ChatDetailScreen(
     var showPeerProfile by remember { mutableStateOf(false) }
     var showNotificationMuteDialog by remember { mutableStateOf(false) }
 
-    // История собеседника: открывается из карточки профиля.
-    val storiesStore by com.vladimir.messenger.data.story.StoryStore.items.collectAsStateWithLifecycle()
-    var showPeerStories by remember { mutableStateOf(false) }
-    val peerStories = remember(storiesStore, contactId) {
-        com.vladimir.messenger.data.story.StoryStore.active()
-            .filter { it.authorId == contactId && !it.mine }
-            .sortedBy { it.createdAtMs }
-    }
-    if (showPeerStories && peerStories.isNotEmpty()) {
-        com.vladimir.messenger.ui.components.StoryViewerDialog(
-            stories = peerStories,
-            onDismiss = { showPeerStories = false },
-            // Отклики на историю собеседника: значок и комментарий уходят ему,
-            // а он рассылает сводку остальным зрителям (лента публичная).
-            onReact = viewModel::reactToStory,
-            onComment = viewModel::commentOnStory,
-            onStoryShown = viewModel::onStoryShown,
-        )
-    }
-
-    // Карточка собеседника поверх переписки.
-    if (showPeerProfile) {
-        PeerProfileSheet(
-            name = contactName,
-            onStoryClick = if (peerStories.isNotEmpty()) {
-                {
-                    showPeerProfile = false
-                    showPeerStories = true
-                }
-            } else {
-                null
-            },
-            contactId = contactId,
-            isOnline = uiState.isContactOnline,
-            // Знак и кольцо у профиля элиты: ранг собеседник сообщил сам.
-            vip = uiState.peerVip || uiState.selfVip,
-            rankQualified = uiState.peerRankQualified,
-            showRankLine = true,
-            username = uiState.contactUsername,
-            heartCount = uiState.heartCount,
-            heartMine = uiState.heartMine,
-            onHeartClick = if (contactId.startsWith("pk_")) {
-                { viewModel.onHeartClick(contactId) }
-            } else {
-                null
-            },
-            antiRatingCount = uiState.antiRatingCount,
-            antiRatingWarning = uiState.antiRatingWarning,
-            antiRatingUntilMs = uiState.antiRatingUntilMs,
-            antiRatingMine = uiState.antiRatingMine,
-            onAntiRatingClick = if (contactId.startsWith("pk_") && !uiState.isSelfChat) {
-                { viewModel.onAntiRatingClick(contactId) }
-            } else {
-                null
-            },
-            onDismiss = { showPeerProfile = false },
-            onRename = if (contactId.isNotBlank()) {
-                {
-                    showPeerProfile = false
-                    onRenameClick(contactId, contactName)
-                }
-            } else {
-                null
-            },
-            onCall = if (contactId.startsWith("pk_") && uiState.canCall) {
-                {
-                    showPeerProfile = false
-                    onCallClick(contactId, contactName)
-                }
-            } else {
-                null
-            },
-            onCopyId = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                    as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.grp_node), contactId))
-                Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-            },
-        )
-    }
+    DirectPeerProfileDialogs(
+        visible = showPeerProfile,
+        uiState = uiState,
+        viewModel = viewModel,
+        contactId = contactId,
+        contactName = contactName,
+        isContact = contactId in peerContactIds,
+        onDismiss = { showPeerProfile = false },
+        onAddContact = onAddPeerContact,
+        onRename = onRenameClick,
+        onCall = onCallClick,
+    )
 
     // Подложка на весь экран, в том числе под верхней панелью.
     Box(
@@ -412,24 +349,26 @@ fun ChatDetailScreen(
             )
         },
         bottomBar = {
-            DirectMessageSelectionBar(
-                selectedCount = selectedMessageIds.size,
-                onClear = { messageSelection.clear() },
-                onShare = {
-                    val selected = uiState.messages.filter { it.id in selectedMessageIds }
-                    val combined = selected.joinToString("\n\n") {
-                        com.vladimir.messenger.util.ForwardMarker.stripHeader(
-                            com.vladimir.messenger.util.QuietMessage.strip(it.content),
-                        )
-                    }
-                    selected.firstOrNull()?.let { forwardMessage = it.copy(content = combined) }
-                    messageSelection.clear()
-                },
-                onDeleteConfirmed = {
-                    selectedMessageIds.toList().forEach(viewModel::deleteMessageForMe)
-                    messageSelection.clear()
-                },
-            )
+            if (selectedMessageIds.isNotEmpty()) {
+                DirectMessageSelectionBar(
+                    selectedCount = selectedMessageIds.size,
+                    onClear = { messageSelection.clear() },
+                    onForwardToApu = {
+                        val selected = uiState.messages.filter { it.id in selectedMessageIds }
+                        val combined = selected.joinToString("\n\n") {
+                            com.vladimir.messenger.util.ForwardMarker.stripHeader(
+                                com.vladimir.messenger.util.QuietMessage.strip(it.content),
+                            )
+                        }
+                        selected.firstOrNull()?.let { forwardMessage = it.copy(content = combined) }
+                        messageSelection.clear()
+                    },
+                    onDeleteConfirmed = {
+                        selectedMessageIds.toList().forEach(viewModel::deleteMessageForMe)
+                        messageSelection.clear()
+                    },
+                )
+            } else {
             // р252: кнопка опроса — одна и та же для открытого и закрытого ранга.
             val directPollEntry: () -> Unit = {
                 if (uiState.canCreatePoll) showCreatePoll = true else viewModel.onCreatePollLocked()
@@ -504,6 +443,7 @@ fun ChatDetailScreen(
                 },
                 canCreatePoll = uiState.canCreatePoll,
             )
+            }
         },
     ) { paddingValues ->
         Box(

@@ -718,6 +718,8 @@
     <string name="channel_clear_selection">Снять выделение</string>
     <string name="channel_copy_selected">Скопировать выбранные</string>
     <string name="channel_share_selected">Поделиться выбранными</string>
+    <string name="chat_forward_selected_apu">Переслать в APU</string>
+    <string name="chat_delete_selected_action">Удалить</string>
     <string name="chat_delete_selected_title">Удалить выбранные сообщения?</string>
     <string name="chat_delete_selected_body">Выбранные сообщения будут удалены только из этого чата на вашем устройстве.</string>
     <string name="channel_delete_selected">Удалить выбранные</string>

@@ -106,9 +106,11 @@ fun PeerProfileSheet(
     onStoryClick: (() -> Unit)? = null,
     /** Добавить собеседника, найденного в группе/канале. */
     onAddContact: (() -> Unit)? = null,
-    /** Открыть личную переписку; кнопка доступна только для контакта. */
+    /** Открыть личную переписку; кнопка доступна только для контакта по умолчанию. */
     onMessage: (() -> Unit)? = null,
     isContact: Boolean = false,
+    /** Уже находимся в личном чате — можно написать, даже если peer ещё не в контактах. */
+    messageEnabled: Boolean = isContact,
 ) {
     val avatars by AvatarStore.avatars.collectAsState()
     val viewedStories by com.vladimir.messenger.data.story.StoryStore.seen.collectAsState()
@@ -242,7 +244,7 @@ fun PeerProfileSheet(
                                 onClick = onMessage,
                                 modifier = Modifier.weight(1f),
                                 style = DiagnosticsActionStyle.GLASS,
-                                enabled = isContact,
+                                enabled = messageEnabled,
                             ) {
                                 Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
@@ -250,7 +252,7 @@ fun PeerProfileSheet(
                             }
                         }
                     }
-                    if (!isContact) {
+                    if (!isContact && !messageEnabled) {
                         Text(
                             stringResource(R.string.pps_add_contact_before_message),
                             style = MaterialTheme.typography.labelSmall,
