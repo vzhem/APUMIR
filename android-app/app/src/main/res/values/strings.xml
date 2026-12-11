@@ -2707,6 +2707,10 @@
     <string name="pet_name_dragon">Голубой дракончик</string>
     <string name="pet_level">Уровень %1$d из %2$d</string>
     <string name="pet_section_title">Питомец и ранги</string>
+    <string name="pet_animation_title">Прогулки и шалости</string>
+    <string name="pet_animation_hint">Питомец появляется, когда экран долго не трогают. Можно выключить отдельно.</string>
+    <string name="pet_animation_wake">Разбудить питомца</string>
+    <string name="pet_animation_peek">Питомец машет лапкой</string>
     <string name="pet_enabled_bonus">Функция включена · бонус к рангу: +%1$d</string>
     <string name="pet_disabled_bonus">Выключен · заработанный бонус к рангу +%1$d сохранён</string>
     <string name="pet_disabled_prompt">Выключен · включите питомца, чтобы начать получать очки</string>

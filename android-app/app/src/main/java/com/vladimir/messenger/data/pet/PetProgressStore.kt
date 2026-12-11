@@ -30,6 +30,7 @@ object PetProgressStore {
 
     private const val PREFS = "apu_pet_progress_v1"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_ANIMATION_ENABLED = "animation_enabled"
     private const val KEY_PET = "selected_pet"
     private const val KEY_POINTS = "points"
     private const val KEY_DAY = "daily_day"
@@ -41,6 +42,7 @@ object PetProgressStore {
 
     data class Progress(
         val enabled: Boolean,
+        val animationEnabled: Boolean,
         val selectedPet: String,
         val points: Int,
         val level: Int,
@@ -59,6 +61,7 @@ object PetProgressStore {
         val taskDone = savedDay == day && prefs.getBoolean(KEY_DAILY_DONE, false)
         return Progress(
             enabled = prefs.getBoolean(KEY_ENABLED, false),
+            animationEnabled = prefs.getBoolean(KEY_ANIMATION_ENABLED, true),
             selectedPet = prefs.getString(KEY_PET, PET_GINGER_CAT)
                 ?.takeIf { it in availablePets && unlockLevelFor(it) <= PetProgressPolicy.levelFor(points) }
                 ?: PET_GINGER_CAT,
@@ -76,6 +79,14 @@ object PetProgressStore {
         if (prefs.getBoolean(KEY_ENABLED, false) == enabled) return
         prefs.edit().putBoolean(KEY_ENABLED, enabled).commit()
         changed()
+    }
+
+    @Synchronized
+    fun setAnimationEnabled(context: Context, enabled: Boolean) {
+        val prefs = preferences(context)
+        if (prefs.getBoolean(KEY_ANIMATION_ENABLED, true) == enabled) return
+        if (!prefs.edit().putBoolean(KEY_ANIMATION_ENABLED, enabled).commit()) return
+        _revision.value += 1
     }
 
     @Synchronized

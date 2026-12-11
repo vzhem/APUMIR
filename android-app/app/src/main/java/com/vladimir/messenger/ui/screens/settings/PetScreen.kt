@@ -139,6 +139,20 @@ fun PetScreen(onBackClick: () -> Unit) {
                                     onCheckedChange = { PetProgressStore.setEnabled(context, it) },
                                 )
                             }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(stringResource(R.string.pet_animation_title), fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        stringResource(R.string.pet_animation_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                ApuPremiumSwitch(
+                                    checked = progress.animationEnabled,
+                                    onCheckedChange = { PetProgressStore.setAnimationEnabled(context, it) },
+                                )
+                            }
                             Text(stringResource(R.string.pet_progress_rules))
                             LinearProgressIndicator(
                                 progress = if (progress.points >= PetProgressStore.MAX_POINTS) 1f else progress.pointsIntoLevel / 100f,

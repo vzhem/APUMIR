@@ -42,6 +42,7 @@ import com.vladimir.messenger.ui.screens.contacts.AddContactScreen
 import com.vladimir.messenger.ui.components.ApuMainTabBar
 import com.vladimir.messenger.ui.components.ApuTab
 import com.vladimir.messenger.ui.components.ApuTabActions
+import com.vladimir.messenger.ui.components.PetCompanionOverlay
 import com.vladimir.messenger.ui.screens.contacts.ContactsScreen
 import com.vladimir.messenger.ui.screens.contacts.RenameContactScreen
 import com.vladimir.messenger.ui.screens.settings.SettingsScreen
@@ -358,6 +359,11 @@ fun MessengerNavGraph(
     // переходами экранов просвечивал ДЕФОЛТНЫЙ белый фон окна. Обои APU
     // под NavHost - постоянная подложка: на каком бы кадре слайда ни
     // остановилась анимация, снизу всегда свой фон, а не белый.
+    val cameoRoute = currentBackStack?.destination?.route
+    PetCompanionOverlay(
+        visible = cameoRoute != null && cameoRoute != Screen.Onboarding.route &&
+            cameoRoute != Screen.Call.route && cameoRoute != Screen.Pet.route,
+    ) {
     CallAwareNavContainer(
         phase = callUiState.phase,
         onCallScreen = currentBackStack?.destination?.route == Screen.Call.route,
@@ -1075,6 +1081,7 @@ fun MessengerNavGraph(
                 }
             )
         }
+    }
     }
     }
 }

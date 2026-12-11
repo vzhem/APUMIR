@@ -2691,6 +2691,10 @@ The file is not on this phone</string>
     <string name="pet_name_dragon">Sky dragon</string>
     <string name="pet_level">Level %1$d of %2$d</string>
     <string name="pet_section_title">Pet and ranks</string>
+    <string name="pet_animation_title">Wanders and waves</string>
+    <string name="pet_animation_hint">Your pet appears after the screen has been idle for a while. Turn this off separately.</string>
+    <string name="pet_animation_wake">Wake up your pet</string>
+    <string name="pet_animation_peek">Your pet is waving</string>
     <string name="pet_enabled_bonus">Feature enabled · rank bonus: +%1$d</string>
     <string name="pet_disabled_bonus">Disabled · earned rank bonus of +%1$d is retained</string>
     <string name="pet_disabled_prompt">Disabled · enable your pet to start earning points</string>
