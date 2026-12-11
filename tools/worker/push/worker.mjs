@@ -291,7 +291,11 @@ export class PushShard {
   }
 
   async wake(owner, route, now) {
-    await this.wakes.enqueue(owner, route, now);
+    const result = await this.wakes.enqueue(owner, route, now);
+    if (this.env.PUSH_STAGE_LOGS === "true") {
+      const outcome = result.queued > 0 ? "queued" : result.targets > 0 ? "queue_full" : "no_active_route";
+      console.info("APU_PUSH_STAGE request=" + outcome);
+    }
     // Same response whether the route exists, is rate limited, or FCM failed.
     // A signal acceptance is not evidence that a message reached a device.
     return accepted();

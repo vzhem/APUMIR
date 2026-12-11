@@ -99,10 +99,8 @@ class WorkerInstrumentationContract(unittest.TestCase):
 
     # 5) задача пробуждения не порождает себя ---------------------------------
     def test_wake_worker_does_not_chain_itself(self):
-        self.assertIn(
-            "PushWakeEngine.Outcome.RETRY, PushWakeEngine.Outcome.UNAVAILABLE -> Result.retry()",
-            self.worker,
-        )
+        for outcome in ("RETRY", "UNAVAILABLE"):
+            self.assertRegex(self.worker, rf"PushWakeEngine\.Outcome\.{outcome} -> \{{[^}}]*Result\.retry\(\)")
         # Своего самоповтора у задачи быть не должно: строка `enqueue(app)`
         # ставит НЕЗАВИСИМЫЙ запрос этой же задачи, и оба конца цепочки снова
         # приходят в ветку повтора — число запусков удваивается на каждом круге.

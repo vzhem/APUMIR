@@ -20,7 +20,7 @@ internal class PushHttpClient(
     private val recordFailure: () -> Unit,
 ) {
     enum class RegistrationResult { STORED, STALE, THROTTLED, REJECTED, UNAVAILABLE }
-    enum class WakeResult { ACCEPTED, THROTTLED, REJECTED, UNAVAILABLE }
+    enum class WakeResult { ACCEPTED, THROTTLED, REJECTED, SERVICE_UNAVAILABLE, SERVER_ERROR, TRANSPORT_ERROR, UNEXPECTED_STATUS }
 
     /** [request] holds an FCM token and capability; never log, back up, or print it. */
     suspend fun register(request: PushRegistrationRequest): RegistrationResult {
@@ -60,14 +60,16 @@ internal class PushHttpClient(
                 202 -> WakeResult.ACCEPTED
                 429 -> WakeResult.THROTTLED
                 400, 403 -> WakeResult.REJECTED
-                else -> WakeResult.UNAVAILABLE
+                503 -> WakeResult.SERVICE_UNAVAILABLE
+                in 500..599 -> WakeResult.SERVER_ERROR
+                else -> WakeResult.UNEXPECTED_STATUS
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // Report only a generic counter/log, never capabilities or tokens.
             diag(recordFailure)
-            WakeResult.UNAVAILABLE
+            WakeResult.TRANSPORT_ERROR
         } finally { body.fill(0) }
     }
 }

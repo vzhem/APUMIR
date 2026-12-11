@@ -1,9 +1,13 @@
 package com.vladimir.messenger.push
 
 import android.util.Log
+import com.vladimir.messenger.data.push.PushStageTimeline.Stage
+import com.vladimir.messenger.data.push.PushStageTimeline.note
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.vladimir.messenger.data.push.PushCoreWake
+import com.vladimir.messenger.data.RustBridge
+import com.vladimir.messenger.service.DeliveryAssurance
 import com.vladimir.messenger.data.push.PushServiceLocator
 import com.vladimir.messenger.data.push.PushSignalPolicy
 import com.vladimir.messenger.data.push.PushSignalSink
@@ -62,12 +66,28 @@ class ApuFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        note(Stage.FCM_CALLBACK)
         val context = applicationContext
         if (!PushServiceLocator.enabled(context)) {
+            note(Stage.FCM_DISABLED)
             Log.i(TAG, "signal ignored: remote push is disabled in this build")
             return
         }
+        if (message.priority == RemoteMessage.PRIORITY_HIGH) note(Stage.FCM_HIGH_PRIORITY)
+        else if (message.originalPriority == RemoteMessage.PRIORITY_HIGH) note(Stage.FCM_PRIORITY_LOWERED)
         val data = message.data
+        val highPrioritySignal = message.priority == RemoteMessage.PRIORITY_HIGH &&
+            PushSignalPolicy.inspect(data, message.notification != null) == PushSignalPolicy.Decision.LookInMailbox
+        // Ask while the high-priority callback is still active. Reuse the
+        // normal service (with its identity checks and Room ingress), not a
+        // second consumer of the native event queue.
+        val requestedReceiveService = if (highPrioritySignal && !RustBridge.isRunningCached() &&
+            DeliveryAssurance.isEnabled(context)
+        ) {
+            DeliveryAssurance.startService(context).also { requested ->
+                note(if (requested) Stage.CORE_SERVICE_REQUESTED else Stage.CORE_SERVICE_REFUSED)
+            }
+        } else false
         scope.launch {
             try {
                 // Reception must be confirmed before a callback is trusted to be
@@ -96,6 +116,12 @@ class ApuFirebaseMessagingService : FirebaseMessagingService() {
                     accepted = result == PushSignalSink.Result.QUEUED ||
                         result == PushSignalSink.Result.QUEUED_WITHOUT_SCHEDULER,
                 )
+                note(when (result) {
+                    PushSignalSink.Result.QUEUED -> Stage.INBOX_QUEUED
+                    PushSignalSink.Result.QUEUED_WITHOUT_SCHEDULER -> Stage.INBOX_NO_SCHEDULER
+                    PushSignalSink.Result.IGNORED -> Stage.INBOX_IGNORED
+                    PushSignalSink.Result.UNAVAILABLE -> Stage.INBOX_UNAVAILABLE
+                })
                 when (result) {
                     PushSignalSink.Result.QUEUED_WITHOUT_SCHEDULER,
                     PushSignalSink.Result.UNAVAILABLE -> Log.w(TAG, "signal stored but not scheduled")
@@ -104,6 +130,7 @@ class ApuFirebaseMessagingService : FirebaseMessagingService() {
             } catch (_: Exception) {
                 // Never log the payload, the route or exception text.
                 com.vladimir.messenger.data.push.PushDiagnostics.noteError("signal handling")
+                note(Stage.INBOX_ERROR)
                 Log.w(TAG, "signal handling failed")
             }
             // Independent of the mailbox pass: the message this wake is about
@@ -115,13 +142,17 @@ class ApuFirebaseMessagingService : FirebaseMessagingService() {
             // the queue for hours under Doze, which is exactly the case this
             // signal exists for. Only when there is no engine to nudge (the usual
             // "phone was killed" case) does the bounded worker take over.
-            val nudged = PushCoreWake.nudge(context)
+            if (requestedReceiveService) return@launch
+            val nudged = PushCoreWake.nudge()
             if (nudged) {
+                note(Stage.CORE_NUDGED)
                 com.vladimir.messenger.data.push.PushDiagnostics.noteInProcessWake()
             } else {
                 try {
-                    RelayWakeWorker.enqueueOnce(context)
-                    com.vladimir.messenger.data.push.PushDiagnostics.noteWorkerWake()
+                    if (RelayWakeWorker.enqueueOnce(context, highPrioritySignal)) {
+                        note(Stage.RELAY_ENQUEUE_REQUESTED)
+                        com.vladimir.messenger.data.push.PushDiagnostics.noteWorkerWake()
+                    } else note(Stage.RELAY_ENQUEUE_FAILED)
                 } catch (_: Exception) {
                     Log.w(TAG, "bounded relay wake not scheduled")
                 }
@@ -130,6 +161,7 @@ class ApuFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     override fun onDeletedMessages() {
+        note(Stage.FCM_GAP)
         val context = applicationContext
         if (!PushServiceLocator.enabled(context)) return
         com.vladimir.messenger.data.push.PushDiagnostics.noteSignal(accepted = true)

@@ -27,18 +27,12 @@ import kotlinx.coroutines.withContext
  */
 object AvatarBitmaps {
 
-    /**
-     * Кэш «строка base64 -> готовая картинка».
-     *
-     * Ключ - сама строка, поэтому смена аватара сама даёт промах кэша и новая
-     * картинка разбирается заново. Размер ограничен: аватары маленькие, но
-     * при тысячах контактов держать все сразу незачем.
-     */
-    private const val MAX_CACHED = 256
+    private const val CACHE_BYTES = 24 * 1024 * 1024
+    private const val PREVIEW_EDGE = 256
 
-    private val cache = object : LinkedHashMap<String, Bitmap>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean =
-            size > MAX_CACHED
+    private val cache = object : android.util.LruCache<String, Bitmap>(CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.allocationByteCount.toLong() + key.length * 2L).coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
     }
 
     /** Готовая картинка, если её уже разбирали. */
@@ -47,13 +41,23 @@ object AvatarBitmaps {
 
     @Synchronized
     private fun store(key: String, bitmap: Bitmap) {
-        cache[key] = bitmap
+        cache.put(key, bitmap)
     }
 
     /** Разбор строки в картинку. Вызывать только вне главного потока. */
-    private fun decode(dataB64: String): Bitmap? = try {
+    private fun decode(dataB64: String, preview: Boolean): Bitmap? = try {
         val bytes = Base64.decode(dataB64, Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val options = BitmapFactory.Options()
+        if (preview) {
+            options.inJustDecodeBounds = true
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            options.inJustDecodeBounds = false
+            var sample = 1
+            val edge = maxOf(options.outWidth, options.outHeight)
+            while (edge / sample > PREVIEW_EDGE * 2) sample *= 2
+            options.inSampleSize = sample
+        }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     } catch (e: Exception) {
         null
     }
@@ -118,18 +122,19 @@ object AvatarBitmaps {
      * как только разберётся в фоне.
      */
     @Composable
-    fun rememberAvatar(dataB64: String?): Bitmap? {
+    fun rememberAvatar(dataB64: String?, preview: Boolean = false): Bitmap? {
         if (dataB64.isNullOrBlank()) return null
 
         // Готовое из кэша ставим сразу начальным значением: иначе уже
         // разобранный аватар мигал бы инициалами на каждой перерисовке.
-        var bitmap by remember(dataB64) { mutableStateOf(cached(dataB64)) }
+        val key = remember(dataB64, preview) { if (preview) "preview:$dataB64" else dataB64 }
+        var bitmap by remember(key) { mutableStateOf(cached(key)) }
 
-        LaunchedEffect(dataB64) {
+        LaunchedEffect(key) {
             if (bitmap != null) return@LaunchedEffect
-            val decoded = withContext(Dispatchers.Default) { decode(dataB64) }
+            val decoded = withContext(Dispatchers.Default) { decode(dataB64, preview) }
             if (decoded != null) {
-                store(dataB64, decoded)
+                store(key, decoded)
                 bitmap = decoded
             }
         }

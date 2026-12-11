@@ -43,7 +43,7 @@ class PushHttpClientTest {
         assertEquals(null, PushEndpoint.approved("https://127.0.0.1", setOf("127.0.0.1")))
         assertEquals(null, PushEndpoint.approved("https://localhost", setOf("localhost")))
         val client = PushHttpClient(endpoint(), PushPost { _, _, _ -> 302 }, {})
-        assertEquals(PushHttpClient.WakeResult.UNAVAILABLE, client.wake(PushWakeRequest(owner, cap)))
+        assertEquals(PushHttpClient.WakeResult.UNEXPECTED_STATUS, client.wake(PushWakeRequest(owner, cap)))
     }
 
     @Test fun registrationMatchesWorkerVectorAndRequestBytesAreCleared() = runBlocking {
@@ -133,7 +133,7 @@ class PushHttpClientTest {
             val transport = PushPost { _, _, body -> requestBody = body; throw IOException("private") }
             val failing = PushHttpClient(endpoint(), transport, { throw IllegalStateException("private diagnostic") })
             if (register) assertEquals(PushHttpClient.RegistrationResult.UNAVAILABLE, failing.register(registration()))
-            else assertEquals(PushHttpClient.WakeResult.UNAVAILABLE, failing.wake(PushWakeRequest(owner, cap)))
+            else assertEquals(PushHttpClient.WakeResult.TRANSPORT_ERROR, failing.wake(PushWakeRequest(owner, cap)))
             assertTrue(requestBody.isNotEmpty() && requestBody.all { it == 0.toByte() })
             for (throws in listOf(false, true)) {
                 lateinit var child: Job
@@ -167,9 +167,13 @@ class PushHttpClientTest {
         assertEquals(PushHttpClient.RegistrationResult.REJECTED, client.register(registration()))
         status = 200
         assertEquals(PushHttpClient.RegistrationResult.UNAVAILABLE, client.register(registration()))
-        assertEquals(PushHttpClient.WakeResult.UNAVAILABLE, client.wake(PushWakeRequest(owner, cap)))
+        assertEquals(PushHttpClient.WakeResult.UNEXPECTED_STATUS, client.wake(PushWakeRequest(owner, cap)))
+        status = 503
+        assertEquals(PushHttpClient.WakeResult.SERVICE_UNAVAILABLE, client.wake(PushWakeRequest(owner, cap)))
+        status = 502
+        assertEquals(PushHttpClient.WakeResult.SERVER_ERROR, client.wake(PushWakeRequest(owner, cap)))
         status = -1
-        assertEquals(PushHttpClient.WakeResult.UNAVAILABLE, client.wake(PushWakeRequest(owner, cap)))
+        assertEquals(PushHttpClient.WakeResult.TRANSPORT_ERROR, client.wake(PushWakeRequest(owner, cap)))
         assertEquals(PushHttpClient.RegistrationResult.UNAVAILABLE, client.register(registration()))
         assertEquals(2, failures)
     }

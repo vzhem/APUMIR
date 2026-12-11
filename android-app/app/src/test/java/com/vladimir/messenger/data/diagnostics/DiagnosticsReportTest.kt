@@ -1537,8 +1537,8 @@ class DiagnosticsReportTest {
             "принято_службой=не было (ни одно пробуждение служба ещё не приняла)",
             "эпох_собеседников=0",
             "ни один собеседник ещё не присылал свою эпоху",
-            "этот телефон готов принимать, но ни один сигнал не приходил",
-            "последний ответ",
+            "телефон не зафиксировал входящих push",
+            "сохранённое наблюдение, не текущая проверка",
         )) {
             assertTrue("нет строки: $line", report.contains(line))
         }
@@ -1634,7 +1634,7 @@ class DiagnosticsReportTest {
         val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
         assertTrue(
             report,
-            report.contains("последнее=unavailable · служба недоступна (5xx): гейт службы снаружи, не наш круг"),
+            report.contains("последнее=unavailable · нет точной причины: прежняя запись не различает HTTP и сбой соединения"),
         )
     }
 
@@ -1820,7 +1820,7 @@ class DiagnosticsReportTest {
         assertFalse(report.contains("фоновая_задача_пробуждения="))
     }
 
-    @Test fun aStalledOwnQueueIsNamedAsStalledNotAsSlow() {
+    @Test fun aFullOwnQueueWithoutAcknowledgmentsReportsObservedFacts() {
         // Владелец 2026-11-14: очередь стоит на пределе двое суток, и по отчёту
         // нельзя было понять, разгружается она или застряла.
         val stalled = facts(
@@ -1830,12 +1830,12 @@ class DiagnosticsReportTest {
         )
         val report = DiagnosticsReport.render(stalled, emptyList(), emptyList())
         assertTrue(report.contains("снято по подтверждению=0"))
-        assertTrue(report.contains("не разгружается"))
+        assertTrue(report.contains("в сводке очередь на пределе, снятий по ACK не зафиксировано"))
 
         val moving = facts(relayQueueOwn = 1000, relayQueueOwnLimit = 1000, relayQueueOwnDrained = 7)
         val live = DiagnosticsReport.render(moving, emptyList(), emptyList())
         assertTrue(live.contains("снято по подтверждению=7"))
-        assertFalse(live.contains("не разгружается"))
+        assertFalse(live.contains("в сводке очередь на пределе, снятий по ACK не зафиксировано"))
     }
 
     @Test fun theQueueDrainFieldIsParsedOnlyFromTheCoresOwnSummary() {

@@ -25,6 +25,22 @@ class PushIngressContracts(unittest.TestCase):
         positions = [text.index(part) for part in parts]
         self.assertEqual(positions, sorted(positions), f"wrong order: {parts}")
 
+    def test_mailbox_authentication_still_precedes_durable_write_and_ack(self):
+        java = SERVICE.parents[1]
+        incoming = (java / "data/push/PushMailboxIncoming.kt").read_text(encoding="utf-8")
+        self.assert_order(incoming, "pins.withPinnedBinding(expectedSender)",
+                          "if (pin == null || !live())", "opener.open(",
+                          "if (message == null)", "store.commit(message, pin, ::live)")
+        drain = (java / "data/push/PushMailboxDrain.kt").read_text(encoding="utf-8")
+        self.assert_order(drain, "commit(item.envelope)",
+                          "Commit.COMMITTED, Commit.ALREADY_COMMITTED -> receipts.add(", "ack(sorted)")
+
+    def test_push_transport_does_not_forward_credentials_on_redirects(self):
+        transport = (SERVICE.parents[1] / "data/push/PushHttpTransport.kt").read_text(encoding="utf-8")
+        for setting in (".followRedirects(false)", ".followSslRedirects(false)",
+                        ".cookieJar(CookieJar.NO_COOKIES)", ".authenticator(Authenticator.NONE)"):
+            self.assertIn(setting, transport)
+
     def test_core_quarantines_raw_and_opened_before_effects(self):
         core = section(self.source, '"message_received" -> {', '"peer_discovered" -> {')
         self.assert_order(core, "val rawText = event.text",

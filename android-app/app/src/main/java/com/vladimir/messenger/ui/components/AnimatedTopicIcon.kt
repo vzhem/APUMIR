@@ -91,11 +91,11 @@ fun TopicIconView(icon: String, size: Dp) {
 
 @Composable
 fun AnimatedTopicIcon(kind: String, modifier: Modifier = Modifier) {
-    val t = com.vladimir.messenger.ui.motion.decorativePhase(REST_PHASE, 6000)
+    val phase = com.vladimir.messenger.ui.motion.decorativePhaseState(REST_PHASE, 6000)
+    val drawer = DRAWERS[kind] ?: DRAWERS.getValue(TopicIconCatalog.DEFAULT)
+    val idx = TopicIconCatalog.kinds.indexOf(kind)
     Canvas(modifier = modifier) {
-        val drawer = DRAWERS[kind] ?: DRAWERS.getValue(TopicIconCatalog.DEFAULT)
-        val idx = TopicIconCatalog.kinds.indexOf(kind)
-        drawWithMotion(idx, t) { drawer(t) }
+        phase.value.let { t -> drawWithMotion(idx, t) { drawer(t) } }
     }
 }
 

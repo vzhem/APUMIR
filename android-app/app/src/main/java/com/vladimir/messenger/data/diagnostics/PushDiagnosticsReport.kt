@@ -161,6 +161,7 @@ data class PushSnapshot(
     val groupWakeAttempts: Long = 0L,
     /** Сколько из них принято службой (202 Accepted; не равно доставке). */
     val groupWakeAccepted: Long = 0L,
+    val recentStages: List<Pair<Long, String>> = emptyList(),
 )
 
 /**
@@ -184,7 +185,7 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
         appendLine("причина_отказа_токена=${push.tokenError}")
     }
     appendLine("маршрутов=${push.registeredRoutes ?: "не читается"}")
-    appendLine("фаза=${push.phase.name.lowercase()}")
+    appendLine("фаза=${push.phase.name.lowercase()} (локальный статус, не проверка доставки push)")
     // Одна подсказка на самую частую путаницу: «failed» без пояснения читается
     // и как «сервер отказал», и как «регистрировать было некого».
     when (push.phase) {
@@ -196,7 +197,7 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
         )
         else -> Unit
     }
-    appendLine("регистрация_назад=${agoOrNever(facts.createdAtMs, push.lastRegisterAtMs)}")
+    appendLine("последний_статус_регистрации=${agoOrNever(facts.createdAtMs, push.lastRegisterAtMs)}")
     // Маршрут на сервере живёт 30 суток, а локальная фаза об этом не знает.
     // Строка отвечает, запускалось ли восстановление и по какому поводу; если
     // не запускалось ни разу, месячный офлайн выглядит как «registered».
@@ -219,11 +220,12 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
         )
     }
     appendLine("сигналов=${push.signalsReceived} · отклонено=${push.signalsRejected}")
+    appendLine("  ↳ отметки ниже относятся к последним событиям каждого типа, не обязательно к одному push")
     appendLine("сигнал_назад=${agoOrNever(facts.createdAtMs, push.lastSignalAtMs)}")
     // «Готов принимать» и «меня никто не будил» — разные состояния, и раньше
     // они выглядели одинаково: ноль сигналов при успешной регистрации.
     if (push.phase == PushPhase.REGISTERED && push.signalsReceived == 0L) appendLine(
-        "  ↳ этот телефон готов принимать, но ни один сигнал не приходил: его ещё никто не будил",
+        "  ↳ телефон не зафиксировал входящих push; были ли попытки отправки, по этому отчёту неизвестно",
     )
     // Прямой ответ на вопрос «разбудили или нет»: раньше этот факт нигде не
     // печатался, и по отчёту нельзя было отличить «сигнала не было» от
@@ -237,13 +239,13 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
     if (push.workerWakeAtMs > 0L) {
         // agoOrNever уже говорит «назад»: второй «назад» давал
         // «9 ч 58 мин назад назад» в отчёте 536.
-        appendLine("фоновая_задача_пробуждения=${agoOrNever(facts.createdAtMs, push.workerWakeAtMs)}")
+        appendLine("фоновая_задача_пробуждения=${agoOrNever(facts.createdAtMs, push.workerWakeAtMs)} (запрос планировщику, не запуск)")
     }
     // Причина рядом с исходом: not_registered у собеседника без закреплённого
     // ключа и not_registered при неготовом своём ключе обмена — разные поломки.
     val wakeDetail = if (push.lastWakeDetail == "-") "" else " · ${trustView(push.lastWakeDetail)}"
     appendLine(
-        "пробуждения=${push.wakeAttempts} · последнее=${push.lastWake.name.lowercase()}$wakeDetail " +
+        "исходящие_попытки_пробуждения=${push.wakeAttempts} · последнее=${push.lastWake.name.lowercase()}$wakeDetail " +
             "(${agoOrNever(facts.createdAtMs, push.lastWakeAtMs)})",
     )
     // Отдельно от «пробуждения»: там попытки, здесь — сколько из них служба
@@ -251,7 +253,7 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
     // ушло», и как «30 раз не смогли даже начать».
     //
     // Это ТОЛЬКО про пробуждения. Отчёт CUBOT KINGKONG 9 (2026-12-05): рядом
-    // стояли `фаза=failed`, `регистрация_назад=7 с` и `принято_службой=9 дн
+    // стояли `фаза=failed`, `последний_статус_регистрации=7 с` и `принято_службой=9 дн
     // назад`, хотя регистрация как раз прошла. Читалось как «служба отказала
     // в регистрации», а на самом деле это была дата последнего удачного
     // пробуждения. Теперь пустая метрика и её смысл названы прямо.
@@ -274,16 +276,16 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
         // мимо транспорта приложения (и мимо прокси) и объявляла службу
         // недоступной рядом с только что принятой регистрацией.
         false -> "не отвечала"
-        null -> "ещё не отвечала в этом запуске"
+        null -> "нет записи"
     }
     // Отметка времени обязательна: без неё прошлый ответ читается как текущее
     // состояние службы.
     val probedAt = if (push.endpointCheckedAtMs > 0L) {
-        " · последний ответ ${agoOrNever(facts.createdAtMs, push.endpointCheckedAtMs)}"
+        " · отметка ${agoOrNever(facts.createdAtMs, push.endpointCheckedAtMs)}"
     } else {
         ""
     }
-    appendLine("служба=$serviceState$probedAt")
+    appendLine("служба=$serviceState$probedAt (сохранённое наблюдение, не текущая проверка)")
     appendLine("эпох_собеседников=${push.peerEpochs ?: "не читается"}")
     if (push.peerEpochs == 0) appendLine(
         "  ↳ ни один собеседник ещё не присылал свою эпоху: пробуждение некуда отправить",
@@ -336,6 +338,9 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
     )
     appendLine("ящик_пробуждения=${push.inboxPending}")
     appendLine("последняя_ошибка=${push.lastError}")
+    appendLine("этапы_push (до 16 исходящих и 32 входящих отметок текущего процесса; время Unix в мс; не квитанции доставки):")
+    if (push.recentStages.isEmpty()) appendLine("  нет записей")
+    push.recentStages.forEach { (at, stage) -> appendLine("  $at $stage") }
     appendLine()
 }
 
@@ -424,7 +429,11 @@ internal fun trustView(tag: String): String = when (tag) {
     // Эти два тега закрывают исход, который раньше молчал.
     "wake_rejected_429" -> "служба ограничила частоту (429): пауза у нас, не поломка"
     "wake_rejected_4xx" -> "служба отклонила заявку (4xx): подпись или запрос не подошли"
-    "wake_rejected_5xx" -> "служба недоступна (5xx): гейт службы снаружи, не наш круг"
+    "wake_rejected_5xx" -> "нет точной причины: прежняя запись не различает HTTP и сбой соединения"
+    "wake_http_503" -> "служба вернула HTTP 503; причина на стороне службы не определена"
+    "wake_http_5xx" -> "служба вернула другую ошибку HTTP 5xx"
+    "wake_transport_error" -> "сбой запроса без подтверждённого HTTP-ответа (например, DNS, TLS или таймаут)"
+    "wake_unexpected_status" -> "неожиданный HTTP-ответ; заявка не подтверждена"
     "wake_failed" -> "исключение до ответа службы (сеть/шифрование)"
     else -> "-"
 }
@@ -462,18 +471,15 @@ internal fun relayQueueOwnDrained(lines: List<String>): Long? {
 internal fun StringBuilder.appendOwnQueueDrain(facts: DiagnosticsFacts) {
     val drained = facts.relayQueueOwnDrained ?: return
     val oldest = facts.relayQueueOwnOldestSecs
-    // Три разных состояния, которые раньше читались одинаково:
-    //  * снято=0 при пределе — не разгружается ни одна запись;
-    //  * снято>0, но старейшее сутками — разгружается медленнее, чем прибывает;
-    //  * снято>0 и старейшее свежее — очередь живая.
-    val stalled = facts.relayQueueOwn != null && facts.relayQueueOwn == facts.relayQueueOwnLimit && drained == 0L
-    val slowerThanArrival = !stalled && oldest != null && oldest >= SLOW_DRAIN_SECS
+    // One snapshot cannot compare enqueue and drain rates.
+    val atLimitWithoutAck = facts.relayQueueOwn != null && facts.relayQueueOwn == facts.relayQueueOwnLimit && drained == 0L
+    val hasOldEntry = oldest != null && oldest >= SLOW_DRAIN_SECS
     appendLine(
         "очередь ядра: снято по подтверждению=$drained " +
             when {
-                stalled -> "(не разгружается: собеседник не подтверждает ни одной записи)"
-                slowerThanArrival ->
-                    "(разгружается медленнее, чем прибывает: старейшая своя запись " +
+                atLimitWithoutAck -> "(в сводке очередь на пределе, снятий по ACK не зафиксировано)"
+                hasOldEntry && oldest != null ->
+                    "(скорость по одному снимку неизвестна; старейшая своя запись " +
                         "${DiagnosticsReport.formatDuration(oldest * 1000L)})"
                 else -> "(подтверждение снимает запись; это не прочтение)"
             },

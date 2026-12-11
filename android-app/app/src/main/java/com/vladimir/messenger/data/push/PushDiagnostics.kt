@@ -216,6 +216,7 @@ object PushDiagnostics {
         fun text(key: String): String? = stored[key] as? String
         fun number(key: String): Long = (stored[key] as? Long) ?: 0L
         return PushSnapshot(
+            recentStages = PushStageTimeline.snapshot(),
             gateOpen = gateOpen,
             receiveEnabled = receiveEnabled,
             tokenRecorded = tokenPresent(app),

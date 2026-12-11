@@ -109,10 +109,11 @@ export class WakeQueue {
   }
 
   async enqueue(owner, route, requestedAt) {
-    await this.mutate(requestedAt, (now) => this.enqueueInTransaction(owner, route, now));
+    const result = await this.mutate(requestedAt, (now) => this.enqueueInTransaction(owner, route, now));
     // Do not wait for OAuth/FCM on the HTTP path. The committed row and alarm
     // survive an interrupted request; only the alarm performs provider I/O.
     await this.reschedule();
+    return result;
   }
 
   rateRetryAt(bucket, limit, now) {
@@ -199,6 +200,10 @@ export class WakeQueue {
       let result = "retry";
       try { result = await this.shard.provider.send(target.token, route); } catch (_) {
         // A transient provider exception is retried without logging secrets.
+      }
+      if (this.shard.env.PUSH_STAGE_LOGS === "true") {
+        const outcome = result === "sent" ? "accepted" : result === "unregistered" ? "token_unregistered" : "retry";
+        console.info("APU_PUSH_STAGE fcm=" + outcome);
       }
       await this.finish(owner, route, target, result);
     }));

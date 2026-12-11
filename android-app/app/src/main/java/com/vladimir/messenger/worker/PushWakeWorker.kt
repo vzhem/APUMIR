@@ -2,6 +2,8 @@ package com.vladimir.messenger.worker
 
 import android.content.Context
 import android.util.Log
+import com.vladimir.messenger.data.push.PushStageTimeline.Stage
+import com.vladimir.messenger.data.push.PushStageTimeline.note
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -37,8 +39,15 @@ class PushWakeWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext
-        if (!PushServiceLocator.enabled(app)) return@withContext Result.success()
-        val engine = PushWakeEngine.create(app) ?: return@withContext Result.success()
+        note(Stage.MAILBOX_STARTED)
+        if (!PushServiceLocator.enabled(app)) {
+            note(Stage.MAILBOX_DISABLED)
+            return@withContext Result.success()
+        }
+        val engine = PushWakeEngine.create(app) ?: run {
+            note(Stage.MAILBOX_NOT_READY)
+            return@withContext Result.success()
+        }
         try {
             when (engine.runWithOutcome()) {
                 // Повтор — только лестницей WorkManager'а (`Result.retry()` +
@@ -50,11 +59,13 @@ class PushWakeWorker @AssistedInject constructor(
                 // это ≈85 минут CPU. Сигнал провайдера по-прежнему ставит
                 // независимый запрос через `PushWakeWorkManager.enqueue`; здесь
                 // самоповтора нет.
-                PushWakeEngine.Outcome.RETRY, PushWakeEngine.Outcome.UNAVAILABLE -> Result.retry()
+                PushWakeEngine.Outcome.RETRY -> { note(Stage.MAILBOX_RETRY); Result.retry() }
+                PushWakeEngine.Outcome.UNAVAILABLE -> { note(Stage.MAILBOX_UNAVAILABLE); Result.retry() }
                 PushWakeEngine.Outcome.COMPLETED -> {
                     // Not "a message arrived": only "the window finished". The
                     // ordinary local sweep is a no-op unless a committed row is
                     // still marked pending, so no notification is invented here.
+                    note(Stage.MAILBOX_COMPLETED)
                     IncomingNotificationRecoveryWorker.enqueue(app)
                     Result.success()
                 }
@@ -62,6 +73,7 @@ class PushWakeWorker @AssistedInject constructor(
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             // Never log routes, payloads, tokens or exception text.
+            note(Stage.MAILBOX_ERROR)
             Log.w(TAG, "wake pass failed")
             Result.retry()
         }

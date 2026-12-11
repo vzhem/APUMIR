@@ -1,6 +1,5 @@
 package com.vladimir.messenger.data.push
 
-import android.content.Context
 import android.util.Log
 import com.vladimir.messenger.data.RustBridge
 
@@ -28,13 +27,10 @@ internal object PushCoreWake {
     private const val TAG = "PushCoreWake"
 
     /** True when an already-running engine accepted the nudge. */
-    fun nudge(context: Context): Boolean {
+    fun nudge(): Boolean {
         return try {
-            // The persistent engine is intentionally absent while an ordinary
-            // client is backgrounded; let the signal follow the bounded-worker path.
-            if (!com.vladimir.messenger.data.swarm.ServerMode.isEnabled(context) &&
-                !com.vladimir.messenger.service.DeliveryCadence.isForeground()
-            ) return false
+            // Visibility is not a liveness test. A background client may still
+            // own a running engine; nudge it without starting a service.
             if (!RustBridge.isRunning()) return false
             // Shorten event-poll cadence immediately so arriving personal, group
             // and channel packets drain without waiting for idle sleep.

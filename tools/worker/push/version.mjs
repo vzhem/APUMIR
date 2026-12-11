@@ -4,4 +4,5 @@
 // одну и ту же константу отсюда.
 //
 // 2 — раздельные корзины `reg:` / `wake:` (2026-11-22).
-export const BUILD_VERSION = 2;
+// 3 — optional metadata-only wake queue and FCM stage logs.
+export const BUILD_VERSION = 3;

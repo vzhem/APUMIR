@@ -78,7 +78,9 @@ class PushWakeSignalTest {
         assertTrue(PushWakeSignal.wasAccepted(PushHttpClient.WakeResult.ACCEPTED))
         assertFalse(PushWakeSignal.wasAccepted(PushHttpClient.WakeResult.THROTTLED))
         assertFalse(PushWakeSignal.wasAccepted(PushHttpClient.WakeResult.REJECTED))
-        assertFalse(PushWakeSignal.wasAccepted(PushHttpClient.WakeResult.UNAVAILABLE))
+        for (result in PushHttpClient.WakeResult.entries.filterNot { it == PushHttpClient.WakeResult.ACCEPTED }) {
+            assertFalse(PushWakeSignal.wasAccepted(result))
+        }
     }
 
     @Test

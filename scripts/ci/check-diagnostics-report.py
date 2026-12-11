@@ -134,7 +134,18 @@ class DiagnosticsContractsTest(unittest.TestCase):
         for marker in ("RustBridge.isRunning()", "triggerGossipDiscovery()", "onForegroundRecovery()"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, wake)
+        self.assertNotIn("isForeground()", wake, "видимость не определяет, работает ли ядро")
         self.assertNotIn("startForegroundService", wake, "пробуждение не поднимает службу само")
+        self.assertIn("message.priority == RemoteMessage.PRIORITY_HIGH", service)
+        self.assertIn("PushSignalPolicy.Decision.LookInMailbox", service)
+        relay = source(MAIN / "worker/RelayWakeWorker.kt")
+        self.assertIn("highPrioritySignal && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S", relay)
+        self.assertIn("OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST", relay)
+        self.assertIn("ExistingWorkPolicy.KEEP", relay)
+        self.assertIn("highPrioritySignal && !RustBridge.isRunningCached()", service)
+        self.assertIn("DeliveryAssurance.isEnabled(context)", service)
+        self.assertIn("DeliveryAssurance.startService(context)", service)
+        self.assertIn("if (requestedReceiveService) return@launch", service)
 
     def test_a_failed_registration_names_the_step_that_stopped(self):
         """«фаза=failed» обязана сопровождаться причиной, иначе отчёт бесполезен.
@@ -184,7 +195,7 @@ class DiagnosticsContractsTest(unittest.TestCase):
         # прохода — то есть от другой ошибки.
         self.assertIn("JOURNAL_UNAVAILABLE", source(MAIN / "data/push/PushRuntimeCoordinator.kt"))
         # Причина не заменяет фазу: фаза говорит «что вышло», причина — «где встали».
-        self.assertIn('appendLine("фаза=${push.phase.name.lowercase()}")', report)
+        self.assertIn('appendLine("фаза=${push.phase.name.lowercase()} (локальный статус, не проверка доставки push)")', report)
 
     def test_file_pump_time_names_waiting_separately_from_work(self):
         """`файлы` 69 889 411 мс — сумма с ожиданием очереди, а не 19 часов передачи.

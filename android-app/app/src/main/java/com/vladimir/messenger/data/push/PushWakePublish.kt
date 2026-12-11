@@ -205,6 +205,15 @@ internal object PushWakePublish {
                     when (decision) {
                         is PushWakeSignal.Decision.Send -> {
                             val result = http.wake(decision.request)
+                            PushStageTimeline.note(when (result) {
+                                PushHttpClient.WakeResult.ACCEPTED -> PushStageTimeline.Stage.HTTP_ACCEPTED
+                                PushHttpClient.WakeResult.THROTTLED -> PushStageTimeline.Stage.HTTP_THROTTLED
+                                PushHttpClient.WakeResult.REJECTED -> PushStageTimeline.Stage.HTTP_REJECTED
+                                PushHttpClient.WakeResult.SERVICE_UNAVAILABLE -> PushStageTimeline.Stage.HTTP_503
+                                PushHttpClient.WakeResult.SERVER_ERROR -> PushStageTimeline.Stage.HTTP_5XX
+                                PushHttpClient.WakeResult.UNEXPECTED_STATUS -> PushStageTimeline.Stage.HTTP_UNEXPECTED
+                                PushHttpClient.WakeResult.TRANSPORT_ERROR -> PushStageTimeline.Stage.HTTP_TRANSPORT_ERROR
+                            })
                             if (PushWakeSignal.wasAccepted(result)) {
                                 // Only an acceptance consumes the budget: a refused
                                 // or unreachable service must not silence the peer
@@ -449,14 +458,16 @@ internal object PushWakePublish {
      * рядом стояло `принято_службой=8 дн 20 ч назад`: вопрос «служба сломана
      * или троттлит» оставался без ответа.
      *
-     * 429 и 503 — разные поломки: 429 лечится паузой у нас, 503 — снаружи
-     * (гейт `PUSH_ENABLED`/`MAILBOX_ENABLED` в `tools/worker/push/worker.mjs`).
+     * Различаем отказ службы, неожиданный HTTP-ответ и ошибку транспорта.
      * Ни токена, ни адреса, ни текста ответа здесь нет — только код.
      */
     private fun wakeRejectTag(result: PushHttpClient.WakeResult): String = when (result) {
         PushHttpClient.WakeResult.THROTTLED -> "wake_rejected_429"
         PushHttpClient.WakeResult.REJECTED -> "wake_rejected_4xx"
-        PushHttpClient.WakeResult.UNAVAILABLE -> "wake_rejected_5xx"
+        PushHttpClient.WakeResult.SERVICE_UNAVAILABLE -> "wake_http_503"
+        PushHttpClient.WakeResult.SERVER_ERROR -> "wake_http_5xx"
+        PushHttpClient.WakeResult.TRANSPORT_ERROR -> "wake_transport_error"
+        PushHttpClient.WakeResult.UNEXPECTED_STATUS -> "wake_unexpected_status"
         // ACCEPTED сюда не попадает: его разбирает вызывающий.
         PushHttpClient.WakeResult.ACCEPTED -> NO_DETAIL
     }

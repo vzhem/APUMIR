@@ -1,13 +1,17 @@
 package com.vladimir.messenger.worker
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
+import com.vladimir.messenger.data.push.PushStageTimeline.Stage
+import com.vladimir.messenger.data.push.PushStageTimeline.note
 import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.vladimir.messenger.data.RustBridge
@@ -37,8 +41,10 @@ class RelayWakeWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        note(Stage.RELAY_STARTED)
         val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_IDENTITY_CREATED, false) || !DeviceIdentityMarker.isPresent(applicationContext)) {
+            note(Stage.RELAY_IDENTITY_BLOCKED)
             Log.i(TAG, "M8 wake skipped: local identity is not ready")
             return@withContext Result.success()
         }
@@ -47,6 +53,7 @@ class RelayWakeWorker @AssistedInject constructor(
             prefs.getString(KEY_EXISTING_PUBLIC_KEY, null), prefs.getString(KEY_EXISTING_PRIVATE_KEY, null),
         )
         if (routing == null) {
+            note(Stage.RELAY_IDENTITY_BLOCKED)
             Log.e(TAG, "M8 wake skipped: saved routing identity is missing or inconsistent")
             return@withContext Result.failure()
         }
@@ -74,9 +81,11 @@ class RelayWakeWorker @AssistedInject constructor(
             )
             if (wake.custodyMode == "identity_mismatch") return@withContext Result.failure()
             if (wake.custodyMode == "yielded") {
+                note(Stage.RELAY_YIELDED)
                 Log.i(TAG, "M8 optional wake yielded to a lifecycle request; no delivery is implied")
                 return@withContext Result.success()
             }
+            note(if (wake.gossipTriggered) Stage.RELAY_GOSSIP_TRIGGERED else Stage.RELAY_NO_GOSSIP)
             Log.i(
                 TAG,
                 "M8 wake complete: signing=${signing?.mode ?: "legacy-only"} " +
@@ -85,13 +94,16 @@ class RelayWakeWorker @AssistedInject constructor(
                     "quarantined=${wake.quarantineCount} windowMs=$ACTIVE_WINDOW_MS"
             )
             Result.success()
-        } catch (error: InterruptedException) {
+        } catch (_: InterruptedException) {
+            note(Stage.RELAY_FAILED)
             Thread.currentThread().interrupt()
-            Log.w(TAG, "M8 wake interrupted; lifecycle cleanup may still be running", error)
+            Log.w(TAG, "M8 wake interrupted; lifecycle cleanup may still be running")
             Result.failure()
         } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            note(Stage.RELAY_FAILED)
             // Следующее periodic окно — единственный retry: не создаём быстрый цикл.
-            Log.e(TAG, "M8 wake failed; no immediate retry", error)
+            Log.e(TAG, "M8 wake failed; no immediate retry")
             Result.failure()
         }
     }
@@ -111,14 +123,21 @@ class RelayWakeWorker @AssistedInject constructor(
          * one pending pass rather than a queue of them, and KEEP means an already
          * scheduled pass is not restarted.
          */
-        fun enqueueOnce(context: android.content.Context) {
-            try {
+        fun enqueueOnce(context: Context, highPrioritySignal: Boolean): Boolean {
+            return try {
                 val request = OneTimeWorkRequest.Builder(RelayWakeWorker::class.java)
                     .setConstraints(
                         Constraints.Builder()
                             .setRequiredNetworkType(NetworkType.CONNECTED)
                             .build(),
                     )
+                    .apply {
+                        // Android 12+ uses a job; older WorkManager expedited jobs
+                        // require a foreground notification. Keep the old path there.
+                        if (highPrioritySignal && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                        }
+                    }
                     .build()
                 WorkManager.getInstance(context.applicationContext)
                     .enqueueUniqueWork(
@@ -126,8 +145,10 @@ class RelayWakeWorker @AssistedInject constructor(
                         ExistingWorkPolicy.KEEP,
                         request,
                     )
+                true
             } catch (_: Exception) {
                 Log.w(TAG, "bounded wake request not scheduled")
+                false
             }
         }
 
