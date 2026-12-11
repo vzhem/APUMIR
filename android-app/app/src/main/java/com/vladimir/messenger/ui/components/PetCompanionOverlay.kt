@@ -40,10 +40,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.pet.PetProgressStore
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlin.random.Random
 
 private enum class PetPose { HIDDEN, PEEKING, WALKING, SLEEPING, LEAVING }
@@ -55,6 +57,7 @@ fun PetCompanionOverlay(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
     val revision by PetProgressStore.revision.collectAsState()
     val progress = remember(context, revision) { PetProgressStore.read(context) }
     val drawable = when (progress.selectedPet) {
@@ -120,29 +123,37 @@ fun PetCompanionOverlay(
             )
         }
 
-        LaunchedEffect(enabled, progress.selectedPet) {
+        LaunchedEffect(enabled, progress.selectedPet, owner) {
             if (!enabled) {
                 pose = PetPose.HIDDEN
                 return@LaunchedEffect
             }
-            while (isActive) {
-                // Long idle gaps plus a random interval keep the cameo occasional, not distracting.
-                delay(Random.nextLong(35_000L, 80_001L))
-                val idleFor = SystemClock.elapsedRealtime() - lastTouchAt
-                if (pose != PetPose.HIDDEN || idleFor < 35_000L) continue
+            owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                try {
+                    // Start a fresh idle window after returning from background.
+                    lastTouchAt = SystemClock.elapsedRealtime()
+                    while (true) {
+                        // Long idle gaps plus a random interval keep the cameo occasional, not distracting.
+                        delay(Random.nextLong(35_000L, 80_001L))
+                        val idleFor = SystemClock.elapsedRealtime() - lastTouchAt
+                        if (pose != PetPose.HIDDEN || idleFor < 35_000L) continue
 
-                appearsFromRight = Random.nextBoolean()
-                if (Random.nextInt(5) == 0) {
-                    sleepPosition = Random.nextFloat() * 0.72f + 0.08f
-                    pose = PetPose.SLEEPING
-                    delay(20_000L)
-                    if (pose == PetPose.SLEEPING) pose = PetPose.LEAVING
-                } else {
-                    pose = PetPose.PEEKING
-                    delay(Random.nextLong(4_000L, 7_001L))
-                    if (pose == PetPose.PEEKING) {
-                        pose = if (Random.nextInt(3) == 0) PetPose.WALKING else PetPose.LEAVING
+                        appearsFromRight = Random.nextBoolean()
+                        if (Random.nextInt(5) == 0) {
+                            sleepPosition = Random.nextFloat() * 0.72f + 0.08f
+                            pose = PetPose.SLEEPING
+                            delay(20_000L)
+                            if (pose == PetPose.SLEEPING) pose = PetPose.LEAVING
+                        } else {
+                            pose = PetPose.PEEKING
+                            delay(Random.nextLong(4_000L, 7_001L))
+                            if (pose == PetPose.PEEKING) {
+                                pose = if (Random.nextInt(3) == 0) PetPose.WALKING else PetPose.LEAVING
+                            }
+                        }
                     }
+                } finally {
+                    pose = PetPose.HIDDEN
                 }
             }
         }
