@@ -167,7 +167,7 @@ class GroupPushWakePolicyTest {
         val report = delivery.deliver(groupId, msg, listOf(online, sleeping), wakeOnUnreachable = true)
         assertEquals(2, report.attempted)
         assertEquals(1, report.accepted)
-        assertEquals(0.5, report.acceptedRatio)
+        assertEquals(0.5, report.acceptedRatio, 0.0)
         assertFalse(report.allAccepted)
         assertEquals(listOf(sleeping), report.notAccepted)
         assertEquals(listOf(sleeping), observedNotAccepted)
