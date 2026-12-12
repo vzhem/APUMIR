@@ -2,7 +2,7 @@ package com.vladimir.messenger.ui.components
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,11 +71,6 @@ fun PetShowcase(
     var mirrored by remember { mutableStateOf(false) }
     var direction by remember { mutableFloatStateOf(1f) }
     var target by remember { mutableFloatStateOf(0f) }
-    val progress by animateFloatAsState(
-        targetValue = target,
-        animationSpec = tween(durationMillis = 1_900),
-        label = "pet_stroll_progress",
-    )
     val step = if (walking) {
         val transition = rememberInfiniteTransition(label = "pet_stroll_steps")
         val phase by transition.animateFloat(
@@ -86,11 +83,14 @@ fun PetShowcase(
     } else 0f
 
     BoxWithConstraints(modifier.fillMaxWidth().height(170.dp), contentAlignment = Alignment.Center) {
-        val travel = ((maxWidth - characterSize) / 2f).coerceAtLeast(0.dp).coerceAtMost(72.dp).toPx()
+        val travel = ((maxWidth - characterSize) / 2f).coerceAtLeast(0.dp).coerceAtMost(72.dp)
+        val translation by animateDpAsState(
+            targetValue = travel * target,
+            animationSpec = tween(durationMillis = 1_900),
+            label = "pet_stroll_progress",
+        )
         Box(
-            Modifier.align(Alignment.Center).size(width = characterSize, height = 170.dp).graphicsLayer {
-                translationX = progress * travel
-            },
+            Modifier.align(Alignment.Center).offset(x = translation).size(width = characterSize, height = 170.dp),
         ) {
             Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(22.dp)) {
                 drawOval(
