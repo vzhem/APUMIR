@@ -37,12 +37,18 @@ import com.vladimir.messenger.data.group.MemberSummary
 import com.vladimir.messenger.ui.components.ApuBubbleMutedColor
 import com.vladimir.messenger.ui.components.ApuBubbleTextColor
 import com.vladimir.messenger.ui.components.ApuPremiumContentButton
+import com.vladimir.messenger.ui.components.ApuPremiumChip
+import com.vladimir.messenger.ui.components.ApuVipBadge
 import com.vladimir.messenger.ui.components.ApuSearchField
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.DiagnosticsActionStyle
 import com.vladimir.messenger.ui.components.PeerAvatar
 import com.vladimir.messenger.ui.theme.AvatarStore
+import java.text.Collator
+import java.util.Locale
+
+private enum class MembersFilter { ALL, ALPHABETICAL, VIP }
 
 @Composable
 internal fun GroupMembersDialog(
@@ -50,9 +56,13 @@ internal fun GroupMembersDialog(
     canView: Boolean,
     onDismiss: () -> Unit,
     onInvite: () -> Unit = {},
+    vipNodeIds: Set<String> = emptySet(),
     onMemberClick: ((MemberSummary) -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf(MembersFilter.ALL) }
+    val russianCollator = remember { Collator.getInstance(Locale.forLanguageTag("ru")) }
+    val normalizedVipIds = remember(vipNodeIds) { vipNodeIds.mapTo(mutableSetOf()) { it.lowercase() } }
     val avatars by AvatarStore.avatars.collectAsState()
     val colorContext = LocalContext.current
     val colorRevision by TextColorSettingsStore.revision.collectAsState()
@@ -81,8 +91,36 @@ internal fun GroupMembersDialog(
                         onValueChange = { query = it },
                         placeholder = stringResource(R.string.group_members_search),
                     )
-                    val shown = members.filter {
-                        !it.isBanned && it.displayName.contains(query.trim(), ignoreCase = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ApuPremiumChip(
+                            label = stringResource(R.string.group_members_filter_all),
+                            selected = selectedFilter == MembersFilter.ALL,
+                            onClick = { selectedFilter = MembersFilter.ALL },
+                        )
+                        ApuPremiumChip(
+                            label = stringResource(R.string.group_members_filter_alpha),
+                            selected = selectedFilter == MembersFilter.ALPHABETICAL,
+                            onClick = { selectedFilter = MembersFilter.ALPHABETICAL },
+                        )
+                        ApuPremiumChip(
+                            label = stringResource(R.string.group_members_filter_vip),
+                            selected = selectedFilter == MembersFilter.VIP,
+                            onClick = { selectedFilter = MembersFilter.VIP },
+                        )
+                    }
+                    val matching = members.filter { member ->
+                        !member.isBanned && member.displayName.contains(query.trim(), ignoreCase = true) &&
+                            (selectedFilter != MembersFilter.VIP || member.nodeId.lowercase() in normalizedVipIds)
+                    }
+                    val shown = if (selectedFilter == MembersFilter.ALPHABETICAL) {
+                        matching.sortedWith(Comparator { left, right ->
+                            russianCollator.compare(
+                                left.displayName.ifBlank { left.nodeId },
+                                right.displayName.ifBlank { right.nodeId },
+                            )
+                        })
+                    } else {
+                        matching
                     }
                     if (shown.isEmpty()) {
                         Text(
@@ -95,6 +133,7 @@ internal fun GroupMembersDialog(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(shown, key = { it.nodeId }) { member ->
+                            val isVip = member.nodeId.lowercase() in normalizedVipIds
                             Row(
                                 modifier = if (onMemberClick != null && !member.isMe) {
                                     Modifier.fillMaxWidth().clickable { onMemberClick(member) }
@@ -107,6 +146,7 @@ internal fun GroupMembersDialog(
                                     name = member.displayName.ifBlank { member.nodeId.take(8) },
                                     avatarB64 = avatars[member.nodeId],
                                     size = 40.dp,
+                                    vip = isVip,
                                     peerId = member.nodeId,
                                 )
                                 Spacer(Modifier.width(10.dp))
@@ -120,10 +160,19 @@ internal fun GroupMembersDialog(
                                             defaultMemberNameColor,
                                         )
                                     }
-                                    Text(
-                                        member.displayName.ifBlank { member.nodeId.take(8) },
-                                        color = memberNameColor,
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            member.displayName.ifBlank { member.nodeId.take(8) },
+                                            color = memberNameColor,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (member.nodeId.lowercase() in normalizedVipIds) {
+                                            Spacer(Modifier.width(6.dp))
+                                            ApuVipBadge(compact = true)
+                                        }
+                                    }
                                     if (member.isMe) Text(stringResource(R.string.call_captions_you))
                                     when (member.role) {
                                         GroupRole.OWNER -> Text(stringResource(R.string.group_role_owner))

@@ -376,6 +376,9 @@
     <string name="group_invite_external_hint">System sharing: choose an app and recipient; the link can be sent together with the APK.</string>
     <string name="group_members_title">Group members</string>
     <string name="group_members_search">Search members</string>
+    <string name="group_members_filter_all">All</string>
+    <string name="group_members_filter_alpha">A–Z</string>
+    <string name="group_members_filter_vip">VIP only</string>
     <string name="group_members_hidden">The group administrator has hidden the member list.</string>
     <string name="group_members_empty">The member list is empty</string>
     <string name="group_members_not_found">Nobody found</string>

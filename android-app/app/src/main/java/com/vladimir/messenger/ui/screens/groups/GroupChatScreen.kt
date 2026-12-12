@@ -1702,6 +1702,7 @@ fun GroupChatScreen(
     if (showMembers) {
         GroupMembersDialog(
             members = uiState.members,
+            vipNodeIds = uiState.vipNodeIds,
             canView = uiState.group != null && (uiState.group?.memberListVisible == true || iAmGroupAdmin),
             onDismiss = { showMembers = false },
             onMemberClick = { member ->

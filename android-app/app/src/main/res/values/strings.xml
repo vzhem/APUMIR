@@ -468,6 +468,9 @@
     <string name="group_invite_external_hint">Системное меню: выберите приложение и получателя; ссылку можно отправить вместе с APK.</string>
     <string name="group_members_title">Участники группы</string>
     <string name="group_members_search">Поиск участников</string>
+    <string name="group_members_filter_all">Все</string>
+    <string name="group_members_filter_alpha">А–Я</string>
+    <string name="group_members_filter_vip">Только VIP</string>
     <string name="group_members_hidden">Просмотр списка участников закрыт администратором группы.</string>
     <string name="group_members_empty">Список участников пока пуст</string>
     <string name="group_members_not_found">Никого не найдено</string>
