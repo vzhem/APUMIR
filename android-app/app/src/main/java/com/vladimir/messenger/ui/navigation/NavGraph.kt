@@ -305,30 +305,30 @@ fun MessengerNavGraph(
             navLinkContext, ChatLinkEntryPoint::class.java
         )
         val group = runCatching { entry.groupDao().getGroupById(chatId) }.getOrNull()
-        val route = if (group != null) {
-            // Группа или канал: открываем тему/пост, где написано сообщение.
-            if (!topicId.isNullOrBlank()) {
-                Screen.GroupChat.createTopicRoute(chatId, topicId)
-            } else {
-                Screen.GroupChat.createRoute(chatId)
-            }
+        val routes = if (group != null) {
+            // У канала посты и комментарии находятся на разных экранах.
+            // Положить ленту первым маршрутом, чтобы Back из комментария
+            // возвращал к постам канала, а следующий Back — домой.
+            notificationCommunityRoutes(chatId, topicId, group.isChannel)
         } else {
             val chat = runCatching { entry.chatDao().getChatById(chatId) }.getOrNull()
             if (chat == null) {
                 onChatLinkConsumed()
                 return@LaunchedEffect
             }
-            Screen.ChatDetail.createRoute(
-                chatId = chat.id,
-                contactName = chat.contactName.ifBlank { chat.contactId.take(8) },
-                contactId = chat.contactId,
+            listOf(
+                Screen.ChatDetail.createRoute(
+                    chatId = chat.id,
+                    contactName = chat.contactName.ifBlank { chat.contactId.take(8) },
+                    contactId = chat.contactId,
+                ),
             )
         }
         // Do not cancel the entire chat here: the tapped post auto-cancels,
         // while the visible screen marks its actual chat/topic read under the
         // notification gate. This keeps other topics' alerts and avoids an
         // unsynchronized cancel racing a post or clearing before navigation.
-        navController.navigate(route) { launchSingleTop = true }
+        routes.forEach { route -> navController.navigate(route) { launchSingleTop = true } }
         // Раунд 140: сброс был ПЕРВОЙ строкой - он обнулял ключ этого
         // LaunchedEffect, корутина отменялась на первом же запросе к базе,
         // и навигация не успевала случиться: тап по уведомлению вёл на
