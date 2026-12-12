@@ -3,7 +3,6 @@ package com.vladimir.messenger.ui.components
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.roundToPx
 
 /**
  * Lets media extend through a bubble's horizontal content padding while keeping

@@ -171,6 +171,8 @@ fun ChannelScreen(
     var editingPost by remember { mutableStateOf<ChannelPost?>(null) }
     // Раунд 212: «Поделиться в APU» - выбрать, кому переслать пост.
     var forwardPost by remember { mutableStateOf<ChannelPost?>(null) }
+    var showBulkPostModeration by remember { mutableStateOf(false) }
+    var showBulkDeleteForMe by remember { mutableStateOf(false) }
     // Раунд 221 (владелец): после «Поделиться в APU» видно, что ушло -
     // плашка «✓ Отправлено», как в личных чатах и группах.
     var fwdSent by remember { mutableStateOf(false) }
@@ -430,8 +432,6 @@ fun ChannelScreen(
                 // fillMaxSize-Box рисовалась поверх плашки закрепов
                 // (владелец: «закреп провалился под ленту»).
                 var deletePostTarget by remember { mutableStateOf<ChannelPost?>(null) }
-                var showBulkPostModeration by remember { mutableStateOf(false) }
-                var showBulkDeleteForMe by remember { mutableStateOf(false) }
 
                 val moderationPosts = remember(deletePostTarget, showBulkPostModeration, uiState.selectedPostIds, uiState.posts) {
                     when {
