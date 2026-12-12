@@ -2015,6 +2015,7 @@
     <string name="link_preview_open">Открыть ссылку</string>
     <string name="chat_search_in_chat">Поиск в чате</string>
     <string name="voice_record">Голосовое сообщение</string>
+    <string name="voice_hold_to_record">Удерживайте микрофон, чтобы записать. Отпустите, чтобы прослушать или отправить.</string>
     <string name="voice_record_short">Голос</string>
     <string name="voice_stop">Отправить</string>
     <string name="voice_cancel">Отмена</string>

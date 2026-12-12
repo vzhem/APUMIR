@@ -285,6 +285,43 @@ fun VoiceRecordBar(
 }
 
 
+/** Idle menu opened by a tap; it never starts microphone capture. */
+@Composable
+fun VoiceRecordMenu(
+    controller: VoiceRecordController,
+    onDismiss: () -> Unit,
+    onPickEffect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.voice_hold_to_record),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ApuTextAction(
+                label = stringResource(
+                    R.string.voice_effect_button,
+                    controller.effect.symbol + " " + stringResource(controller.effect.labelRes),
+                ),
+                onClick = onPickEffect,
+            )
+            Spacer(Modifier.weight(1f))
+            ApuTextAction(label = stringResource(R.string.action_close), onClick = onDismiss)
+        }
+    }
+}
+
 /** Локальный предпросмотр голосовой записи перед явной отправкой. */
 @Composable
 fun VoicePreviewBar(controller: VoiceRecordController, modifier: Modifier = Modifier) {
@@ -350,5 +387,23 @@ fun VoicePreviewBar(controller: VoiceRecordController, modifier: Modifier = Modi
         IconButton(onClick = controller.sendPreview) {
             Icon(Icons.Filled.Send, contentDescription = stringResource(R.string.voice_stop))
         }
+    }
+}
+
+/** Group voice workflow: tap menu, hold recording, release preview. */
+@Composable
+fun GroupVoiceMessageControls(
+    controller: VoiceRecordController,
+    menuVisible: Boolean,
+    onMenuDismiss: () -> Unit,
+    onPickEffect: () -> Unit,
+) {
+    if (menuVisible && !controller.recording && !controller.processing && controller.previewUri == null) {
+        VoiceRecordMenu(controller, onMenuDismiss, onPickEffect)
+    }
+    if (controller.recording || controller.processing) {
+        VoiceRecordBar(controller, stopToPreview = true, showEffectAction = false)
+    } else if (controller.previewUri != null) {
+        VoicePreviewBar(controller)
     }
 }

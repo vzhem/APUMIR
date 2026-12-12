@@ -9,8 +9,7 @@ import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.R
 import androidx.compose.ui.platform.LocalContext
 import com.vladimir.messenger.ui.components.ApuBubbleField
-import com.vladimir.messenger.ui.components.VoiceRecordBar
-import com.vladimir.messenger.ui.components.VoicePreviewBar
+import com.vladimir.messenger.ui.components.GroupVoiceMessageControls
 import com.vladimir.messenger.ui.components.rememberVoiceRecorder
 import com.vladimir.messenger.ui.components.ApuNotificationBadge
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
@@ -486,6 +485,7 @@ fun GroupChatScreen(
     }
     // Голосовое сообщение: запись и отправка тем же путём, что у файла.
     val voice = rememberVoiceRecorder { uri -> viewModel.onFileSelected(uri) }
+    var showVoiceMenu by remember { mutableStateOf(false) }
     var showVoiceEffectPicker by remember { mutableStateOf(false) }
     var showSendOptions by remember { mutableStateOf(false) }
     val storeContext = LocalContext.current
@@ -1432,7 +1432,12 @@ fun GroupChatScreen(
                                     .size(40.dp)
                                     .pointerInput(uiState.canAttach) {
                                         detectTapGestures(
+                                            onTap = {
+                                                if (uiState.canAttach) showVoiceMenu = !showVoiceMenu
+                                                else viewModel.onAttachLocked()
+                                            },
                                             onLongPress = {
+                                                showVoiceMenu = false
                                                 if (uiState.canAttach) voice.startHold()
                                                 else viewModel.onAttachLocked()
                                             },
@@ -1540,11 +1545,6 @@ fun GroupChatScreen(
                             },
                         )
                     }
-                    if (voice.recording || voice.processing) {
-                        VoiceRecordBar(voice, stopToPreview = true, showEffectAction = false)
-                    } else if (voice.previewUri != null) {
-                        VoicePreviewBar(voice)
-                    }
                     if (showVoiceEffectPicker) {
                         com.vladimir.messenger.ui.components.VoiceEffectPickerDialog(
                             selected = voice.effect,
@@ -1561,6 +1561,11 @@ fun GroupChatScreen(
                         placeholder = { Text(stringResource(R.string.group_message_placeholder)) },
                         minLines = 1,
                         maxLines = 6,
+                    )
+                    GroupVoiceMessageControls(
+                        voice, showVoiceMenu,
+                        onMenuDismiss = { showVoiceMenu = false },
+                        onPickEffect = { showVoiceEffectPicker = true },
                     )
                 }
                 Spacer(Modifier.height(6.dp))
