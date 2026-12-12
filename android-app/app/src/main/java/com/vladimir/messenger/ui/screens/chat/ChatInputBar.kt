@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +79,8 @@ internal fun MessageInputBar(
     onSendChoice: (com.vladimir.messenger.ui.components.SendChoice) -> Unit = {},
     onVoiceReady: (android.net.Uri) -> Unit = {},
     onVoiceLocked: () -> Unit = {},   // ранг: голосовые ещё закрыты
+    onVideoNoteClick: () -> Unit = {},
+    onVideoNoteLocked: () -> Unit = {},
     scheduled: List<com.vladimir.messenger.data.schedule.ScheduledSendStore.Item> = emptyList(),
     onCancelScheduled: (String) -> Unit = {},
     replyAuthor: String? = null,
@@ -318,6 +321,18 @@ internal fun MessageInputBar(
                     },
             )
             val hasDraft = inputState.text.isNotBlank()
+            IconButton(
+                onClick = { if (canAttach) onVideoNoteClick() else onVideoNoteLocked() },
+                enabled = !isSending && !isSelfChat && !isPreparingFile && !voice.recording &&
+                    !voice.processing && voice.previewUri == null,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Videocam,
+                    contentDescription = stringResource(R.string.video_note_record),
+                    tint = if (canAttach) Color(0xFF5A6472) else Color(0xFF9AA3AF),
+                )
+            }
             IconButton(
                 onClick = {
                     if (hasDraft) onSend()

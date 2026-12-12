@@ -80,6 +80,20 @@ fun FileTransferBubble(
     val messenger = com.vladimir.messenger.ui.theme.LocalMessengerColors.current
     val background = if (isFromMe) messenger.messageBubbleOwn else messenger.messageBubbleOther
     val bubbleTextColor = if (isFromMe) messenger.messageBubbleOwnText else messenger.messageBubbleOtherText
+    // Кружок — обычный зашифрованный MP4 с устойчивой меткой в имени.
+    val isVideoNote = remember(transfer.displayName) { com.vladimir.messenger.util.VideoNote.isVideoNote(transfer.displayName) }
+    if (isVideoNote && previewFile != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .swipeToReply(enabled = onSwipeReply != null) { onSwipeReply?.invoke() },
+            contentAlignment = if (isFromMe) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            VideoNoteBubble(file = previewFile, onLongPress = onLongPress)
+        }
+        return
+    }
     // Голосовое (имя файла несёт волну): проигрыватель и меню, когда локальная копия есть.
     val voiceInfo = remember(transfer.displayName) { com.vladimir.messenger.util.VoiceNote.parse(transfer.displayName) }
     if (voiceInfo != null && previewFile != null) {

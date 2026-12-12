@@ -471,7 +471,6 @@ fun GroupChatScreen(
             },
         )
     }
-
     GroupPeerProfileDialog(
         state = uiState,
         viewModel = viewModel,
@@ -479,7 +478,6 @@ fun GroupChatScreen(
         onAddContact = onAddContact,
         onOpenChat = onOpenChat,
     )
-
     // Раунд 203: «Поделиться в APU» в группах и каналах - та же пересылка
     // с указанием источника, что и в личном чате.
     var forwardPayload by remember {
@@ -491,6 +489,7 @@ fun GroupChatScreen(
     var showVoiceEffectPicker by remember { mutableStateOf(false) }
     var showSendOptions by remember { mutableStateOf(false) }
     val storeContext = LocalContext.current
+    val launchVideoNote = com.vladimir.messenger.ui.components.rememberVideoNoteCaptureAction(viewModel::onFileSelected)
     remember(Unit) { com.vladimir.messenger.data.schedule.ScheduledSendStore.load(storeContext) }
     val scheduledAll by com.vladimir.messenger.data.schedule.ScheduledSendStore.items.collectAsStateWithLifecycle()
     if (showSendOptions) {
@@ -526,7 +525,6 @@ fun GroupChatScreen(
             onDismiss = { forwardPayload = null },
         )
     }
-
     if (showGifCatalog) {
         // Раунд 138: единая панель ввода - Эмодзи / Гиф / Стикеры в одном
         // пузыре, сверху лента пузырей разделов, следящая за прокруткой.
@@ -624,7 +622,6 @@ fun GroupChatScreen(
     // тем; в списке тем и в группе без тем перехватчик выключен, и жест, как
     // и прежде, закрывает экран.
     BackHandler(enabled = hasTopics && showFeed) { showFeed = false }
-
     // Подложка на весь экран, в том числе под верхней панелью.
             val feedListState = androidx.compose.foundation.lazy.rememberLazyListState()
             val feedScope = rememberCoroutineScope()
@@ -684,7 +681,6 @@ fun GroupChatScreen(
                 val offset = if (uiState.moreComments > 0) 1 else 0
                 feedScope.launch { feedListState.scrollToItemWithMotion(offset + index) }
             }
-
     // Владелец 2026-11-18: низ экрана выглядел срезанным - поле ввода и
     // золотая «Отправить» уходили под системную панель, а лента держала
     // мёртвые 200dp запаса «на глаз». Теперь оверлей ввода сам сообщает свою
@@ -1349,7 +1345,6 @@ fun GroupChatScreen(
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
-
             // ── Поле ввода: подложка следует теме и пропускает обои (раунд 45).
             // Раунд 146: поле занимает доступную ширину, справа - единая
             // кнопка, переключающаяся между записью голосового и отправкой.
@@ -1429,6 +1424,11 @@ fun GroupChatScreen(
                                     )
                                 }
                             }
+                            com.vladimir.messenger.ui.components.VideoNoteRecordButton(
+                                enabled = !uiState.sending && !uiState.isPreparingFile && !voice.recording && !voice.processing && voice.previewUri == null,
+                                available = uiState.canAttach,
+                                onClick = { if (uiState.canAttach) launchVideoNote() else viewModel.onAttachLocked() },
+                            )
                             IconButton(
                                 onClick = {},
                                 enabled = !uiState.sending && !uiState.isPreparingFile && !voice.processing &&

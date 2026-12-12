@@ -132,6 +132,7 @@ data class FileCardState(
                 // Раунд 170: у стикеров (в т.ч. webm) картинка есть всегда.
                 previewFile = localFile?.takeIf {
                     info.mediaType.startsWith("image/") ||
+                        com.vladimir.messenger.util.VideoNote.isVideoNote(info.displayName) ||
                         GroupFileMarker.isGif(info) ||
                         GroupFileMarker.isSticker(info)
                 },
@@ -174,9 +175,14 @@ fun GroupFileCard(
     messageActions: List<ApuAction> = emptyList(),
 ) {
     val info = state.info
+    val videoNote = remember(info.displayName) { com.vladimir.messenger.util.VideoNote.isVideoNote(info.displayName) }
+    val voiceFile = state.previewFile
+    if (videoNote && voiceFile != null) {
+        VideoNoteBubble(file = voiceFile, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), onLongPress = onLongPress)
+        return
+    }
     // Голосовое (имя файла несёт волну) играем прямо в карточке; нужна локальная копия.
     val voiceInfo = remember(info.displayName) { VoiceNote.parse(info.displayName) }
-    val voiceFile = state.previewFile
     if (voiceInfo != null && voiceFile != null) {
         VoiceFileCard(
             state = state,

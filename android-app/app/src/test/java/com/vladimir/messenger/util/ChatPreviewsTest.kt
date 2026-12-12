@@ -20,4 +20,24 @@ class ChatPreviewsTest {
         assertFalse(ChatPreviews.isServicePacket("The prefix ack| is reserved"))
         assertFalse(ChatPreviews.isServicePacket("hello"))
     }
+
+    @Test
+    fun `voice file names in old file previews become a human label`() {
+        val bars = "0".repeat(VoiceNote.BARS)
+        assertTrue(
+            ChatPreviews.human("🎵 voice_${bars}_14.m4a (24.0 КБ)") == "Голосовое сообщение",
+        )
+        assertTrue(
+            ChatPreviews.human("🎵 voice_${bars}_14.m4a", voiceLabel = "Voice message") == "Voice message",
+        )
+    }
+
+    @Test
+    fun `video note filenames become a human preview and regular videos stay unchanged`() {
+        val file = "🎬 ${VideoNote.fileName("01234567-abcd-4abc-8abc-0123456789ab")} (2.0 МБ)"
+        assertTrue(ChatPreviews.human(file, videoNoteLabel = "Video message") == "Video message")
+        assertTrue(ChatPreviews.human("🎬 holiday.mp4 (2.0 МБ)", videoNoteLabel = "Video message") == "Video message")
+        assertTrue(ChatPreviews.human("📎 report.pdf (2.0 МБ)") == "📎 report.pdf (2.0 МБ)")
+        assertFalse(VideoNote.isVideoNote("holiday.mp4"))
+    }
 }

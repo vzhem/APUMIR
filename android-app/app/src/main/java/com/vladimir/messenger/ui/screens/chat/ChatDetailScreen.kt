@@ -142,6 +142,19 @@ fun ChatDetailScreen(
     }
 
     val context = LocalContext.current
+    var showVideoNoteRecorder by remember(chatId) { mutableStateOf(false) }
+    com.vladimir.messenger.ui.components.VideoNoteRecordingDialog(
+        visible = showVideoNoteRecorder,
+        onDismiss = { showVideoNoteRecorder = false },
+        onReady = { uri ->
+            showVideoNoteRecorder = false
+            viewModel.onFileSelected(uri)
+        },
+        onError = {
+            showVideoNoteRecorder = false
+            android.widget.Toast.makeText(context, context.getString(R.string.video_note_prepare_failed), android.widget.Toast.LENGTH_LONG).show()
+        },
+    )
 
     // «Поделиться координатами»: фикс ждёт подтверждения в диалоге -
     // координаты приватны, поэтому сначала показываем, что именно уйдёт.
@@ -433,6 +446,8 @@ fun ChatDetailScreen(
                 scheduled    = scheduledAll.filter { !it.isGroup && it.targetId == chatId },
                 onVoiceReady = { uri -> viewModel.onFileSelected(uri) },
                 onVoiceLocked = viewModel::onVoiceLocked,
+                onVideoNoteClick = { showVideoNoteRecorder = true },
+                onVideoNoteLocked = viewModel::onAttachmentsLocked,
                 onCancelScheduled = { id -> com.vladimir.messenger.worker.ScheduledSendWorker.cancel(context, id) },
                 // `?.let` обязателен: без него имя подставлялось и без выбора, и плашка не закрывалась.
                 replyAuthor  = uiState.replyTo?.let { if (it.isFromMe) stringResource(R.string.grp_you) else contactName },

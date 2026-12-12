@@ -2015,6 +2015,12 @@
     <string name="link_preview_open">Открыть ссылку</string>
     <string name="chat_search_in_chat">Поиск в чате</string>
     <string name="voice_record">Голосовое сообщение</string>
+    <string name="video_note_record">Записать видеосообщение</string>
+    <string name="video_note_title">Видеосообщение</string>
+    <string name="video_note_pause">Приостановить видеосообщение</string>
+    <string name="video_note_recording_title">Видеосообщение · до 60 секунд</string>
+    <string name="video_note_prepare_failed">Не удалось подготовить видеосообщение</string>
+    <string name="chat_preview_video_note">Видеосообщение</string>
     <string name="voice_hold_to_record">Удерживайте микрофон, чтобы записать. Отпустите, чтобы прослушать или отправить.</string>
     <string name="voice_record_short">Голос</string>
     <string name="voice_stop">Отправить</string>

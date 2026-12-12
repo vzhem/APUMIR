@@ -18,6 +18,7 @@ object ChatPreviews {
         "^\uD83D\uDDBC\\s+[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}" +
             "-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}.*"
     )
+    private val VIDEO_FILE = Regex("""^🎬 .+\.(mp4|m4v|webm|mov|mkv|3gp|avi)(?: \(.*\))?$""", RegexOption.IGNORE_CASE)
 
     /**
      * Раунд 156: служебные конверты роя (каталог стикеров APUSTK1 и
@@ -90,15 +91,26 @@ object ChatPreviews {
      * Служебная строка -> короткая человеческая подпись; обычный текст
      * возвращается как был (null проходит насквозь).
      */
-    fun human(raw: String?): String? {
+    fun human(
+        raw: String?,
+        voiceLabel: String = "Голосовое сообщение",
+        videoNoteLabel: String = "Видеосообщение",
+    ): String? {
         if (raw == null) return null
         // Тихое сообщение: в списке и в уведомлении показываем сам текст.
-        if (QuietMessage.isQuiet(raw)) return human(QuietMessage.strip(raw))
+        if (QuietMessage.isQuiet(raw)) return human(QuietMessage.strip(raw), voiceLabel, videoNoteLabel)
         // Тревога SOS: в списке виден сам сигнал, без служебного префикса.
         if (com.vladimir.messenger.util.SosMessage.isSos(raw)) {
-            return human(com.vladimir.messenger.util.SosMessage.strip(raw))
+            return human(com.vladimir.messenger.util.SosMessage.strip(raw), voiceLabel, videoNoteLabel)
         }
         val t = raw.trim()
+        // Имена вложений остаются в протоколе, но в списке чатов нужны
+        // человеческие подписи. Проверяем имя внутри стандартной визитки
+        // файла (включая уже сохранённые до исправления сообщения).
+        val voiceName = Regex("""voice_[0-9]{32}_[0-9]{1,4}\.m4a""").find(t)?.value
+        if (voiceName != null && VoiceNote.parse(voiceName) != null) return voiceLabel
+        val videoName = Regex("""video_note_[A-Za-z0-9-]{1,64}\.mp4""").find(t)?.value
+        if ((videoName != null && VideoNote.isVideoNote(videoName)) || VIDEO_FILE.matches(t)) return videoNoteLabel
         // Ссылка на гифку (раунд 128): «APUGIFREF1|<sha256>».
         // Раунд 203: пересылка - шапка-источник вместо служебной строки.
         if (t.startsWith("APUFWD1|")) {
