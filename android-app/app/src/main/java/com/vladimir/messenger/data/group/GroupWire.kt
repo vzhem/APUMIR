@@ -59,6 +59,8 @@ object GroupWire {
      */
     const val KIND_ROSTER_REQUEST = "rreq"
     const val KIND_KICK = "kick"
+    /** Участник добровольно вышел; помогает членским спискам сходиться у администраторов. */
+    const val KIND_MEMBER_LEFT = "left"
     const val KIND_DIRECTORY = "dir"
     const val KIND_NICK = "nick"
     /**
@@ -825,6 +827,9 @@ object GroupWire {
          * она не касается.
          */
         data class Kick(val groupId: String, val nodeId: String) : Packet()
+
+        /** Добровольный выход участника; получатель сверяет nodeId с отправителем. */
+        data class MemberLeft(val groupId: String, val nodeId: String) : Packet()
 
         /**
          * Запись сетевого каталога: владелец публично делится группой/каналом,
@@ -1607,27 +1612,6 @@ object GroupWire {
         return "$PREFIX|$KIND_ROSTER|$groupId|$csv$countCell"
     }
 
-    /**
-     * Объединить снимок с уже известным составом без destructive replace.
-     * Частичный или повторный пакет не может удалить участника, а пустое имя
-     * из неполного старого пакета не затирает уже известное имя.
-     */
-    fun mergeRosterEntries(
-        current: List<RosterEntry>,
-        incoming: List<RosterEntry>,
-    ): List<RosterEntry> {
-        val merged = LinkedHashMap<String, RosterEntry>()
-        (current + incoming).forEach { entry ->
-            if (entry.nodeId.isBlank()) return@forEach
-            val previous = merged[entry.nodeId]
-            merged[entry.nodeId] = entry.copy(
-                displayName = entry.displayName.ifBlank { previous?.displayName.orEmpty() },
-                role = entry.role.ifBlank { previous?.role ?: GroupRole.MEMBER },
-            )
-        }
-        return merged.values.toList()
-    }
-
     /** Список тем: строки "topicId,name[,iconEmoji]" через ';'. */
     fun buildTopics(groupId: String, entries: List<TopicEntry>): String {
         val csv = entries.joinToString(";") {
@@ -1640,6 +1624,9 @@ object GroupWire {
     fun buildTopicsRequest(groupId: String): String = "$PREFIX|$KIND_TOPICS_REQUEST|$groupId"
 
     fun buildKick(groupId: String, nodeId: String): String = "$PREFIX|$KIND_KICK|$groupId|$nodeId"
+
+    fun buildMemberLeft(groupId: String, nodeId: String): String =
+        "$PREFIX|$KIND_MEMBER_LEFT|$groupId|${encode(nodeId)}"
 
     // ── р250: ответы на сообщения ───────────────────────────────────────────
 
@@ -2119,6 +2106,13 @@ object GroupWire {
             KIND_KICK -> if (parts.size == 4) {
                 val nodeId = parts[3]
                 if (nodeId.isBlank()) null else Packet.Kick(groupId, nodeId)
+            } else {
+                null
+            }
+
+            KIND_MEMBER_LEFT -> if (parts.size == 4) {
+                val nodeId = decode(parts[3]).orEmpty()
+                if (nodeId.isBlank()) null else Packet.MemberLeft(groupId, nodeId)
             } else {
                 null
             }

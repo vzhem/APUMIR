@@ -221,6 +221,14 @@ class GroupWireTest {
     }
 
     @Test
+    fun voluntaryMemberLeaveRoundTrip() {
+        val parsed = GroupWire.parse(GroupWire.buildMemberLeft("grp-1", "node|with-pipe"))
+        assertTrue(parsed is GroupWire.Packet.MemberLeft)
+        assertEquals("grp-1", (parsed as GroupWire.Packet.MemberLeft).groupId)
+        assertEquals("node|with-pipe", parsed.nodeId)
+    }
+
+    @Test
     fun kickAndTopicsRequestRoundTrip() {
         val kick = GroupWire.parse(GroupWire.buildKick("grp-1", "pk_abc"))
         assertTrue(kick is GroupWire.Packet.Kick)
@@ -349,12 +357,12 @@ class GroupWireTest {
             GroupWire.RosterEntry("d", "Дима", GroupRole.MEMBER),
             GroupWire.RosterEntry("e", "Елена", GroupRole.MEMBER),
         )
-        val merged = GroupWire.mergeRosterEntries(current, partial)
+        val merged = GroupRosterMerger.merge(current, partial)
         assertEquals(listOf("a", "b", "c", "d", "e"), merged.map { it.nodeId })
         assertEquals("Борис", merged[1].displayName)
         assertEquals(GroupRole.ADMIN, merged[1].role)
 
-        val repeated = GroupWire.mergeRosterEntries(merged, listOf(merged[2]))
+        val repeated = GroupRosterMerger.merge(merged, listOf(merged[2]))
         assertEquals(5, repeated.size)
         assertEquals(setOf("a", "b", "c", "d", "e"), repeated.map { it.nodeId }.toSet())
     }
