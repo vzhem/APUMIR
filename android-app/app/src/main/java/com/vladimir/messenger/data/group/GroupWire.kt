@@ -50,14 +50,9 @@ object GroupWire {
     const val KIND_GROUP_INFO = "info"
     const val KIND_TOPICS = "topics"
     const val KIND_TOPICS_REQUEST = "treq"
-    /**
-     * Запрос списка участников.
-     *
-     * Телефон, который получил сообщение от незнакомого участника, просит
-     * группу прислать состав: иначе вместо имени он показывает обрывок
-     * идентификатора («буквы и цифры»).
-     */
+    /** Запрос списка участников для восстановления локальных имён. */
     const val KIND_ROSTER_REQUEST = "rreq"
+    const val KIND_GROUP_INFO_REQUEST = "ireq"
     const val KIND_KICK = "kick"
     /** Участник добровольно вышел; помогает членским спискам сходиться у администраторов. */
     const val KIND_MEMBER_LEFT = "left"
@@ -818,6 +813,8 @@ object GroupWire {
 
         data class RosterRequest(val groupId: String) : Packet()
 
+        data class GroupInfoRequest(val groupId: String) : Packet()
+
         /** «Представься»: [requesterId] просит прислать ему имя и аватар. */
         data class WhoIs(val requesterId: String) : Packet()
 
@@ -1469,6 +1466,8 @@ object GroupWire {
     /** «Пришлите состав группы» - лечит неизвестные имена у отправителя. */
     fun buildRosterRequest(groupId: String): String = "$PREFIX|$KIND_ROSTER_REQUEST|$groupId"
 
+    fun buildGroupInfoRequest(groupId: String): String = "$PREFIX|$KIND_GROUP_INFO_REQUEST|$groupId"
+
     /** Роевая публикация публичной группы/канала в сетевой каталог. */
     fun buildDirectory(
         groupId: String,
@@ -2014,6 +2013,8 @@ object GroupWire {
             } else {
                 null
             }
+
+            KIND_GROUP_INFO_REQUEST -> if (parts.size == 3) Packet.GroupInfoRequest(groupId) else null
 
             KIND_TOPIC -> if (parts.size == 5 || parts.size == 6) {
                 val name = decode(parts[4]) ?: return null

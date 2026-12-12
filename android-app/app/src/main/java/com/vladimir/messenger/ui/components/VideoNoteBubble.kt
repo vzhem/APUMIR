@@ -1,6 +1,7 @@
 package com.vladimir.messenger.ui.components
 
 import android.net.Uri
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -34,7 +35,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.vladimir.messenger.R
 import java.io.File
 
-/** Circular, tap-to-play video note bubble. Playback is paused when the chat leaves the foreground. */
+/** Circular video-note bubble; tap expands and plays once, then returns to its compact circle. */
 @OptIn(ExperimentalFoundationApi::class)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -43,16 +44,31 @@ fun VideoNoteBubble(file: File, modifier: Modifier = Modifier, onLongPress: (() 
     val owner = LocalLifecycleOwner.current
     val player = remember(file.absolutePath) { ExoPlayer.Builder(context).build() }
     var playing by remember(player) { mutableStateOf(false) }
+    var expanded by remember(player) { mutableStateOf(false) }
+    val bubbleSize by animateDpAsState(
+        targetValue = if (expanded) 300.dp else 220.dp,
+        label = "video-note-size",
+    )
     DisposableEffect(player, owner) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    // A video note is a one-shot, not a looping avatar. Reset the playhead
+                    // and shrink only after the final frame has been reached.
+                    player.pause()
+                    player.seekTo(0)
+                    expanded = false
+                    playing = false
+                }
+            }
         }
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) player.pause()
         }
         player.addListener(listener)
         owner.lifecycle.addObserver(observer)
-        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.repeatMode = Player.REPEAT_MODE_OFF
         player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
         player.prepare()
         onDispose {
@@ -63,10 +79,18 @@ fun VideoNoteBubble(file: File, modifier: Modifier = Modifier, onLongPress: (() 
     }
     Box(
         modifier = modifier
-            .size(220.dp)
+            .size(bubbleSize)
             .clip(CircleShape)
             .combinedClickable(
-                onClick = { if (player.isPlaying) player.pause() else player.play() },
+                onClick = {
+                    if (player.isPlaying) {
+                        player.pause()
+                    } else {
+                        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+                        expanded = true
+                        player.play()
+                    }
+                },
                 onLongClick = { onLongPress?.invoke() },
             ),
         contentAlignment = Alignment.Center,

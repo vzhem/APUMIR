@@ -174,7 +174,8 @@ object AppModule {
         storyVideos: com.vladimir.messenger.data.story.StoryVideoDelivery,
         contactDao: ContactDao,
         db: AppDatabase,
-    ): ChatRepository = ChatRepository(context, chatDao, messageDao, groupDao, storyVideos, referralAttribution, contactDao, db)
+        groupInviteInbox: com.vladimir.messenger.data.group.GroupInviteInboxStore,
+    ): ChatRepository = ChatRepository(context, chatDao, messageDao, groupDao, storyVideos, referralAttribution, contactDao, db, groupInviteInbox)
 
     @Provides @Singleton
     fun provideContactRepository(

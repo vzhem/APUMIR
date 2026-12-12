@@ -3634,15 +3634,14 @@ class GroupRepository(
                 }
             }
 
+            is GroupWire.Packet.GroupInfoRequest ->
+                infoResync.respondGroupInfoRequest(packet.groupId, senderId, me)
             is GroupWire.Packet.RosterRequest -> {
                 // Отвечают владелец и администраторы: у них состав полный.
-                // Обычный участник не отвечает, чтобы на один запрос не
-                // приходило десять одинаковых списков.
+                // Не рассылать дублирующий полный roster от каждого участника.
                 val member = groupDao.getMember(packet.groupId, me) ?: return
                 if (member.isBanned || !GroupRole.isAdminOrOwner(member.role)) return
-                // `publishRoster` веером обновляет известных участников, а
-                // если запросивший потерялся из локальной таблицы отправителя,
-                // отдельно доставляет ему тот же снимок напрямую.
+                // Обновить состав известным участникам и адресно запросившему.
                 publishRoster(packet.groupId, newcomer = senderId)
                 Log.i(TAG, "roster resent group=${packet.groupId} to=$senderId")
             }
@@ -5202,6 +5201,9 @@ class GroupRepository(
      * сам пакет — в [GroupInfoResync.requestRoster].
      */
     suspend fun requestRoster(groupId: String) = infoResync.requestRoster(groupId)
+
+    /** Запросить свежие имя/описание у владельца, если рассылка обновления была пропущена. */
+    suspend fun requestGroupInfo(groupId: String) = infoResync.requestGroupInfo(groupId)
 
     /**
      * Попросить у владельца список тем (вступивший позже не застал пакеты

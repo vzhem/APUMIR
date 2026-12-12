@@ -87,6 +87,7 @@ class CoreServerService : Service() {
     @Inject lateinit var deferredDelivery: com.vladimir.messenger.data.schedule.DeferredDelivery
     @Inject lateinit var groupRouter: com.vladimir.messenger.data.group.GroupRouter
     @Inject lateinit var groupRepository: com.vladimir.messenger.data.group.GroupRepository
+    @Inject lateinit var communityInviteRouter: com.vladimir.messenger.data.group.CommunityInviteRouter
     @Inject lateinit var groupFiles: com.vladimir.messenger.data.group.GroupFileSwarm
     @Inject lateinit var swarmPeerDirectory: com.vladimir.messenger.data.swarm.SwarmPeerDirectory
     @Inject lateinit var apkSeeder: com.vladimir.messenger.data.update.ApkSeeder
@@ -369,7 +370,6 @@ class CoreServerService : Service() {
         runCatching { chatRepository.insertInviteRejectNotice(senderId, notice) }
             .onFailure { Log.w(TAG, "invite reject notice insert failed: ${it.message}") }
     }
-
     private suspend fun routeIncomingEnvelope(
         senderId: String,
         chatId: String,
@@ -377,10 +377,7 @@ class CoreServerService : Service() {
         text: String,
         authenticated: Boolean = false,
     ): Boolean {
-        // Pairing and large authenticated mirror frames must win over deferred
-        // delivery as well as over the normal chat parser. Devices of one
-        // account share a routing node id, so neither path may self-drop these
-        // control packets before the pairing/device MAC is checked.
+        // Pairing/mirror controls precede chat parsing because paired devices share a routing node id.
         if (com.vladimir.messenger.data.pairing.DevicePairingWire.isPairingText(text)) {
             com.vladimir.messenger.data.pairing.DevicePairingController
                 .routeIncoming(applicationContext, senderId, text)
@@ -390,6 +387,7 @@ class CoreServerService : Service() {
             Log.w(TAG, "unsealed relay content/control dropped sender=$senderId")
             return true
         }
+        if (communityInviteRouter.handle(senderId, text, ::sendInviteReject)) return true
         if (deferredDelivery.routeIncoming(senderId, chatId, messageId, text, authenticated)) return true
         // р243/р244: подтверждение доставки, пришедшее прямым каналом. Второй
         // путь приёма обязан разбирать его так же, как основной: иначе строка
@@ -2446,6 +2444,8 @@ class CoreServerService : Service() {
                         }
                         return
                     }
+
+                    if (communityInviteRouter.handleAndAck(senderId, text, messageId, rawText, ::sendInviteReject)) return
 
                     if (ingressStage("msg_group") { groupRouter.routeIncoming(senderId, chatId, messageId, text, senderAuthenticated = senderAuthenticated) }) {
                         try {

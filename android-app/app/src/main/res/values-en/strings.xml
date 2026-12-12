@@ -2157,6 +2157,12 @@ The file is not on this phone</string>
     <!-- My join requests -->
     <string name="groups_my_requests_groups">My group requests</string>
     <string name="groups_my_requests_channels">My channel requests</string>
+    <string name="groups_incoming_invites">Community invitations</string>
+    <string name="groups_no_incoming_invites">No new invitations</string>
+    <string name="groups_invited_by">Invited by: %1$s</string>
+    <string name="groups_invite_decline">Decline</string>
+    <string name="groups_invite_join">Join</string>
+    <string name="groups_invite_subscribe">Subscribe</string>
     <string name="my_join_title_groups">Group requests</string>
     <string name="my_join_title_channels">Channel requests</string>
     <string name="my_join_filter_all">All</string>
@@ -2709,7 +2715,7 @@ The file is not on this phone</string>
     <string name="pet_level">Level %1$d of %2$d</string>
     <string name="pet_section_title">Pet and ranks</string>
     <string name="pet_animation_title">Wanders and waves</string>
-    <string name="pet_animation_hint">Your pet appears after the screen has been idle. Animation is off by default and uses almost no power while off.</string>
+    <string name="pet_animation_hint">Animation is off by default. Turn it on for short strolls that return your pet to its spot here, and idle cameos elsewhere.</string>
     <string name="pet_animation_wake">Wake up your pet</string>
     <string name="pet_animation_peek">Your pet is waving</string>
     <string name="pet_animation_dance">Your pet is dancing</string>

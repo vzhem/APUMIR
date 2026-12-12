@@ -63,6 +63,8 @@ internal class GroupInfoResync(
         val topicsRequestGapMs: Long = 10L * 60 * 1000,
         /** Своя просьба о составе — не чаще раза в 10 минут на группу. */
         val rosterRequestGapMs: Long = 10L * 60 * 1000,
+        /** Карточка содержит имя и описание; перечитываем, если рассылку пропустили офлайн. */
+        val groupInfoRequestGapMs: Long = 15L * 60 * 1000,
         /** Полный состав в одном конверте имеет смысл только до этого размера. */
         val rosterLimit: Int = GroupRepository.ROSTER_LIMIT,
     )
@@ -280,6 +282,39 @@ internal class GroupInfoResync(
         Log.i(TAG, "topics requested group=$groupId from=${targets.size} participant(s)")
     }
 
+    /** Reply to a member's address-specific request for the current community card. */
+    suspend fun respondGroupInfoRequest(groupId: String, requesterId: String, localNodeId: String) {
+        val group = groupDao.getGroupById(groupId) ?: return
+        val requester = groupDao.getMember(groupId, requesterId) ?: return
+        val actor = groupDao.getMember(groupId, localNodeId) ?: return
+        val memberMask = group.memberPermissions.takeIf { it != 0L } ?: GroupPermissions.Member.DEFAULT
+        if (requester.isBanned || actor.isBanned ||
+            !GroupPermissions.canChangeInfo(actor.role, actor.permissions, memberMask)
+        ) return
+        runCatching { sendGroupInfo(group, requesterId) }
+            .onFailure { Log.w(TAG, "group profile reply failed: ${it.message}") }
+    }
+
+    /**
+     * Попросить у владельца или администратора актуальное имя и описание.
+     * Вызов ограничен одним запросом на группу за 15 минут: экран сообществ
+     * использует его как анти-энтропию на случай, если телефон был офлайн при
+     * переименовании и пропустил обычный GroupInfo.
+     */
+    suspend fun requestGroupInfo(groupId: String) {
+        val me = myNodeId() ?: return
+        val group = groupDao.getGroupById(groupId) ?: return
+        val mine = groupDao.getMember(groupId, me) ?: return
+        if (mine.isBanned || group.ownerId == me) return
+        if (!dueForRequest(groupId, KIND_GROUP_INFO, limits.groupInfoRequestGapMs)) return
+        val targets = (listOf(group.ownerId) + groupDao.getAdmins(groupId).map { it.nodeId })
+            .filter { it.isNotBlank() && it != me }
+            .distinct()
+        if (targets.isEmpty()) return
+        runCatching { deliver(groupId, GroupWire.buildGroupInfoRequest(groupId), targets) }
+            .onFailure { Log.w(TAG, "group profile request failed group=$groupId: ${it.message}") }
+    }
+
     /**
      * Попросить у владельца или администраторов актуальный состав.
      *
@@ -406,5 +441,6 @@ internal class GroupInfoResync(
         private const val PREFS_NAME = "group_info_resync_v1"
         private const val KIND_TOPICS = "topics"
         private const val KIND_ROSTER = "roster"
+        private const val KIND_GROUP_INFO = "group-info"
     }
 }

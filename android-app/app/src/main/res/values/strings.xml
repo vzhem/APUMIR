@@ -2293,6 +2293,12 @@
     <!-- Мои заявки на вступление -->
     <string name="groups_my_requests_groups">Мои заявки в группы</string>
     <string name="groups_my_requests_channels">Мои заявки в каналы</string>
+    <string name="groups_incoming_invites">Приглашения в сообщества</string>
+    <string name="groups_no_incoming_invites">Новых приглашений нет</string>
+    <string name="groups_invited_by">Приглашает: %1$s</string>
+    <string name="groups_invite_decline">Отклонить</string>
+    <string name="groups_invite_join">Вступить</string>
+    <string name="groups_invite_subscribe">Подписаться</string>
     <string name="my_join_title_groups">Заявки в группы</string>
     <string name="my_join_title_channels">Заявки в каналы</string>
     <string name="my_join_filter_all">Все</string>
@@ -2725,7 +2731,7 @@
     <string name="pet_level">Уровень %1$d из %2$d</string>
     <string name="pet_section_title">Питомец и ранги</string>
     <string name="pet_animation_title">Прогулки и шалости</string>
-    <string name="pet_animation_hint">Появляется после бездействия. Анимация выключена по умолчанию и почти не расходует заряд, пока выключена.</string>
+    <string name="pet_animation_hint">Анимация выключена по умолчанию. Включите её, чтобы питомец гулял и возвращался на место здесь, а в остальных разделах появлялся после бездействия.</string>
     <string name="pet_animation_wake">Разбудить питомца</string>
     <string name="pet_animation_peek">Питомец машет лапкой</string>
     <string name="pet_animation_dance">Питомец танцует</string>

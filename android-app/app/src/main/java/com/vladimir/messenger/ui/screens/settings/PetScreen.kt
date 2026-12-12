@@ -1,10 +1,5 @@
 package com.vladimir.messenger.ui.screens.settings
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,6 +52,7 @@ import com.vladimir.messenger.ui.components.ApuPremiumSwitch
 import com.vladimir.messenger.ui.components.ApuSettingsCard
 import com.vladimir.messenger.ui.components.ApuSettingsHeader
 import com.vladimir.messenger.ui.components.ChatWallpaper
+import com.vladimir.messenger.ui.components.PetShowcase
 
 private data class PetOption(val id: String, val name: Int, val image: Int, val unlockLevel: Int)
 
@@ -74,19 +70,6 @@ fun PetScreen(onBackClick: () -> Unit) {
     val progress = remember(context, revision) { PetProgressStore.read(context) }
     val selected = petOptions.firstOrNull { it.id == progress.selectedPet } ?: petOptions.first()
     val selectedName = stringResource(selected.name)
-    val bob = if (progress.animationEnabled) {
-        val transition = rememberInfiniteTransition(label = "pet_bob")
-        val offset by transition.animateFloat(
-            initialValue = -4f,
-            targetValue = 4f,
-            animationSpec = infiniteRepeatable(tween(1250), repeatMode = RepeatMode.Reverse),
-            label = "pet_bob_offset",
-        )
-        offset
-    } else {
-        0f
-    }
-
     Box(Modifier.fillMaxSize()) {
         ChatWallpaper()
         Scaffold(
@@ -111,10 +94,10 @@ fun PetScreen(onBackClick: () -> Unit) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Image(
-                                painter = painterResource(selected.image),
+                            PetShowcase(
+                                imageRes = selected.image,
                                 contentDescription = selectedName,
-                                modifier = Modifier.size(150.dp).graphicsLayer { translationY = bob },
+                                active = progress.enabled && progress.animationEnabled,
                             )
                             Text(selectedName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                             Text(

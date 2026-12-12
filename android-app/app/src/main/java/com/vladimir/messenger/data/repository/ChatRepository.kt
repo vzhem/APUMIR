@@ -42,6 +42,7 @@ class ChatRepository @Inject constructor(
     private val referralAttribution: com.vladimir.messenger.data.referral.ReferralAttributionSender,
     internal val contactDao: com.vladimir.messenger.data.local.dao.ContactDao,
     private val database: com.vladimir.messenger.data.local.AppDatabase,
+    private val groupInviteInbox: com.vladimir.messenger.data.group.GroupInviteInboxStore,
 ) {
     private val incomingMessageStore = IncomingMessageStore(database) { com.vladimir.messenger.worker.IncomingNotificationRecoveryWorker.enqueue(context) }
     private val notificationReads = IncomingNotificationReads(database) { com.vladimir.messenger.service.LocalMessageNotifications.cancelChat(context, it) }
@@ -470,11 +471,10 @@ class ChatRepository @Inject constructor(
     /** Неотправленные исходящие тени - перевыслать активному партнёру. */
     suspend fun mirrorPendingOutgoing(limit: Int): com.vladimir.messenger.data.mirror.MirrorPendingBatch = mirrorPendingFrames.page(limit)
 
-    /**
-     * Входящее с зеркала. @return (chatId, имя чата) - для уведомления.
-     * Чат ищется по узлу отправителя: id чатов на устройствах разные.
-     */
+    /** Mirror delivery returns (chatId, contact name) for notifications. */
     suspend fun applyMirrorIncoming(row: MirrorRow, notify: Boolean): Pair<String, String> {
+        if (groupInviteInbox.receivePacket(row.senderId, row.contactName, row.content)) return Pair("", "")
+
         // р239: служебный пакет с партнёра тоже не сообщение.
         if (com.vladimir.messenger.util.ChatPreviews.isServicePacket(row.content)) {
             DeliveryAckWire.messageId(row.content)?.let { com.vladimir.messenger.data.receipt.applyPeerScopedDeliveryAck(database, it, row.senderId, ::markOutgoingMessageDelivered) }

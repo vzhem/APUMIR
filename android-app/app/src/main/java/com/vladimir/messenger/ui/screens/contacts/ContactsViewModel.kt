@@ -213,9 +213,9 @@ class ContactsViewModel @Inject constructor(
     }
 
     /**
-     * Отправить приглашения прямо в APU: сообщением в личный чат с этим
-     * контактом. Системное меню «Поделиться» остаётся отдельной кнопкой -
-     * оно нужно только тем, у кого APU ещё не стоит.
+     * Передать приглашения отдельным служебным конвертом: получатель увидит
+     * их во входящих приглашениях сообществ, а не как сообщение в личном чате.
+     * Системное меню «Поделиться» остаётся для людей вне APU.
      */
     /**
      * Отправить карточку контакта выбранным адресатам одним действием и
@@ -252,9 +252,10 @@ class ContactsViewModel @Inject constructor(
                 val invites = runCatching { groupRepository.inviteRefsFor(groupIds) }
                     .getOrDefault(emptyList())
                 if (invites.isEmpty()) return@withContext false
-                val text = com.vladimir.messenger.util.AppShare.groupsInviteText(invites)
+                val envelope = com.vladimir.messenger.data.group.GroupInviteRequestWire.build(invites)
+                    ?: return@withContext false
                 val chat = chatRepository.getOrCreateChat(contactId, contactName)
-                chatRepository.sendMessage(chat.id, contactId, text).isSuccess
+                chatRepository.sendMessage(chat.id, contactId, envelope).isSuccess
             }
             _toast.value = if (ok) {
                 appContext.getString(R.string.cvm_invite_sent)

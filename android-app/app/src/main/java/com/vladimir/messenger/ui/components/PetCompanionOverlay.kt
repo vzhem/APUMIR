@@ -7,9 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -17,9 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,13 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,11 +85,11 @@ fun PetCompanionOverlay(
     ) {
         content()
 
-        val sideX = if (appearsFromRight) maxWidth + 100.dp else -100.dp
-        val peekX = if (appearsFromRight) maxWidth - 44.dp else -44.dp
-        val sleepX = (maxWidth - 92.dp).coerceAtLeast(0.dp) * sleepPosition
-        val walkX = if (appearsFromRight) -106.dp else maxWidth + 106.dp
-        val danceX = if (appearsFromRight) (maxWidth - 104.dp).coerceAtLeast(0.dp) else 16.dp
+        val sideX = if (appearsFromRight) maxWidth + 164.dp else -164.dp
+        val peekX = if (appearsFromRight) maxWidth - 116.dp else -116.dp
+        val sleepX = (maxWidth - 164.dp).coerceAtLeast(0.dp) * sleepPosition
+        val walkX = if (appearsFromRight) -164.dp else maxWidth + 164.dp
+        val danceX = if (appearsFromRight) (maxWidth - 164.dp).coerceAtLeast(0.dp) else 16.dp
         val targetX = when (pose) {
             PetPose.HIDDEN, PetPose.LEAVING -> sideX
             PetPose.PEEKING, PetPose.HAPPY -> peekX
@@ -109,7 +103,7 @@ fun PetCompanionOverlay(
             label = "pet_cameo_x",
         )
         val y by animateDpAsState(
-            targetValue = (maxHeight - (if (pose == PetPose.HAPPY) 152.dp else 112.dp)).coerceAtLeast(0.dp),
+            targetValue = (maxHeight - (if (pose == PetPose.HAPPY) 230.dp else 188.dp)).coerceAtLeast(0.dp),
             animationSpec = tween(durationMillis = if (pose == PetPose.HAPPY) 220 else 520),
             label = "pet_cameo_y",
         )
@@ -168,7 +162,10 @@ fun PetCompanionOverlay(
             when (pose) {
                 PetPose.WALKING -> {
                     delay(5_300L)
-                    if (pose == PetPose.WALKING) pose = PetPose.HIDDEN
+                    if (pose == PetPose.WALKING) {
+                        appearsFromRight = !appearsFromRight
+                        pose = PetPose.HIDDEN
+                    }
                 }
                 PetPose.DANCING -> {
                     delay(3_200L)
@@ -226,32 +223,28 @@ private fun PetCameoSticker(
     Box(
         modifier = Modifier
             .offset(x = x, y = y)
-            .size(88.dp)
-            .clip(CircleShape)
-            .background(Color(0xFFFFF7E5))
-            .border(2.dp, Color(0xFFD5A44C), CircleShape)
+            .size(width = 164.dp, height = 170.dp)
             .clickable(onClickLabel = contentDescription, onClick = onTap),
         contentAlignment = Alignment.Center,
     ) {
-        Image(
-            painter = painterResource(drawable),
+        Canvas(Modifier.align(Alignment.BottomCenter).size(width = 94.dp, height = 18.dp)) {
+            drawOval(Color(0x203B2C1A))
+        }
+        PetCharacterArtwork(
+            imageRes = drawable,
             contentDescription = contentDescription,
-            modifier = Modifier
-                .size(122.dp)
-                .graphicsLayer {
-                    rotationZ = when {
-                        sleeping -> 90f
-                        dancing -> playfulMotion * 14f
-                        happy -> playfulMotion * 7f
-                        else -> 0f
-                    }
-                    translationY = when {
-                        dancing -> playfulMotion * 7f
-                        happy -> -((playfulMotion + 1f) * 7f)
-                        else -> 0f
-                    }
-                    scaleX = if (mirrored) -1f else 1f
-                },
+            size = 158.dp,
+            walking = pose == PetPose.WALKING || dancing || happy,
+            motion = playfulMotion,
+            mirrored = mirrored,
+            modifier = Modifier.graphicsLayer {
+                rotationZ = if (sleeping) 90f else 0f
+                translationY = when {
+                    dancing -> playfulMotion * 7f
+                    happy -> -((playfulMotion + 1f) * 7f)
+                    else -> 0f
+                }
+            },
         )
         if (waving) {
             Text(

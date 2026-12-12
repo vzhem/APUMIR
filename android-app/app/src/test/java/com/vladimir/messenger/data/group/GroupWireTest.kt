@@ -176,6 +176,10 @@ class GroupWireTest {
         val parsed = GroupWire.parse(GroupWire.buildRosterRequest("grp1"))
         assertTrue(parsed is GroupWire.Packet.RosterRequest)
         assertEquals("grp1", (parsed as GroupWire.Packet.RosterRequest).groupId)
+
+        val infoRequest = GroupWire.parse(GroupWire.buildGroupInfoRequest("grp1"))
+        assertTrue(infoRequest is GroupWire.Packet.GroupInfoRequest)
+        assertEquals("grp1", (infoRequest as GroupWire.Packet.GroupInfoRequest).groupId)
     }
 
     @Test
