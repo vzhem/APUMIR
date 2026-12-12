@@ -103,6 +103,7 @@ import com.vladimir.messenger.data.repository.SavedItemsRepository
 import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ApuActionsMenu
 import com.vladimir.messenger.ui.components.ApuBubble
+import com.vladimir.messenger.ui.components.edgeToEdgeInBubble
 import com.vladimir.messenger.ui.components.ApuBubbleMutedColor
 import com.vladimir.messenger.ui.components.ChatWallpaper
 import com.vladimir.messenger.ui.components.apuBubbleSurface
@@ -790,6 +791,7 @@ private fun SavedItemBubble(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .edgeToEdgeInBubble(14.dp)
                         .then(if (isStickerItem) Modifier.heightIn(max = 360.dp).aspectRatio(1f) else Modifier.heightIn(max = 240.dp))
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(enabled = !selectionMode) { showFull = true },
@@ -801,6 +803,7 @@ private fun SavedItemBubble(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .edgeToEdgeInBubble(14.dp)
                         .heightIn(max = 240.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(enabled = !selectionMode) { showFull = true },
@@ -827,6 +830,7 @@ private fun SavedItemBubble(
                         contentScale = ContentScale.FillWidth,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .edgeToEdgeInBubble(14.dp)
                             .heightIn(max = 240.dp)
                             .padding(bottom = 6.dp)
                             .clip(RoundedCornerShape(14.dp))

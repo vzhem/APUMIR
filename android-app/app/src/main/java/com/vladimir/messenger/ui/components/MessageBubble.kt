@@ -254,6 +254,7 @@ fun MessageBubble(
                         contentDescription = stringResource(R.string.group_message_image),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .edgeToEdgeInBubble(12.dp)
                             .heightIn(max = 240.dp)
                             .clip(RoundedCornerShape(12.dp)),
                     )

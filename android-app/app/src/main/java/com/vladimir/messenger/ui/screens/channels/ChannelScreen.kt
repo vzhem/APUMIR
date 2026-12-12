@@ -120,6 +120,7 @@ import com.vladimir.messenger.ui.components.ApuActionsMenu
 import com.vladimir.messenger.ui.components.BulkSelectionTopBar
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
 import com.vladimir.messenger.ui.components.GroupFileCard
+import com.vladimir.messenger.ui.components.edgeToEdgeInBubble
 import com.vladimir.messenger.ui.components.GroupQrInviteDialog
 import com.vladimir.messenger.util.GroupFileMarker
 import com.vladimir.messenger.ui.components.HintBubble
@@ -1063,6 +1064,7 @@ private fun PostCard(
                     contentDescription = stringResource(R.string.channel_post_image),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .edgeToEdgeInBubble(12.dp)
                         .heightIn(max = 260.dp)
                         .padding(top = 8.dp),
                 )
@@ -1086,6 +1088,7 @@ private fun PostCard(
                 GroupFileCard(
                     state = fileCard,
                     isFromMe = fileCard.isFromMe,
+                    edgeToEdgeInset = 12.dp,
                     messageActions = buildList {
                         add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
                         add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
@@ -1253,6 +1256,7 @@ private fun PostGallery(images: List<String>, pending: Int) {
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .edgeToEdgeInBubble(12.dp)
                     .heightIn(max = 320.dp)
                     .padding(top = 8.dp)
                     .clip(RoundedCornerShape(12.dp))
@@ -1274,6 +1278,7 @@ private fun PostGallery(images: List<String>, pending: Int) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .edgeToEdgeInBubble(12.dp)
             .padding(top = 8.dp)
             .height(280.dp)
             .apuBubbleSurface(shape = RoundedCornerShape(12.dp)),

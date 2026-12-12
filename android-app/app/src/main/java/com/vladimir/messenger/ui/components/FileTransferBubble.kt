@@ -130,6 +130,7 @@ fun FileTransferBubble(
         val contentColor = if (stickerFloat) MaterialTheme.colorScheme.onBackground else bubbleTextColor
         Column(
             modifier = Modifier
+                .widthIn(max = 340.dp)
                 .then(
                     if (stickerFloat) Modifier
                     else Modifier.apuBubbleSurface(color = background)
@@ -203,6 +204,7 @@ fun FileTransferBubble(
                     contentDescription = transfer.displayName,
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                     modifier = Modifier
+                        .fillMaxWidth()
                         .sizeIn(maxWidth = 340.dp, maxHeight = 320.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .combinedClickable(
@@ -233,6 +235,8 @@ fun FileTransferBubble(
                             contentDescription = transfer.displayName,
                             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                             modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (stickerFloat) Modifier else Modifier.edgeToEdgeInBubble(12.dp))
                                 .sizeIn(maxWidth = 340.dp, maxHeight = 320.dp)
                                 .aspectRatio(ratio.coerceIn(0.4f, 3f))
                                 .clip(RoundedCornerShape(12.dp))
@@ -251,6 +255,8 @@ fun FileTransferBubble(
                         contentDescription = transfer.displayName,
                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                         modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (stickerFloat) Modifier else Modifier.edgeToEdgeInBubble(12.dp))
                             .sizeIn(maxWidth = 340.dp, maxHeight = 320.dp)
                             .aspectRatio(ratio.coerceIn(0.4f, 3f))
                             .clip(RoundedCornerShape(12.dp))

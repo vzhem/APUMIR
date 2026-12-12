@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vladimir.messenger.data.group.GroupFileSwarm
 import com.vladimir.messenger.data.local.entity.FileTransferEntity
@@ -161,6 +162,8 @@ fun GroupFileCard(
     state: FileCardState,
     isFromMe: Boolean,
     modifier: Modifier = Modifier,
+    /** Horizontal padding outside this card but inside a containing message bubble. */
+    edgeToEdgeInset: Dp = 0.dp,
     /** Долгое нажатие на картинку: реакции/меню пузыря (групповой чат). */
     onLongPress: (() -> Unit)? = null,
     /**
@@ -254,6 +257,7 @@ fun GroupFileCard(
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating) 0.dp else 8.dp)
                     .heightIn(max = 240.dp)
                     .then(if (stickerFloating) Modifier else Modifier.clip(RoundedCornerShape(8.dp)))
                     .combinedClickable(
@@ -269,6 +273,7 @@ fun GroupFileCard(
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating) 0.dp else 8.dp)
                     .heightIn(max = 240.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .combinedClickable(

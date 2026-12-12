@@ -155,6 +155,7 @@ import com.vladimir.messenger.ui.components.ChatWallpaper
 import com.vladimir.messenger.ui.components.FileCardState
 import com.vladimir.messenger.ui.components.InputPanelDialog
 import com.vladimir.messenger.ui.components.GroupFileCard
+import com.vladimir.messenger.ui.components.edgeToEdgeInBubble
 import com.vladimir.messenger.ui.components.GroupQrInviteDialog
 import com.vladimir.messenger.ui.components.GroupInviteRecipientsDialog
 import com.vladimir.messenger.ui.components.InviteAttachDialog
@@ -2405,6 +2406,7 @@ private fun MessageBubble(
                             contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .edgeToEdgeInBubble(8.dp)
                                 .heightIn(max = 240.dp)
                                 .clickable { showFullImage = true },
                         )
@@ -2415,7 +2417,7 @@ private fun MessageBubble(
                     imageUrl != null -> ImagePreview(
                         model = imageUrl,
                         contentDescription = stringResource(R.string.group_message_image),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
+                        modifier = Modifier.fillMaxWidth().edgeToEdgeInBubble(8.dp).heightIn(max = 240.dp),
                     )
                     // Пост из одних фотографий: сами фото - в ленте канала, а
                     // здесь, над комментариями, пузырь не должен быть пустым.
@@ -2452,6 +2454,7 @@ private fun MessageBubble(
                     GroupFileCard(
                         state = fileCard,
                         isFromMe = message.isFromMe,
+                        edgeToEdgeInset = 8.dp,
                         onLongPress = { showMenu = true },
                         // Раунд 211: в точках карточки - весь функционал
                         // сообщения, как у текстовых пузырей.
