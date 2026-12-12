@@ -7,9 +7,9 @@
 * «Нужно когда удерживаешь на чате или группе или канале то высвечивалось бы
   меню». На скриншоте «Чаты» у строк есть «⋮» — значит меню уже существует,
   но открывается ТОЛЬКО кнопкой. Удержание на самой строке ничего не делало.
-* «В избранном есть текст без пузырей». На скриншоте «Избранного» две записи
-  со стикерами (`Стикеры` / `стикер_*.webp` / размер / время / действия) лежат
-  прямо на обоях, а запись с гифкой — в белом пузыре.
+* Скриншот выявил, что записи со стикерами в «Избранном» лежали прямо на
+  обоях. Текущая корректировка владельца требует оставить сам стикер
+  прозрачным, а панель действий поместить в отдельный пузырь.
 
 Проверяется по исходникам (экрана в песочнице не собрать):
 
@@ -21,8 +21,8 @@
   список, а не два независимых (иначе меню открывалось бы двойным якорем);
 * меню по удержанию есть только там, где есть пункты: карточка «Избранного» в
   списке чатов (без меню) удерживается как обычный клик;
-* в «Избранном» ни одна запись не просит прозрачный пузырь: подпись, размер,
-  время и действия обязаны лежать на подложке house style;
+* стикер в «Избранном» получает прозрачную поверхность, а панель времени и
+  действий — отдельный пузырь;
 * парящий стикер в переписке остаётся прозрачным — это отдельный, уже
   проверенный путь (`check-chat-style.py`).
 
@@ -137,25 +137,29 @@ class SharedGestureTest(unittest.TestCase):
 
 
 class SavedBubblesTest(unittest.TestCase):
-    """«В избранном есть текст без пузырей» — пузырь у каждой записи."""
+    """Стикеры прозрачны; у сохранённого действия остаётся отдельная панель."""
 
-    def test_no_saved_item_is_transparent(self):
+    def test_saved_sticker_is_transparent_and_actions_keep_a_bubble(self):
         text = source(SAVED)
-        self.assertNotIn("transparent = isStickerItem", text)
         bubble = text[text.index("private fun SavedItemBubble("):]
         bubble = bubble[:bubble.index("\n}\n")]
-        self.assertNotIn("transparent =", bubble)
-        # Запись остаётся в общем пузыре house style, с отступами и рамкой.
-        self.assertIn("ApuBubble(", bubble)
+        self.assertIn("transparent = isStickerItem", bubble)
+        self.assertIn("if (isStickerItem) {\n                ApuBubble", bubble)
+        self.assertIn("savedActionRow()", bubble)
 
     def test_stickers_still_float_and_animate(self):
-        """Прозрачность убрана только у подложки: сам стикер живёт как раньше."""
+        """Прозрачная поверхность не выключает анимацию содержимого."""
         text = source(SAVED)
         self.assertIn("val isLiveItem = isGifItem || isStickerItem", text)
         self.assertIn("StickerAnimated(", text)
         self.assertIn("StickerViewer(", text)
-        # Парящий стикер в переписке — отдельный путь, его не трогали.
         self.assertIn("transparent = stickerFloat,", source(GROUP_CHAT))
+
+    def test_direct_video_sticker_hides_file_details_and_uses_square_large_frame(self):
+        text = source(UI / "components/FileTransferBubble.kt")
+        self.assertIn("if (!(stickerFloat && isSticker))", text)
+        self.assertIn(".aspectRatio(1f)", text)
+        self.assertIn("maxHeight = 360.dp", text)
 
 
 if __name__ == "__main__":
