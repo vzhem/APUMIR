@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -220,50 +221,6 @@ fun SavedScreen(
             containerColor = Color.Transparent,
             bottomBar = {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    if (selectionMode) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ApuTextAction(
-                                label = stringResource(R.string.sv_forward_selected),
-                                onClick = {
-                                    val selected = uiState.items.filter { it.id in selectedIds }
-                                    if (selected.isNotEmpty()) {
-                                        if (selected.all { it.kind != SavedItemsRepository.KIND_FILE && it.photos.isBlank() && it.text.isNotBlank() }) {
-                                            internalForwardItems = selected
-                                            showInternalForward = true
-                                        } else {
-                                            viewModel.share(selected)
-                                        }
-                                    }
-                                    selectionMode = false
-                                    selectedIds = emptySet()
-                                },
-                                enabled = selectedIds.isNotEmpty(),
-                            )
-                            ApuTextAction(
-                                label = stringResource(R.string.sv_share_selected),
-                                onClick = {
-                                    val selected = uiState.items.filter { it.id in selectedIds }
-                                    if (selected.isNotEmpty()) viewModel.share(selected)
-                                    selectionMode = false
-                                    selectedIds = emptySet()
-                                },
-                                enabled = selectedIds.isNotEmpty(),
-                            )
-                            ApuTextAction(
-                                label = stringResource(R.string.sv_delete_selected),
-                                onClick = { showBulkDeleteConfirm = true },
-                                enabled = selectedIds.isNotEmpty(),
-                            )
-                            ApuTextAction(
-                                label = stringResource(R.string.action_cancel),
-                                onClick = { selectionMode = false; selectedIds = emptySet() },
-                            )
-                        }
-                    }
                     if (!selectionMode) {
                     // Пишем в избранное как в чате: поле и кнопка «Отправить».
                     SavedInputBar(
@@ -325,6 +282,42 @@ fun SavedScreen(
                                         add(ApuAction(stringResource(R.string.sv_select_all), Icons.Default.Bookmark) {
                                             selectedIds = uiState.items.map { it.id }.toSet()
                                             showSavedMenu = false
+                                        })
+                                    }
+                                    if (selectionMode) {
+                                        add(ApuAction(
+                                            stringResource(R.string.sv_forward_selected), Icons.Default.Send,
+                                            enabled = selectedIds.isNotEmpty(),
+                                        ) {
+                                            showSavedMenu = false
+                                            val selected = uiState.items.filter { it.id in selectedIds }
+                                            if (selected.isNotEmpty()) {
+                                                if (selected.all { it.kind != SavedItemsRepository.KIND_FILE && it.photos.isBlank() && it.text.isNotBlank() }) {
+                                                    internalForwardItems = selected
+                                                    showInternalForward = true
+                                                } else {
+                                                    viewModel.share(selected)
+                                                }
+                                            }
+                                            selectionMode = false
+                                            selectedIds = emptySet()
+                                        })
+                                        add(ApuAction(
+                                            stringResource(R.string.sv_share_selected), Icons.Default.Share,
+                                            enabled = selectedIds.isNotEmpty(),
+                                        ) {
+                                            showSavedMenu = false
+                                            val selected = uiState.items.filter { it.id in selectedIds }
+                                            if (selected.isNotEmpty()) viewModel.share(selected)
+                                            selectionMode = false
+                                            selectedIds = emptySet()
+                                        })
+                                        add(ApuAction(
+                                            stringResource(R.string.sv_delete_selected), Icons.Filled.Delete,
+                                            enabled = selectedIds.isNotEmpty(), destructive = true,
+                                        ) {
+                                            showSavedMenu = false
+                                            showBulkDeleteConfirm = true
                                         })
                                     }
                                     add(ApuAction(

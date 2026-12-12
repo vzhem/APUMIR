@@ -149,6 +149,7 @@ import com.vladimir.messenger.ui.theme.LocalMessengerColors
 import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ApuSearchField
 import com.vladimir.messenger.ui.components.ApuActionsMenu
+import com.vladimir.messenger.ui.components.BulkSelectionTopBar
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
 import com.vladimir.messenger.ui.components.ChatWallpaper
 import com.vladimir.messenger.ui.components.FileCardState
@@ -697,6 +698,53 @@ fun GroupChatScreen(
         modifier = Modifier.imePadding(),
         containerColor = Color.Transparent,
         topBar = {
+            if (uiState.selectedMessageIds.isNotEmpty()) {
+                val selected = uiState.messages.filter { it.id in uiState.selectedMessageIds }
+                val selectionContext = LocalContext.current
+                BulkSelectionTopBar(
+                    selectedCount = uiState.selectedMessageIds.size,
+                    onClear = viewModel::clearMessageSelection,
+                    actions = listOf(
+                        ApuAction(stringResource(R.string.channel_copy_selected), Icons.Default.ContentCopy) {
+                            val text = selected.joinToString("\n\n") { it.content }
+                            val clipboard = selectionContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(selectionContext.getString(R.string.stat_messages), text))
+                            Toast.makeText(selectionContext, selectionContext.getString(R.string.toast_copied_count, selected.size), Toast.LENGTH_SHORT).show()
+                            viewModel.clearMessageSelection()
+                        },
+                        ApuAction(stringResource(R.string.chat_forward_selected_apu), Icons.Default.Send) {
+                            selected.firstOrNull()?.let { first ->
+                                val text = selected.joinToString("\n\n") {
+                                    com.vladimir.messenger.util.ForwardMarker.stripHeader(
+                                        com.vladimir.messenger.util.QuietMessage.strip(it.content),
+                                    )
+                                }
+                                forwardPayload = com.vladimir.messenger.ui.components.ForwardPayload(
+                                    text = text,
+                                    label = uiState.group?.title ?: selectionContext.getString(R.string.group_default_title),
+                                    messageId = first.id,
+                                )
+                            }
+                            viewModel.clearMessageSelection()
+                        },
+                        ApuAction(stringResource(R.string.channel_share_selected), Icons.Default.Share) {
+                            val text = selected.joinToString("\n\n") {
+                                com.vladimir.messenger.util.ForwardMarker.stripHeader(
+                                    com.vladimir.messenger.util.QuietMessage.strip(it.content),
+                                )
+                            }
+                            com.vladimir.messenger.ui.components.shareSelectedText(
+                                selectionContext, text, selectionContext.getString(R.string.channel_share_selected),
+                            )
+                            viewModel.clearMessageSelection()
+                        },
+                        ApuAction(
+                            stringResource(R.string.channel_delete_selected), Icons.Default.Delete, destructive = true,
+                        ) { showBulkModeration = true },
+                    ),
+                )
+            } else {
             TopAppBar(
                 modifier = com.vladimir.messenger.ui.components.apuGlassBarModifier(),
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
@@ -806,6 +854,7 @@ fun GroupChatScreen(
                     }
                 },
             )
+            }
         },
     ) { padding ->
         Box(
@@ -996,51 +1045,6 @@ fun GroupChatScreen(
                         }
                     }
                 }
-            }
-            if (uiState.selectedMessageIds.isNotEmpty()) {
-                val selected = uiState.messages.filter { it.id in uiState.selectedMessageIds }
-                val selectionContext = androidx.compose.ui.platform.LocalContext.current
-                com.vladimir.messenger.ui.components.BulkSelectionActionBar(
-                    selectedCount = uiState.selectedMessageIds.size,
-                    onClear = viewModel::clearMessageSelection,
-                    onCopy = {
-                        val text = selected.joinToString("\n\n") { it.content }
-                        val clipboard = selectionContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                            as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(selectionContext.getString(R.string.stat_messages), text))
-                        Toast.makeText(selectionContext, selectionContext.getString(R.string.toast_copied_count, selected.size), Toast.LENGTH_SHORT).show()
-                        viewModel.clearMessageSelection()
-                    },
-                    onForwardToApu = {
-                        selected.firstOrNull()?.let { first ->
-                            val text = selected.joinToString("\n\n") {
-                                com.vladimir.messenger.util.ForwardMarker.stripHeader(
-                                    com.vladimir.messenger.util.QuietMessage.strip(it.content),
-                                )
-                            }
-                            forwardPayload = com.vladimir.messenger.ui.components.ForwardPayload(
-                                text = text,
-                                label = uiState.group?.title ?: selectionContext.getString(R.string.group_default_title),
-                                messageId = first.id,
-                            )
-                        }
-                        viewModel.clearMessageSelection()
-                    },
-                    onShareExternally = {
-                        val text = selected.joinToString("\n\n") {
-                            com.vladimir.messenger.util.ForwardMarker.stripHeader(
-                                com.vladimir.messenger.util.QuietMessage.strip(it.content),
-                            )
-                        }
-                        com.vladimir.messenger.ui.components.shareSelectedText(
-                            selectionContext,
-                            text,
-                            selectionContext.getString(R.string.channel_share_selected),
-                        )
-                        viewModel.clearMessageSelection()
-                    },
-                    onDelete = { showBulkModeration = true },
-                )
             }
             // ── Лента темы
             // Раунд 144: при входе в тема открывается на первом непрочитанном

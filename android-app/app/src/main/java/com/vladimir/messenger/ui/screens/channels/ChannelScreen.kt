@@ -117,6 +117,7 @@ import com.vladimir.messenger.ui.components.ChatWallpaper
 import com.vladimir.messenger.ui.components.FileCardState
 import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ApuActionsMenu
+import com.vladimir.messenger.ui.components.BulkSelectionTopBar
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
 import com.vladimir.messenger.ui.components.GroupFileCard
 import com.vladimir.messenger.ui.components.GroupQrInviteDialog
@@ -227,6 +228,51 @@ fun ChannelScreen(
         Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
+            if (uiState.selectedPostIds.isNotEmpty()) {
+                val selectedPosts = uiState.posts.filter { it.messageId in uiState.selectedPostIds }
+                val canDeleteSelected = uiState.canModerate ||
+                    (uiState.myId.isNotBlank() && selectedPosts.isNotEmpty() && selectedPosts.all { it.authorId == uiState.myId })
+                BulkSelectionTopBar(
+                    selectedCount = uiState.selectedPostIds.size,
+                    onClear = viewModel::clearPostSelection,
+                    actions = listOf(
+                        ApuAction(stringResource(R.string.channel_copy_selected), Icons.Default.ContentCopy) {
+                            val text = selectedPosts.joinToString("\n\n") {
+                                listOf(it.title, it.text).filter(String::isNotBlank).joinToString("\n")
+                            }
+                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(context.getString(R.string.ch_posts), text))
+                            Toast.makeText(context, context.getString(R.string.toast_copied_count, selectedPosts.size), Toast.LENGTH_SHORT).show()
+                            viewModel.clearPostSelection()
+                        },
+                        ApuAction(stringResource(R.string.chat_forward_selected_apu), Icons.Default.Send) {
+                            selectedPosts.firstOrNull()?.let { first ->
+                                val text = selectedPosts.joinToString("\n\n") {
+                                    listOf(it.title, it.text).filter(String::isNotBlank).joinToString("\n")
+                                }
+                                forwardPost = first.copy(title = "", text = text, images = emptyList(), file = null)
+                            }
+                            viewModel.clearPostSelection()
+                        },
+                        ApuAction(stringResource(R.string.channel_share_selected), Icons.Default.Share) {
+                            val text = selectedPosts.joinToString("\n\n") {
+                                listOf(it.title, it.text).filter(String::isNotBlank).joinToString("\n")
+                            }
+                            com.vladimir.messenger.ui.components.shareSelectedText(
+                                context, text, context.getString(R.string.channel_share_selected),
+                            )
+                            viewModel.clearPostSelection()
+                        },
+                        ApuAction(
+                            stringResource(R.string.channel_delete_selected), Icons.Default.Delete, destructive = true,
+                        ) {
+                            if (canDeleteSelected) showBulkPostModeration = true
+                            else showBulkDeleteForMe = true
+                        },
+                    ),
+                )
+            } else {
             TopAppBar(
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -314,9 +360,10 @@ fun ChannelScreen(
                     }
                 },
             )
+            }
         },
         floatingActionButton = {
-            if (uiState.canPost) {
+            if (uiState.canPost && uiState.selectedPostIds.isEmpty()) {
                 ApuPremiumFloatingActionButton(
                     onClick = { showNewPost = true },
                     icon = Icons.Default.Add,
@@ -494,49 +541,6 @@ fun ChannelScreen(
                 )
 
                 Column(modifier = Modifier.fillMaxSize()) {
-                if (uiState.selectedPostIds.isNotEmpty()) {
-                    val selectedPosts = uiState.posts.filter { it.messageId in uiState.selectedPostIds }
-                    val canDeleteSelected = uiState.canModerate ||
-                        (uiState.myId.isNotBlank() && selectedPosts.isNotEmpty() && selectedPosts.all { it.authorId == uiState.myId })
-                    com.vladimir.messenger.ui.components.BulkSelectionActionBar(
-                        selectedCount = uiState.selectedPostIds.size,
-                        onClear = viewModel::clearPostSelection,
-                        onCopy = {
-                            val text = selectedPosts.joinToString("\n\n") {
-                                listOf(it.title, it.text).filter(String::isNotBlank).joinToString("\n")
-                            }
-                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(context.getString(R.string.ch_posts), text))
-                            Toast.makeText(context, context.getString(R.string.toast_copied_count, selectedPosts.size), Toast.LENGTH_SHORT).show()
-                            viewModel.clearPostSelection()
-                        },
-                        onForwardToApu = {
-                            selectedPosts.firstOrNull()?.let { first ->
-                                val text = selectedPosts.joinToString("\n\n") {
-                                    listOf(it.title, it.text).filter(String::isNotBlank).joinToString("\n")
-                                }
-                                forwardPost = first.copy(title = "", text = text, images = emptyList(), file = null)
-                            }
-                            viewModel.clearPostSelection()
-                        },
-                        onShareExternally = {
-                            val text = selectedPosts.joinToString("\n\n") {
-                                listOf(it.title, it.text).filter(String::isNotBlank).joinToString("\n")
-                            }
-                            com.vladimir.messenger.ui.components.shareSelectedText(
-                                context,
-                                text,
-                                context.getString(R.string.channel_share_selected),
-                            )
-                            viewModel.clearPostSelection()
-                        },
-                        onDelete = {
-                            if (canDeleteSelected) showBulkPostModeration = true
-                            else showBulkDeleteForMe = true
-                        },
-                    )
-                }
                 // Раунд 173: закреплённые посты канала; тап - лента прыгает
                 // к самому посту. Reader colour filtering applies here too:
                 // a hidden post must not leak through the pinned strip.

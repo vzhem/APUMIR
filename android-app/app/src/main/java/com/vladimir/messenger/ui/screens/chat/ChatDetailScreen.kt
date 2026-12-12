@@ -14,6 +14,7 @@ import com.vladimir.messenger.ui.components.ApuFormTextField
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuPremiumDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
+import com.vladimir.messenger.ui.components.BulkSelectionTopBar
 import com.vladimir.messenger.ui.components.PeerAvatar
 import com.vladimir.messenger.ui.theme.AvatarStore
 import com.vladimir.messenger.ui.components.ApuBubbleCard
@@ -117,6 +118,7 @@ fun ChatDetailScreen(
     val selectedMessageIds = messageSelection.ids
     // Раунд 203: «Поделиться в APU» - пересылка с указанием источника.
     var forwardMessages by remember { mutableStateOf<List<Message>?>(null) }
+    var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
     val fwdScope = androidx.compose.runtime.rememberCoroutineScope()
     val localSettingsScope = androidx.compose.runtime.rememberCoroutineScope()
     var localSettingsUndo by remember { mutableStateOf<LocalSettingsUndo?>(null) }
@@ -283,6 +285,15 @@ fun ChatDetailScreen(
         onRename = onRenameClick,
         onCall = onCallClick,
     )
+    DirectMessageSelectionDeleteDialog(
+        visible = showDeleteSelectedConfirm,
+        onDismiss = { showDeleteSelectedConfirm = false },
+        onConfirm = {
+            showDeleteSelectedConfirm = false
+            selectedMessageIds.toList().forEach(viewModel::deleteMessageForMe)
+            messageSelection.clear()
+        },
+    )
 
     // Подложка на весь экран, в том числе под верхней панелью.
     Box(
@@ -299,6 +310,41 @@ fun ChatDetailScreen(
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
+            if (selectedMessageIds.isNotEmpty()) {
+                val selected = uiState.messages.filter { it.id in selectedMessageIds }
+                BulkSelectionTopBar(
+                    selectedCount = selectedMessageIds.size,
+                    onClear = messageSelection::clear,
+                    actions = listOf(
+                        ApuAction(
+                            title = stringResource(R.string.chat_forward_selected_apu),
+                            icon = Icons.Default.Send,
+                        ) {
+                            if (selected.isNotEmpty()) forwardMessages = selected
+                            messageSelection.clear()
+                        },
+                        ApuAction(
+                            title = stringResource(R.string.channel_share_selected),
+                            icon = Icons.Default.Share,
+                        ) {
+                            val text = selected.joinToString("\n\n") {
+                                com.vladimir.messenger.util.ForwardMarker.stripHeader(
+                                    com.vladimir.messenger.util.QuietMessage.strip(it.content),
+                                )
+                            }.trim()
+                            com.vladimir.messenger.ui.components.shareSelectedText(
+                                storeContext, text, storeContext.getString(R.string.channel_share_selected),
+                            )
+                            messageSelection.clear()
+                        },
+                        ApuAction(
+                            title = stringResource(R.string.chat_delete_selected_action),
+                            icon = Icons.Default.Delete,
+                            destructive = true,
+                        ) { showDeleteSelectedConfirm = true },
+                    ),
+                )
+            } else {
             val headerAvatars by AvatarStore.avatars.collectAsStateWithLifecycle()
             val canCall = contactId.startsWith("pk_")
             val notificationsMuted = uiState.mutedUntilMs > System.currentTimeMillis()
@@ -347,36 +393,11 @@ fun ChatDetailScreen(
                         onClick = { showNotificationMuteDialog = true }),
                 ),
             )
+            }
         },
         bottomBar = {
             if (selectedMessageIds.isNotEmpty()) {
-                DirectMessageSelectionBar(
-                    selectedCount = selectedMessageIds.size,
-                    onClear = { messageSelection.clear() },
-                    onForwardToApu = {
-                        val selected = uiState.messages.filter { it.id in selectedMessageIds }
-                        if (selected.isNotEmpty()) forwardMessages = selected
-                        messageSelection.clear()
-                    },
-                    onShareExternally = {
-                        val selected = uiState.messages.filter { it.id in selectedMessageIds }
-                        val text = selected.joinToString("\n\n") {
-                            com.vladimir.messenger.util.ForwardMarker.stripHeader(
-                                com.vladimir.messenger.util.QuietMessage.strip(it.content),
-                            )
-                        }.trim()
-                        com.vladimir.messenger.ui.components.shareSelectedText(
-                            storeContext,
-                            text,
-                            storeContext.getString(R.string.channel_share_selected),
-                        )
-                        messageSelection.clear()
-                    },
-                    onDeleteConfirmed = {
-                        selectedMessageIds.toList().forEach(viewModel::deleteMessageForMe)
-                        messageSelection.clear()
-                    },
-                )
+                Spacer(Modifier.height(0.dp))
             } else {
             // р252: кнопка опроса — одна и та же для открытого и закрытого ранга.
             val directPollEntry: () -> Unit = {
