@@ -2441,7 +2441,6 @@ The file is not on this phone</string>
     <string name="chat_edit_title">Edit the message</string>
     <string name="chat_edit_hint">Everyone in the conversation will see the new text; the message will be marked “edited”.</string>
     <string name="msg_edited">edited</string>
-    <string name="pps_rank_vip">VIP · confirmed invitees: %1$d</string>
     <string name="pps_rank_known">Confirmed invitees: %1$d</string>
     <string name="pps_rank_unknown">The rank hasn’t been reported yet</string>
     <string name="chat_share_location">Share the coordinates</string>

@@ -194,14 +194,12 @@ fun PeerProfileSheet(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                // Что телефон знает о ранге: число из конверта собеседника.
-                // «Ещё не сообщал» - честная подсказка, почему нет значка VIP:
-                // ранг не угадывается, он приходит от самого абонента.
-                if (showRankLine) {
+                // Счётчик приглашений показываем только если значка VIP нет:
+                // на VIP-карточке он дублировал уже видимый ранг.
+                if (showRankLine && !vip) {
                     Text(
                         when {
                             rankQualified == null -> stringResource(R.string.pps_rank_unknown)
-                            vip -> stringResource(R.string.pps_rank_vip, rankQualified)
                             else -> stringResource(R.string.pps_rank_known, rankQualified)
                         },
                         style = MaterialTheme.typography.labelMedium,
