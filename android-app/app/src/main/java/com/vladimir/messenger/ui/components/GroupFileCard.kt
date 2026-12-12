@@ -229,16 +229,21 @@ fun GroupFileCard(
     // карточки (владелец: «без лишних рамок и фонов»).
     // Раунд 170: webm-стикеры тоже парят (StickerAnimated рисует покадрово).
     val stickerFloating = GroupFileMarker.isSticker(info) && previewPath != null
+    val hasImagePreview = previewBitmap != null ||
+        ((GroupFileMarker.isAnimatedImage(info) || GroupFileMarker.isSticker(info)) && previewPath != null)
+    // В сообщении файл не должен создавать вторую карточку внутри пузыря:
+    // иначе изображение упирается во внутреннюю подложку и оставляет поля.
+    val mediaEdgeToEdge = edgeToEdgeInset > 0.dp && hasImagePreview
     val messenger = com.vladimir.messenger.ui.theme.LocalMessengerColors.current
     val fileTextColor = if (stickerFloating) MaterialTheme.colorScheme.onBackground
         else if (isFromMe) messenger.messageBubbleOwnText else messenger.messageBubbleOtherText
     Column(
         modifier = Modifier
             .then(
-                if (stickerFloating) Modifier
+                if (stickerFloating || mediaEdgeToEdge) Modifier
                 else Modifier.apuBubbleSurface(color = if (isFromMe) messenger.messageBubbleOwn else messenger.messageBubbleOther)
             )
-            .padding(if (stickerFloating) 0.dp else 8.dp)
+            .padding(if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
             // Удержание где угодно на карточке (в т.ч. на строке «имя / Скачать»,
             // пока стикер не загружен) открывает меню сообщения.
             .then(
@@ -257,7 +262,7 @@ fun GroupFileCard(
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating) 0.dp else 8.dp)
+                    .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
                     .heightIn(max = 240.dp)
                     .then(if (stickerFloating) Modifier else Modifier.clip(RoundedCornerShape(8.dp)))
                     .combinedClickable(
@@ -273,7 +278,7 @@ fun GroupFileCard(
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating) 0.dp else 8.dp)
+                    .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
                     .heightIn(max = 240.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .combinedClickable(
