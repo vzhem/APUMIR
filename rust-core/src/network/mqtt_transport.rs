@@ -343,6 +343,7 @@ pub fn mqtt_link_summary() -> String {
             short
         );
     }
+    out += &format!(" · {}", crate::network::mqtt_secondary_diagnostics::summary());
     out
 }
 
@@ -1086,6 +1087,16 @@ impl MqttTransport {
             // Тот же адрес, что у основного канала, — не резерв, а дубль.
             let secondary_duplicates_primary =
                 secondary_is_duplicate(broker_host, broker_port, &secondary_host, secondary_port);
+            crate::network::mqtt_secondary_diagnostics::configure(
+                if secondary_wss {
+                    crate::network::mqtt_secondary_diagnostics::Transport::Wss
+                } else if own_is_first {
+                    crate::network::mqtt_secondary_diagnostics::Transport::CustomTcp
+                } else {
+                    crate::network::mqtt_secondary_diagnostics::Transport::PublicTcp
+                },
+                secondary_duplicates_primary,
+            );
             let mut secondary_options =
                 MqttOptions::new(secondary_client_id, &secondary_host, secondary_port);
             if secondary_wss {
@@ -1597,6 +1608,7 @@ impl MqttTransport {
                             .await
                             {
                                 secondary_connection.disconnected();
+                                crate::network::mqtt_secondary_diagnostics::stopped();
                                 tracing::error!(
                                     "MQTT SECONDARY STATUS: broker=secondary state=stopped reason={}",
                                     reason
@@ -1608,6 +1620,7 @@ impl MqttTransport {
                             reconnect_backoff_secs = 1;
                             has_connected_once = true;
                             let connection_token = secondary_connection.connected();
+                            crate::network::mqtt_secondary_diagnostics::connected();
                             secondary_liveness.mark_connack();
                             mqtt_link_mark_connack();
                             secondary_liveness.mark_forwarding();
@@ -1616,6 +1629,7 @@ impl MqttTransport {
                                 .await
                                 .is_err()
                             {
+                                crate::network::mqtt_secondary_diagnostics::stopped();
                                 tracing::error!(
                                     "MQTT SECONDARY STATUS: broker=secondary state=stopped reason=notification_channel_closed"
                                 );
@@ -1636,6 +1650,7 @@ impl MqttTransport {
                         }
                         Err(error) => {
                             secondary_connection.disconnected();
+                            crate::network::mqtt_secondary_diagnostics::backoff();
                             // Не затираем последнюю ошибку основного брокера, если основной
                             // канал сейчас жив: вторичный TCP (1883) на мобильной сети часто
                             // режется оператором, и эта помеха не должна выглядеть в настройках
@@ -1683,6 +1698,7 @@ impl MqttTransport {
                                 );
                             }
                             RECONNECT_WAKE.wait(retry_in, &mut reconnect_generation).await;
+                            crate::network::mqtt_secondary_diagnostics::starting();
                             // Сетевые ошибки идут обычной лестницей (1, 2, 4 … 30 с),
                             // отказ моста сразу начинается с удвоенной и растёт до
                             // MQTT_SECONDARY_SERVER_FAILURE_BACKOFF_MAX_SECS: штурм
@@ -1697,6 +1713,7 @@ impl MqttTransport {
                     }
                 }
                 secondary_connection.disconnected();
+                crate::network::mqtt_secondary_diagnostics::stopped();
                 secondary_liveness.mark_stopped();
             }));
         }
@@ -2444,6 +2461,7 @@ impl MqttTransport {
                 if !self.secondary_duplicates_primary && self.secondary_connection.is_current(token) {
                     match self.enqueue_secondary_subscribe().await {
                         Ok(()) if self.secondary_connection.mark_ready(token) => {
+                            crate::network::mqtt_secondary_diagnostics::ready();
                             tracing::info!("MQTT SECONDARY READY: ConnAck and subscription request queued");
                             self.refresh_presence(MqttBrokerSet::SECONDARY).await;
                         }
@@ -2482,6 +2500,7 @@ impl Drop for MqttTransport {
         #[cfg(feature = "mqtt-dual-broker")]
         {
             self.secondary_connection.disconnected();
+            crate::network::mqtt_secondary_diagnostics::stopped();
             if let Some(task) = self.secondary_eventloop_task.take() {
                 task.abort();
             }

@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -92,7 +91,13 @@ fun ChatDateSeparator(timestamp: Long, previousTimestamp: Long?, now: Long) {
         }
     }
     Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-        Text(label, modifier = Modifier.background(Color.Black.copy(alpha = 0.68f), RoundedCornerShape(50))
-            .padding(horizontal = 12.dp, vertical = 5.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
+        Text(
+            label,
+            modifier = Modifier
+                .background(ApuBubbleSurfaceColor.copy(alpha = 0.76f), RoundedCornerShape(50))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            color = ApuBubbleTextColor,
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }

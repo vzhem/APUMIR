@@ -176,6 +176,10 @@ class GroupWireTest {
         val parsed = GroupWire.parse(GroupWire.buildRosterRequest("grp1"))
         assertTrue(parsed is GroupWire.Packet.RosterRequest)
         assertEquals("grp1", (parsed as GroupWire.Packet.RosterRequest).groupId)
+
+        val infoRequest = GroupWire.parse(GroupWire.buildGroupInfoRequest("grp1"))
+        assertTrue(infoRequest is GroupWire.Packet.GroupInfoRequest)
+        assertEquals("grp1", (infoRequest as GroupWire.Packet.GroupInfoRequest).groupId)
     }
 
     @Test
@@ -218,6 +222,14 @@ class GroupWireTest {
         val parsed = GroupWire.parse("APUGRP1|req|g|$name|$note")
         assertTrue(parsed is GroupWire.Packet.JoinRequest)
         assertEquals("", (parsed as GroupWire.Packet.JoinRequest).slug)
+    }
+
+    @Test
+    fun voluntaryMemberLeaveRoundTrip() {
+        val parsed = GroupWire.parse(GroupWire.buildMemberLeft("grp-1", "node|with-pipe"))
+        assertTrue(parsed is GroupWire.Packet.MemberLeft)
+        assertEquals("grp-1", (parsed as GroupWire.Packet.MemberLeft).groupId)
+        assertEquals("node|with-pipe", parsed.nodeId)
     }
 
     @Test
@@ -349,12 +361,12 @@ class GroupWireTest {
             GroupWire.RosterEntry("d", "Дима", GroupRole.MEMBER),
             GroupWire.RosterEntry("e", "Елена", GroupRole.MEMBER),
         )
-        val merged = GroupWire.mergeRosterEntries(current, partial)
+        val merged = GroupRosterMerger.merge(current, partial)
         assertEquals(listOf("a", "b", "c", "d", "e"), merged.map { it.nodeId })
         assertEquals("Борис", merged[1].displayName)
         assertEquals(GroupRole.ADMIN, merged[1].role)
 
-        val repeated = GroupWire.mergeRosterEntries(merged, listOf(merged[2]))
+        val repeated = GroupRosterMerger.merge(merged, listOf(merged[2]))
         assertEquals(5, repeated.size)
         assertEquals(setOf("a", "b", "c", "d", "e"), repeated.map { it.nodeId }.toSet())
     }

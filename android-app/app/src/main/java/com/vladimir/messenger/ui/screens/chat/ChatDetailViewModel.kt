@@ -782,7 +782,6 @@ class ChatDetailViewModel @Inject constructor(
     fun showLocationNotice(text: String) {
         _uiState.update { it.copy(error = text) }
     }
-
     /**
      * F3: pick → rank-checked encrypted preparation (manifest, key envelope, durable chunks) →
      * local chat placeholder → immediate pump. Offline multi-day delivery is owned by the
@@ -790,6 +789,7 @@ class ChatDetailViewModel @Inject constructor(
      */
     /** Раунд 43: превью картинки для пузыря передачи файла. */
     fun previewFileFor(transfer: com.vladimir.messenger.data.local.entity.FileTransferEntity): java.io.File? {
+        com.vladimir.messenger.data.file.VideoNotePreviewFile.resolve(appContext, transfer, fileTransferRouter::receivedFileFor)?.let { return it }
         // Голосовое: проигрываем локальную копию. Своё - из кэша записи (имя то же),
         // принятое - из хранилища приёма.
         if (com.vladimir.messenger.util.VoiceNote.parse(transfer.displayName) != null) {

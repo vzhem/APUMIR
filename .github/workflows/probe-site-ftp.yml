@@ -58,9 +58,9 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir site-files \
             --pattern app-release.apk --pattern SHA256SUMS.txt \
             --pattern feature-packs.json --pattern 'feature-pack-*.zip'
-      - name: Verify actual release and site before the probe
-        id: baseline
-        run: python3 scripts/release/site_verify_http.py
+      # A pre-probe byte check would block this diagnostic precisely when the
+      # site is stale. This script only writes two unique temporary filenames;
+      # it never changes a public release file and cleans up its own names.
       - name: Probe temporary FTP files and remove them
         env:
           APU_FTP_HOST: ${{ secrets.APU_UCOZ_FTP_HOST }}
@@ -68,6 +68,3 @@ jobs:
           APU_FTP_PASSWORD: ${{ secrets.APU_UCOZ_FTP_PASSWORD }}
           APU_FTP_REMOTE_DIR: ${{ vars.APU_UCOZ_FTP_REMOTE_DIR }}
         run: python3 scripts/release/site_ftp_probe.py
-      - name: Recheck public site after the probe
-        if: ${{ !cancelled() && steps.baseline.outcome == 'success' }}
-        run: python3 scripts/release/site_verify_http.py

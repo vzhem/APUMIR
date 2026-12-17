@@ -69,7 +69,10 @@ class TopicReadContractTest(unittest.TestCase):
     def test_notification_tap_does_not_cancel_an_entire_group(self):
         navigation = read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/navigation/NavGraph.kt")
         tap = navigation.split("LaunchedEffect(pendingChatLink)", 1)[1].split("// Входящий звонок", 1)[0]
-        self.assertIn("Screen.GroupChat.createTopicRoute(chatId, topicId)", tap)
+        self.assertIn("notificationCommunityRoutes(chatId, topicId, group.isChannel)", tap)
+        routes = read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/navigation/NotificationCommunityNavigation.kt")
+        self.assertIn("Screen.GroupChat.createTopicRoute(communityId, topic)", routes)
+        self.assertIn("Screen.GroupChat.createRoute(communityId)", routes)
         self.assertIn("navController.navigate(route)", tap)
         self.assertNotIn("cancelChatNotifications(", tap)
         self.assertNotIn("LocalMessageNotifications.cancelChat(", tap)

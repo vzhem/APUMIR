@@ -1,8 +1,8 @@
 <!--
   APU one-page landing for uCoz.
   Paste the full contents into Site -> Page Editor -> Home page -> HTML/source mode.
-  Download links default to the existing Worker and switch to the uCoz APK only
-  when /downloads/latest.json matches the latest release version and SHA-256.
+  Download links default to the latest stable GitHub APK and switch to the uCoz
+  mirror only when release metadata and /downloads/latest.json match by version and SHA-256.
 -->
 <style>
   #apu-landing-root {
@@ -487,7 +487,7 @@
           <a class="apu-small-link apu-contact-open" id="apu-contact-open" href="#">Уже установлено? Открыть в APU</a>
         </div>
         <div class="apu-actions" id="download">
-          <a class="apu-download" data-apu-download href="https://p2p-relay.apuchat.workers.dev/update/apk" download="app-release.apk" aria-label="Скачать приложение APU для Android">
+          <a class="apu-download" data-apu-download href="https://github.com/vzhem/APUMIR/releases/latest/download/app-release.apk" download="app-release.apk" aria-label="Скачать приложение APU для Android">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5v11m0 0 4-4m-4 4-4-4M5 17.5v2A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             Скачать APU для Android
           </a>
@@ -575,7 +575,7 @@
 
       <div class="apu-bottom-cta">
         <div><h2>Готовы попробовать APU?</h2><p>Скачайте приложение и начните общение.</p></div>
-        <a class="apu-download" data-apu-download href="https://p2p-relay.apuchat.workers.dev/update/apk" download="app-release.apk">
+        <a class="apu-download" data-apu-download href="https://github.com/vzhem/APUMIR/releases/latest/download/app-release.apk" download="app-release.apk">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5v11m0 0 4-4m-4 4-4-4M5 17.5v2A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Скачать приложение
         </a>
@@ -597,7 +597,10 @@
     var label = document.getElementById('apu-version');
     var links = document.querySelectorAll('[data-apu-download]');
     var latestUrl = 'https://p2p-relay.apuchat.workers.dev/update/latest';
-    var fallbackApkUrl = 'https://p2p-relay.apuchat.workers.dev/update/apk';
+    // Browser-safe default: always download the latest stable APK from the
+    // official GitHub release. The uCoz mirror is selected only after its
+    // version and checksum match the release metadata below.
+    var fallbackApkUrl = 'https://github.com/vzhem/APUMIR/releases/latest/download/app-release.apk';
     var siteMetadataUrl = 'https://apu.clan.su/downloads/latest.json';
     var siteApkUrl = 'https://apu.clan.su/downloads/app-release.apk';
 
@@ -640,7 +643,7 @@
     function siteCopyMatches(release, site) {
       if (!sameVersion(site.version, release.tag_name)) return false;
       var expectedRaw = String(release.apk_sha256 || '').trim();
-      if (!expectedRaw) return true;
+      if (!expectedRaw) return false;
       var expected = sha256(expectedRaw);
       var actual = sha256(site.sha256);
       return !!expected && expected === actual;
@@ -662,8 +665,8 @@
       if (box) box.hidden = false;
     })();
 
-    // Safe default: if JavaScript or metadata is unavailable, the button still
-    // uses the existing relay and can never unknowingly serve an old site APK.
+    // Safe default: if JavaScript or metadata is unavailable, the browser goes
+    // directly to the latest stable GitHub APK; it never depends on the relay.
     setDownloadUrl(fallbackApkUrl);
 
     fetchJson(latestUrl).then(function (release) {

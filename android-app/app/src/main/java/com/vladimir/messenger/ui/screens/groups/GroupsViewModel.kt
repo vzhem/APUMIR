@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
@@ -57,6 +58,7 @@ class GroupsViewModel @Inject constructor(
     private val groupRepository: GroupRepository,
     private val chatRepository: ChatRepository,
     private val groupDao: GroupDao,
+    private val groupInviteInbox: com.vladimir.messenger.data.group.GroupInviteInboxStore,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
 
@@ -64,6 +66,9 @@ class GroupsViewModel @Inject constructor(
     val myRequestCounts: StateFlow<Pair<Int, Int>> = groupRepository.observeMyJoinRequests()
         .map { list -> list.count { !it.isChannel } to list.count { it.isChannel } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0 to 0)
+
+    val incomingCommunityInvites: StateFlow<List<com.vladimir.messenger.data.group.GroupInviteInboxStore.Entry>> =
+        groupInviteInbox.entries
 
     private val _uiState = MutableStateFlow(GroupsUiState())
     val uiState: StateFlow<GroupsUiState> = _uiState.asStateFlow()
@@ -76,6 +81,7 @@ class GroupsViewModel @Inject constructor(
      * запуском coroutine оставляет окно для двух быстрых тапов подряд.
      */
     private val joinInFlight = AtomicBoolean(false)
+    private val profileRefreshRequested = ConcurrentHashMap.newKeySet<String>()
 
     init {
         // Всё, что читает диск, - только в фоне: `viewModelScope.launch` без
@@ -88,8 +94,9 @@ class GroupsViewModel @Inject constructor(
         // перезаписью группы: иначе группа есть в списке, но ничего не даёт.
         viewModelScope.launch(Dispatchers.IO) { groupRepository.repairOwnerMemberships() }
         // Каталог рассылается сам по расписанию (не чаще раза в 6 часов) и
-        // сразу при создании публичной группы. Открытие раздела больше НЕ
-        // тянет сеть: раньше каждый заход слал рассылку всем контактам.
+        // сразу при создании публичной группы. Открытие раздела не рассылает
+        // каталог контактам; один адресный запрос карточек восстанавливает
+        // актуальные названия, если обновление было пропущено офлайн.
         observe()
     }
 
@@ -101,6 +108,16 @@ class GroupsViewModel @Inject constructor(
                 groups = groupRepository.observeGroups(),
                 channels = groupRepository.observeChannels(),
             ).collect { communities ->
+                val refreshIds = communities.asSequence()
+                    .take(24)
+                    .map { it.id }
+                    .filter { it.isNotBlank() && profileRefreshRequested.add(it) }
+                    .toList()
+                if (refreshIds.isNotEmpty()) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        refreshIds.forEach { id -> runCatching { groupRepository.requestGroupInfo(id) } }
+                    }
+                }
                 _uiState.update { state ->
                     state.copy(
                         groups = communities,
@@ -308,15 +325,37 @@ class GroupsViewModel @Inject constructor(
         _uiState.update { it.copy(createError = null) }
     }
 
+    fun acceptCommunityInvite(
+        entry: com.vladimir.messenger.data.group.GroupInviteInboxStore.Entry,
+        onComplete: (Boolean) -> Unit = {},
+    ) {
+        joinByLink(entry.link) { completed ->
+            if (!completed) onComplete(false)
+            else viewModelScope.launch(Dispatchers.IO) {
+                groupInviteInbox.mark(entry.id, com.vladimir.messenger.data.group.GroupInviteInboxStore.ACCEPTED)
+                withContext(Dispatchers.Main) { onComplete(true) }
+            }
+        }
+    }
+
+    fun declineCommunityInvite(entryId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            groupInviteInbox.mark(entryId, com.vladimir.messenger.data.group.GroupInviteInboxStore.REJECTED)
+        }
+    }
+
     /**
      * Вход в группу по ссылке или QR — с любого телефона.
      * Ссылка без одобрения — сразу участник; иначе владельцу уходит заявка.
      */
-    fun joinByLink(raw: String) {
+    fun joinByLink(raw: String, onComplete: ((Boolean) -> Unit)? = null) {
         // The StateFlow check below is useful for rendering, but it is not an
         // atomic click guard: two taps can enter before the launched coroutine
         // publishes joining=true. The CAS closes that small window.
-        if (raw.isBlank() || _uiState.value.joining || !joinInFlight.compareAndSet(false, true)) return
+        if (raw.isBlank() || _uiState.value.joining || !joinInFlight.compareAndSet(false, true)) {
+            onComplete?.invoke(false)
+            return
+        }
         viewModelScope.launch {
             try {
                 _uiState.update {
@@ -346,6 +385,7 @@ class GroupsViewModel @Inject constructor(
                             joinMessage = appContext.getString(R.string.acvm_link_failed),
                         )
                     }
+                    onComplete?.invoke(false)
                     return@launch
                 }
                 // Тема поста едет в самой ссылке: достаём до вступления, чтобы
@@ -354,23 +394,32 @@ class GroupsViewModel @Inject constructor(
                     .parseTarget(link)?.postTopicId
                 val outcome = withContext(Dispatchers.IO) { groupRepository.joinByLink(link) }
                 when (outcome) {
-                    is JoinOutcome.Joined -> _uiState.update {
-                        it.copy(
-                            joining = false,
-                            joinedGroupId = outcome.groupId,
-                            joinedIsChannel = outcome.isChannel,
-                            joinedPostTopicId = postTopicId,
-                            joinMessage = joinedMessage(outcome),
-                        )
+                    is JoinOutcome.Joined -> {
+                        _uiState.update {
+                            it.copy(
+                                joining = false,
+                                joinedGroupId = outcome.groupId,
+                                joinedIsChannel = outcome.isChannel,
+                                joinedPostTopicId = postTopicId,
+                                joinMessage = joinedMessage(outcome),
+                            )
+                        }
+                        onComplete?.invoke(true)
                     }
-                    is JoinOutcome.RequestSent -> _uiState.update {
-                        it.copy(
-                            joining = false,
-                            joinMessage = requestSentMessage(outcome, postTopicId != null),
-                        )
+                    is JoinOutcome.RequestSent -> {
+                        _uiState.update {
+                            it.copy(
+                                joining = false,
+                                joinMessage = requestSentMessage(outcome, postTopicId != null),
+                            )
+                        }
+                        onComplete?.invoke(true)
                     }
-                    is JoinOutcome.Failed -> _uiState.update {
-                        it.copy(joining = false, joinMessage = appContext.getString(R.string.groups_join_failed, outcome.reason))
+                    is JoinOutcome.Failed -> {
+                        _uiState.update {
+                            it.copy(joining = false, joinMessage = appContext.getString(R.string.groups_join_failed, outcome.reason))
+                        }
+                        onComplete?.invoke(false)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -384,6 +433,7 @@ class GroupsViewModel @Inject constructor(
                         joinMessage = appContext.getString(R.string.cd_join_failed2),
                     )
                 }
+                onComplete?.invoke(false)
             } finally {
                 joinInFlight.set(false)
             }

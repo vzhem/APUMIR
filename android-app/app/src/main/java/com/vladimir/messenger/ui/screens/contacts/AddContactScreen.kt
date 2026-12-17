@@ -89,6 +89,7 @@ fun AddContactScreen(
     onBackClick: () -> Unit,
     onScanQrClick: () -> Unit = {},
     viewModel: AddContactViewModel = hiltViewModel(),
+    initialDisplayName: String? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -97,8 +98,9 @@ fun AddContactScreen(
     var cleanupSelection by remember { mutableStateOf<Set<String>>(emptySet()) }
     var forgetContacts by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(initialInviteLink) {
+    LaunchedEffect(initialInviteLink, initialDisplayName) {
         if (!initialInviteLink.isNullOrBlank() && !autoSubmitDone) {
+            initialDisplayName?.takeIf { it.isNotBlank() }?.let(viewModel::onDisplayNameChanged)
             viewModel.onInviteLinkChanged(initialInviteLink)
             viewModel.onAddContactClicked()
             autoSubmitDone = true

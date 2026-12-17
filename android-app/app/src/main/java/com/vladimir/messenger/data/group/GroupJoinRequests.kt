@@ -108,10 +108,6 @@ internal class GroupJoinRequests(
         myJoinVersion.value = myJoinVersion.value + 1
     }
 
-    /** Повтор заявки старше решения: её не возрождаем. Без времени (старый образец) - не отбрасываем. */
-    fun isStaleJoinRequest(requestedAtMs: Long, decidedAtMs: Long?): Boolean =
-        requestedAtMs > 0L && decidedAtMs != null && requestedAtMs <= decidedAtMs
-
     /** Решение владельца, которое этот телефон отправляет: помечаем ключ, чтобы не получить его эхо. */
     private suspend fun broadcastJoinDecision(groupId: String, nodeId: String, approved: Boolean) {
         val me = myNodeId() ?: return

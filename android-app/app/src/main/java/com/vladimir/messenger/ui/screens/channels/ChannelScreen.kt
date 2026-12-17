@@ -34,7 +34,6 @@ import com.vladimir.messenger.ui.components.ApuSettingsDangerColor
 import com.vladimir.messenger.ui.components.ApuSettingsDivider
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.PeerAvatar
-import com.vladimir.messenger.ui.components.PeerProfileSheet
 import com.vladimir.messenger.ui.components.apuBubbleSurface
 import com.vladimir.messenger.ui.components.swipeBack
 import com.vladimir.messenger.ui.components.ApuScrollbar
@@ -118,8 +117,10 @@ import com.vladimir.messenger.ui.components.ChatWallpaper
 import com.vladimir.messenger.ui.components.FileCardState
 import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ApuActionsMenu
+import com.vladimir.messenger.ui.components.BulkSelectionTopBar
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
 import com.vladimir.messenger.ui.components.GroupFileCard
+import com.vladimir.messenger.ui.components.edgeToEdgeInBubble
 import com.vladimir.messenger.ui.components.GroupQrInviteDialog
 import com.vladimir.messenger.util.GroupFileMarker
 import com.vladimir.messenger.ui.components.HintBubble
@@ -138,9 +139,12 @@ fun ChannelScreen(
     onOpenComments: (channelId: String, topicId: String) -> Unit,
     onOpenAdmin: (channelId: String) -> Unit,
     onBackClick: () -> Unit,
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
+    onAddContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
     viewModel: ChannelViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val peerActions: com.vladimir.messenger.ui.components.PeerContactActionsViewModel = hiltViewModel()
     var showWallpaper by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(uiState.channel?.id) {
         if (uiState.channel != null) viewModel.refreshConversationWallpaper()
@@ -167,6 +171,8 @@ fun ChannelScreen(
     var editingPost by remember { mutableStateOf<ChannelPost?>(null) }
     // Раунд 212: «Поделиться в APU» - выбрать, кому переслать пост.
     var forwardPost by remember { mutableStateOf<ChannelPost?>(null) }
+    var showBulkPostModeration by remember { mutableStateOf(false) }
+    var showBulkDeleteForMe by remember { mutableStateOf(false) }
     // Раунд 221 (владелец): после «Поделиться в APU» видно, что ушло -
     // плашка «✓ Отправлено», как в личных чатах и группах.
     var fwdSent by remember { mutableStateOf(false) }
@@ -225,6 +231,51 @@ fun ChannelScreen(
         Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
+            if (uiState.selectedPostIds.isNotEmpty()) {
+                val selectedPosts = uiState.posts.filter { it.messageId in uiState.selectedPostIds }
+                val canDeleteSelected = uiState.canModerate ||
+                    (uiState.myId.isNotBlank() && selectedPosts.isNotEmpty() && selectedPosts.all { it.authorId == uiState.myId })
+                BulkSelectionTopBar(
+                    selectedCount = uiState.selectedPostIds.size,
+                    onClear = viewModel::clearPostSelection,
+                    actions = listOf(
+                        ApuAction(stringResource(R.string.channel_copy_selected), Icons.Default.ContentCopy) {
+                            val text = selectedPosts.joinToString("\n\n") {
+                                listOf(it.title, it.text).filter(String::isNotBlank).joinToString("\n")
+                            }
+                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(context.getString(R.string.ch_posts), text))
+                            Toast.makeText(context, context.getString(R.string.toast_copied_count, selectedPosts.size), Toast.LENGTH_SHORT).show()
+                            viewModel.clearPostSelection()
+                        },
+                        ApuAction(stringResource(R.string.chat_forward_selected_apu), Icons.Default.Send) {
+                            selectedPosts.firstOrNull()?.let { first ->
+                                val text = selectedPosts.joinToString("\n\n") {
+                                    listOf(it.title, it.text).filter(String::isNotBlank).joinToString("\n")
+                                }
+                                forwardPost = first.copy(title = "", text = text, images = emptyList(), file = null)
+                            }
+                            viewModel.clearPostSelection()
+                        },
+                        ApuAction(stringResource(R.string.channel_share_selected), Icons.Default.Share) {
+                            val text = selectedPosts.joinToString("\n\n") {
+                                listOf(it.title, it.text).filter(String::isNotBlank).joinToString("\n")
+                            }
+                            com.vladimir.messenger.ui.components.shareSelectedText(
+                                context, text, context.getString(R.string.channel_share_selected),
+                            )
+                            viewModel.clearPostSelection()
+                        },
+                        ApuAction(
+                            stringResource(R.string.channel_delete_selected), Icons.Default.Delete, destructive = true,
+                        ) {
+                            if (canDeleteSelected) showBulkPostModeration = true
+                            else showBulkDeleteForMe = true
+                        },
+                    ),
+                )
+            } else {
             TopAppBar(
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                     containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -312,9 +363,10 @@ fun ChannelScreen(
                     }
                 },
             )
+            }
         },
         floatingActionButton = {
-            if (uiState.canPost) {
+            if (uiState.canPost && uiState.selectedPostIds.isEmpty()) {
                 ApuPremiumFloatingActionButton(
                     onClick = { showNewPost = true },
                     icon = Icons.Default.Add,
@@ -380,7 +432,6 @@ fun ChannelScreen(
                 // fillMaxSize-Box рисовалась поверх плашки закрепов
                 // (владелец: «закреп провалился под ленту»).
                 var deletePostTarget by remember { mutableStateOf<ChannelPost?>(null) }
-                var showBulkPostModeration by remember { mutableStateOf(false) }
 
                 val moderationPosts = remember(deletePostTarget, showBulkPostModeration, uiState.selectedPostIds, uiState.posts) {
                     when {
@@ -457,109 +508,40 @@ fun ChannelScreen(
                         },
                     )
                 }
-
-                val inspectedPeerId = uiState.inspectedPeerId
-                if (!inspectedPeerId.isNullOrBlank()) {
-                    val isSelfPeer = uiState.myId.isNotBlank() && uiState.myId == inspectedPeerId
-                    PeerProfileSheet(
-                        name = uiState.inspectedPeerName.ifBlank { stringResource(R.string.member_fallback, inspectedPeerId.takeLast(4)) },
-                        contactId = inspectedPeerId,
-                        isOnline = true,
-                        // Элита: знак и кольцо в карточке автора.
-                        vip = inspectedPeerId.lowercase() in uiState.vipNodeIds,
-                        heartCount = uiState.inspectedPeerHearts,
-                        heartMine = uiState.inspectedPeerHeartMine,
-                        onHeartClick = if (!isSelfPeer) {
-                            { viewModel.togglePeerHeart(inspectedPeerId) }
-                        } else {
-                            null
+                if (showBulkDeleteForMe) {
+                    ApuSettingsDialog(
+                        onDismissRequest = { showBulkDeleteForMe = false },
+                        title = { Text(stringResource(R.string.chat_delete_selected_title)) },
+                        text = { Text(stringResource(R.string.chat_delete_selected_body)) },
+                        confirmButton = {
+                            ApuTextAction(
+                                label = stringResource(R.string.chat_delete_selected_action),
+                                onClick = {
+                                    val ids = uiState.selectedPostIds.toList()
+                                    showBulkDeleteForMe = false
+                                    viewModel.clearPostSelection()
+                                    ids.forEach(viewModel::deleteMessageForMe)
+                                },
+                            )
                         },
-                        antiRatingCount = uiState.inspectedPeerAntiCount,
-                        antiRatingWarning = uiState.inspectedPeerAntiWarning,
-                        antiRatingUntilMs = uiState.inspectedPeerAntiUntilMs,
-                        antiRatingMine = uiState.inspectedPeerAntiMine,
-                        onAntiRatingClick = if (!isSelfPeer) {
-                            { viewModel.togglePeerAntiRating(inspectedPeerId) }
-                        } else {
-                            null
-                        },
-                        onDismiss = { viewModel.closePeerProfile() },
-                        onCopyId = {
-                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(context.getString(R.string.grp_node), inspectedPeerId))
-                            Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
+                        dismissButton = {
+                            ApuTextAction(
+                                label = stringResource(R.string.action_cancel),
+                                onClick = { showBulkDeleteForMe = false },
+                            )
                         },
                     )
                 }
 
+                ChannelPeerProfileDialog(
+                    state = uiState,
+                    viewModel = viewModel,
+                    peerActions = peerActions,
+                    onAddContact = onAddContact,
+                    onOpenChat = onOpenChat,
+                )
+
                 Column(modifier = Modifier.fillMaxSize()) {
-                if (uiState.selectedPostIds.isNotEmpty()) {
-                    val selCount = uiState.selectedPostIds.size
-                    ApuBubbleCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        premium = 6.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(
-                                onClick = { viewModel.clearPostSelection() },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = stringResource(R.string.channel_clear_selection),
-                                    tint = ApuBubbleTextColor,
-                                )
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.ch_selected_n, selCount),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = ApuBubbleTextColor,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = {
-                                    val combined = uiState.posts
-                                        .filter { it.messageId in uiState.selectedPostIds }
-                                        .joinToString("\n\n") { listOf(it.title, it.text).filter { s -> s.isNotBlank() }.joinToString("\n") }
-                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                        as android.content.ClipboardManager
-                                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(context.getString(R.string.ch_posts), combined))
-                                    Toast.makeText(context, context.getString(R.string.toast_copied_count, selCount), Toast.LENGTH_SHORT).show()
-                                    viewModel.clearPostSelection()
-                                },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    Icons.Filled.ContentCopy,
-                                    contentDescription = stringResource(R.string.channel_copy_selected),
-                                    tint = ApuBubbleAccentColor,
-                                )
-                            }
-                            if (uiState.canModerate) {
-                                IconButton(
-                                    onClick = { showBulkPostModeration = true },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Delete,
-                                        contentDescription = stringResource(R.string.channel_delete_selected),
-                                        tint = ApuSettingsDangerColor,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
                 // Раунд 173: закреплённые посты канала; тап - лента прыгает
                 // к самому посту. Reader colour filtering applies here too:
                 // a hidden post must not leak through the pinned strip.
@@ -940,7 +922,7 @@ private fun PostCard(
             .fillMaxWidth()
             .combinedClickable(
                 onClick = { if (selectionMode) onToggleSelect() },
-                onLongClick = { showPostMenu = true },
+                onLongClick = onToggleSelect,
             ),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -1082,6 +1064,7 @@ private fun PostCard(
                     contentDescription = stringResource(R.string.channel_post_image),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .edgeToEdgeInBubble(12.dp)
                         .heightIn(max = 260.dp)
                         .padding(top = 8.dp),
                 )
@@ -1105,6 +1088,7 @@ private fun PostCard(
                 GroupFileCard(
                     state = fileCard,
                     isFromMe = fileCard.isFromMe,
+                    edgeToEdgeInset = 12.dp,
                     messageActions = buildList {
                         add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
                         add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
@@ -1272,6 +1256,7 @@ private fun PostGallery(images: List<String>, pending: Int) {
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .edgeToEdgeInBubble(12.dp)
                     .heightIn(max = 320.dp)
                     .padding(top = 8.dp)
                     .clip(RoundedCornerShape(12.dp))
@@ -1293,6 +1278,7 @@ private fun PostGallery(images: List<String>, pending: Int) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .edgeToEdgeInBubble(12.dp)
             .padding(top = 8.dp)
             .height(280.dp)
             .apuBubbleSurface(shape = RoundedCornerShape(12.dp)),

@@ -66,7 +66,8 @@ class ScopedDeliveryAckInstrumentedTest {
         val preparation = OutgoingFilePreparationService(context, db.fileTransferDao(), peers)
         val stories = StoryVideoDelivery(context, db.chatDao(), db.fileTransferDao(), preparation, peers)
         return ChatRepository(context, db.chatDao(), db.messageDao(), db.groupDao(), stories,
-            ReferralAttributionSender(context), db.contactDao(), db)
+            ReferralAttributionSender(context), db.contactDao(), db,
+            com.vladimir.messenger.data.group.GroupInviteInboxStore(context))
     }
 
     @Test fun onlyMatchingPeerCanCommitReleaseOrForwardAndDuplicateRecoversCleanup() = runBlocking {

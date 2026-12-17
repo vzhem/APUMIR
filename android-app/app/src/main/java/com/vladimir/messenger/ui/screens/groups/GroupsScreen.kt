@@ -43,10 +43,6 @@ import com.vladimir.messenger.data.group.GroupRole
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import com.vladimir.messenger.ui.components.ApuPremiumIconTile
-import com.vladimir.messenger.ui.components.ApuSettingsCard
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -60,6 +56,7 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import com.vladimir.messenger.ui.components.swipeBack
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.vladimir.messenger.ui.components.ApuScrollbar
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -123,6 +120,7 @@ import com.vladimir.messenger.ui.components.ApuPremiumFloatingActionButton
 import com.vladimir.messenger.ui.components.ApuPremiumSwitch
 import com.vladimir.messenger.ui.components.DiagnosticsActionStyle
 import com.vladimir.messenger.ui.components.ApuGoldInk
+import com.vladimir.messenger.ui.components.SearchOrb
 
 /** Порядок переключателя «Все · Группы · Каналы»: тот же, что у разделов списка. */
 private val communityFilters = listOf(
@@ -157,6 +155,7 @@ fun GroupsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val requestCounts by viewModel.myRequestCounts.collectAsStateWithLifecycle()
+    val incomingInvites by viewModel.incomingCommunityInvites.collectAsStateWithLifecycle()
     var showCreate by remember { mutableStateOf(false) }
     var showRankHint by remember { mutableStateOf(false) }
     // Что создаём из меню «⋮»: группу или канал. Диалог умеет и то и другое,
@@ -185,6 +184,12 @@ fun GroupsScreen(
         }
     }
     var showJoin by remember { mutableStateOf(false) }
+    var showIncomingInvites by remember { mutableStateOf(false) }
+    var searchVisible by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = searchVisible) {
+        searchVisible = false
+        viewModel.onSearchQueryChanged("")
+    }
     // Переключатель вида: «Все», «Группы», «Каналы». Живёт в памяти экрана,
     // чтобы возвращение из сообщества показывало тот же срез, что оставили.
     var communityFilter by rememberSaveable { mutableStateOf(CommunityFilter.ALL) }
@@ -225,51 +230,70 @@ fun GroupsScreen(
                     // Прокрутка НЕ должна красить панель: под ней обои APU.
                     scrolledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
                 ),
-                title = { ApuSettingsHeader(stringResource(R.string.nav_communities)) },
+                title = {
+                    if (searchVisible) {
+                        ApuSearchField(
+                            value = uiState.searchQuery,
+                            onValueChange = viewModel::onSearchQueryChanged,
+                            placeholder = stringResource(R.string.groups_search),
+                            modifier = Modifier.fillMaxWidth(),
+                            trailing = {
+                                IconButton(onClick = { searchVisible = false; viewModel.onSearchQueryChanged("") }) {
+                                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.chat_close_search))
+                                }
+                            },
+                        )
+                    } else {
+                        ApuSettingsHeader(stringResource(R.string.nav_communities))
+                    }
+                },
                 navigationIcon = { ApuBackButton(onClick = onBackClick) },
                 actions = {
-                    // Кроме QR: вставить скопированную ссылку и войти.
-                    IconButton(onClick = { showJoin = true }) {
-                        Icon(Icons.Filled.Link, contentDescription = stringResource(R.string.groups_join_by_link))
-                    }
-                    // Меню «⋮» - в фирменных золотых пузырях, как в каналах и группах.
-                    Box {
-                        var menuOpen by remember { mutableStateOf(false) }
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_more))
+                    if (!searchVisible) {
+                        SearchOrb(onClick = { searchVisible = true })
+                        // Кроме QR: вставить скопированную ссылку и войти.
+                        IconButton(onClick = { showJoin = true }) {
+                            Icon(Icons.Filled.Link, contentDescription = stringResource(R.string.groups_join_by_link))
                         }
-                        ApuActionsMenu(
-                            expanded = menuOpen,
-                            onDismiss = { menuOpen = false },
-                            actions = listOf(
-                                ApuAction(
-                                    title = stringResource(R.string.chat_new_group),
-                                    icon = Icons.Filled.Groups,
-                                    onClick = {
-                                        createAsChannel = false
-                                        if (uiState.canCreate) showCreate = true else showRankHint = true
-                                    },
+                        // Меню «⋮» - в фирменных золотых пузырях, как в каналах и группах.
+                        Box {
+                            var menuOpen by remember { mutableStateOf(false) }
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_more))
+                            }
+                            ApuActionsMenu(
+                                expanded = menuOpen,
+                                onDismiss = { menuOpen = false },
+                                actions = listOf(
+                                    ApuAction(
+                                        title = stringResource(R.string.chat_new_group),
+                                        icon = Icons.Filled.Groups,
+                                        onClick = {
+                                            createAsChannel = false
+                                            if (uiState.canCreate) showCreate = true else showRankHint = true
+                                        },
+                                    ),
+                                    ApuAction(
+                                        title = stringResource(R.string.chat_new_channel),
+                                        icon = Icons.Filled.Campaign,
+                                        onClick = {
+                                            createAsChannel = true
+                                            if (uiState.canCreate) showCreate = true else showRankHint = true
+                                        },
+                                    ),
+                                    ApuAction(
+                                        title = stringResource(R.string.groups_join_by_link),
+                                        icon = Icons.Filled.Link,
+                                        onClick = { showJoin = true },
+                                    ),
+                                    ApuAction(
+                                        title = stringResource(R.string.groups_refresh_list),
+                                        icon = Icons.Filled.Refresh,
+                                        onClick = { viewModel.refreshDirectory() },
+                                    ),
                                 ),
-                                ApuAction(
-                                    title = stringResource(R.string.chat_new_channel),
-                                    icon = Icons.Filled.Campaign,
-                                    onClick = {
-                                        createAsChannel = true
-                                        if (uiState.canCreate) showCreate = true else showRankHint = true
-                                    },
-                                ),
-                                ApuAction(
-                                    title = stringResource(R.string.groups_join_by_link),
-                                    icon = Icons.Filled.Link,
-                                    onClick = { showJoin = true },
-                                ),
-                                ApuAction(
-                                    title = stringResource(R.string.groups_refresh_list),
-                                    icon = Icons.Filled.Refresh,
-                                    onClick = { viewModel.refreshDirectory() },
-                                ),
-                            ),
-                        )
+                            )
+                        }
                     }
                 },
             )
@@ -293,26 +317,6 @@ fun GroupsScreen(
                 // поле поиска и найденные сообщества остаются видны.
                 .imePadding(),
         ) {
-            ApuSearchField(
-                value = uiState.searchQuery,
-                onValueChange = viewModel::onSearchQueryChanged,
-                placeholder = stringResource(R.string.groups_search),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                // Крестик очистки: длинный запрос стирается одним касанием.
-                // При пустом поле слот остаётся пустым и места не занимает.
-                trailing = {
-                    if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.groups_clear_search),
-                                tint = ApuBubbleTextColor.copy(alpha = 0.6f),
-                            )
-                        }
-                    }
-                },
-            )
-
             if (uiState.isLoading) {
                 // Пока Room отдаёт список, экран показывает очертания будущих
                 // строк, а не пустоту с одиноким спиннером по центру.
@@ -449,6 +453,15 @@ fun GroupsScreen(
 
                         // Свои группы и каналы - тоже раздельно: это разные вещи,
                         // и в поиске их надо различать с одного взгляда.
+                        if (incomingInvites.any { it.status == com.vladimir.messenger.data.group.GroupInviteInboxStore.PENDING }) {
+                            item(key = "incoming-community-invites") {
+                                MyRequestsEntry(
+                                    title = stringResource(R.string.groups_incoming_invites),
+                                    count = incomingInvites.count { it.status == com.vladimir.messenger.data.group.GroupInviteInboxStore.PENDING },
+                                    onClick = { showIncomingInvites = true },
+                                )
+                            }
+                        }
                         if (myGroups.isNotEmpty()) {
                             item(key = "head-my-groups") {
                                 DirectoryHeaderCounted(stringResource(R.string.groups_my_groups), myGroups.size)
@@ -590,6 +603,14 @@ fun GroupsScreen(
             },
         )
     }
+
+    GroupInviteInboxDialogHost(
+        visible = showIncomingInvites,
+        invites = incomingInvites.filter { it.status == com.vladimir.messenger.data.group.GroupInviteInboxStore.PENDING },
+        onDismiss = { showIncomingInvites = false },
+        onAccept = { entry -> viewModel.acceptCommunityInvite(entry) { if (it) showIncomingInvites = false } },
+        onDecline = viewModel::declineCommunityInvite,
+    )
 
     if (showJoin) {
         JoinByLinkDialog(
@@ -1374,33 +1395,5 @@ private fun DirectoryRow(entry: DirectoryEntity, onJoin: (String) -> Unit) {
                 )
             },
         )
-    }
-}
-
-/** Строка входа в «Мои заявки»: карточка с иконкой и стрелкой, как у других разделов списка. */
-@Composable
-private fun MyRequestsEntry(title: String, onClick: () -> Unit) {
-    ApuSettingsCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .clickable(onClick = onClick),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ApuPremiumIconTile(icon = Icons.Filled.PersonAdd, size = 40.dp)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = ApuBubbleTextColor,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                tint = ApuBubbleMutedColor,
-            )
-        }
     }
 }

@@ -49,6 +49,20 @@ ftp_cleanup = load_module("ftp_cleanup", ROOT / "scripts/release/ftp_cleanup.py"
 site_inputs = load_module("site_release_files", ROOT / "scripts/release/site_release_files.py")
 
 
+class LandingDownloadTest(unittest.TestCase):
+    def test_browser_download_defaults_to_latest_github_release(self):
+        landing = read(ROOT / "website/ucoz-landing.html")
+        download_links = re.findall(
+            r'<a\b[^>]*data-apu-download[^>]*href="([^"]+)"', landing
+        )
+        self.assertEqual(len(download_links), 2)
+        expected = "https://github.com/vzhem/APUMIR/releases/latest/download/app-release.apk"
+        self.assertEqual(download_links, [expected, expected])
+        self.assertNotIn("p2p-relay.apuchat.workers.dev/update/apk", download_links)
+        self.assertIn("var fallbackApkUrl = '" + expected + "';", landing)
+        self.assertIn("if (!expectedRaw) return false;", landing)
+
+
 class CatalogParityTest(unittest.TestCase):
     def test_python_catalog_matches_kotlin_catalog(self):
         kotlin = read(JAVA / "data/featurepacks/FeaturePackCatalog.kt")

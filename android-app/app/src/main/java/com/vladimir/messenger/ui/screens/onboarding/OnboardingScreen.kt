@@ -113,6 +113,8 @@ fun OnboardingScreen(
                             onCreateClick           = viewModel::onCreateProfileClicked,
                             onConfirmReplaceCreate  = viewModel::onConfirmReplaceProfileClicked,
                             onDismissReplaceConfirm = viewModel::onDismissReplaceConfirm,
+                            onConfirmAdultAge       = viewModel::onConfirmAdultAge,
+                            onDismissAdultAge       = viewModel::onDismissAdultAge,
                             onRestoreClick          = viewModel::onRestoreClicked,
                             onRestoreFromFile       = onRestoreFromFile,
                         )
@@ -148,6 +150,8 @@ private fun EnterNameStep(
     onCreateClick: () -> Unit,
     onConfirmReplaceCreate: () -> Unit = {},
     onDismissReplaceConfirm: () -> Unit = {},
+    onConfirmAdultAge: () -> Unit,
+    onDismissAdultAge: () -> Unit,
     onRestoreClick: () -> Unit,
     onRestoreFromFile: () -> Unit = {},
 ) {
@@ -388,6 +392,39 @@ private fun EnterNameStep(
                     else -> stringResource(R.string.onb_create_profile)
                 },
                 style = MaterialTheme.typography.titleMedium,
+            )
+        }
+
+        if (state.showAdultAgeConfirmDialog) {
+            ApuSettingsDialog(
+                onDismissRequest = onDismissAdultAge,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.VerifiedUser,
+                        contentDescription = null,
+                        tint = ApuGoldInk,
+                    )
+                },
+                title = { Text(stringResource(R.string.onb_age_confirm_title), fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        text = stringResource(R.string.onb_age_confirm_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ApuBubbleMutedColor,
+                    )
+                },
+                dismissButton = {
+                    ApuTextAction(
+                        label = stringResource(R.string.onb_age_under_18),
+                        onClick = onDismissAdultAge,
+                    )
+                },
+                confirmButton = {
+                    ApuTextAction(
+                        label = stringResource(R.string.onb_age_at_least_18),
+                        onClick = onConfirmAdultAge,
+                    )
+                },
             )
         }
 

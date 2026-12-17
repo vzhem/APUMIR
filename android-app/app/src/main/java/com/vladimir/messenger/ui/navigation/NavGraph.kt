@@ -42,6 +42,7 @@ import com.vladimir.messenger.ui.screens.contacts.AddContactScreen
 import com.vladimir.messenger.ui.components.ApuMainTabBar
 import com.vladimir.messenger.ui.components.ApuTab
 import com.vladimir.messenger.ui.components.ApuTabActions
+import com.vladimir.messenger.ui.components.PetCompanionOverlay
 import com.vladimir.messenger.ui.screens.contacts.ContactsScreen
 import com.vladimir.messenger.ui.screens.contacts.RenameContactScreen
 import com.vladimir.messenger.ui.screens.settings.SettingsScreen
@@ -109,11 +110,14 @@ sealed class Screen(val route: String) {
     }
 
     // Р”РѕР±Р°РІР»РµРЅРёРµ РєРѕРЅС‚Р°РєС‚Р°
-    data object AddContact : Screen("add_contact?inviteLink={inviteLink}") {
-        // inviteLink РѕРїС†РёРѕРЅР°Р»РµРЅ (РјРѕР¶РµС‚ РїСЂРёР№С‚Рё РёР· Deep Link)
+    data object AddContact : Screen("add_contact?inviteLink={inviteLink}&displayName={displayName}") {
+        // inviteLink optional for the ordinary Add Contact screen/deep links.
         fun createRoute(inviteLink: String? = null) =
             if (inviteLink != null) "add_contact?inviteLink=$inviteLink"
             else "add_contact"
+
+        fun createPeerRoute(peerId: String, peerName: String) =
+            "add_contact?inviteLink=${android.net.Uri.encode(peerId)}&displayName=${android.net.Uri.encode(peerName)}"
     }
 
     // РќР°СЃС‚СЂРѕР№РєРё
@@ -301,30 +305,30 @@ fun MessengerNavGraph(
             navLinkContext, ChatLinkEntryPoint::class.java
         )
         val group = runCatching { entry.groupDao().getGroupById(chatId) }.getOrNull()
-        val route = if (group != null) {
-            // Группа или канал: открываем тему/пост, где написано сообщение.
-            if (!topicId.isNullOrBlank()) {
-                Screen.GroupChat.createTopicRoute(chatId, topicId)
-            } else {
-                Screen.GroupChat.createRoute(chatId)
-            }
+        val routes = if (group != null) {
+            // У канала посты и комментарии находятся на разных экранах.
+            // Положить ленту первым маршрутом, чтобы Back из комментария
+            // возвращал к постам канала, а следующий Back — домой.
+            notificationCommunityRoutes(chatId, topicId, group.isChannel)
         } else {
             val chat = runCatching { entry.chatDao().getChatById(chatId) }.getOrNull()
             if (chat == null) {
                 onChatLinkConsumed()
                 return@LaunchedEffect
             }
-            Screen.ChatDetail.createRoute(
-                chatId = chat.id,
-                contactName = chat.contactName.ifBlank { chat.contactId.take(8) },
-                contactId = chat.contactId,
+            listOf(
+                Screen.ChatDetail.createRoute(
+                    chatId = chat.id,
+                    contactName = chat.contactName.ifBlank { chat.contactId.take(8) },
+                    contactId = chat.contactId,
+                ),
             )
         }
         // Do not cancel the entire chat here: the tapped post auto-cancels,
         // while the visible screen marks its actual chat/topic read under the
         // notification gate. This keeps other topics' alerts and avoids an
         // unsynchronized cancel racing a post or clearing before navigation.
-        navController.navigate(route) { launchSingleTop = true }
+        routes.forEach { route -> navController.navigate(route) { launchSingleTop = true } }
         // Раунд 140: сброс был ПЕРВОЙ строкой - он обнулял ключ этого
         // LaunchedEffect, корутина отменялась на первом же запросе к базе,
         // и навигация не успевала случиться: тап по уведомлению вёл на
@@ -355,6 +359,11 @@ fun MessengerNavGraph(
     // переходами экранов просвечивал ДЕФОЛТНЫЙ белый фон окна. Обои APU
     // под NavHost - постоянная подложка: на каком бы кадре слайда ни
     // остановилась анимация, снизу всегда свой фон, а не белый.
+    val cameoRoute = currentBackStack?.destination?.route
+    PetCompanionOverlay(
+        // The dedicated Pet screen already hosts its own walk-and-return showcase.
+        visible = cameoRoute != null && cameoRoute != Screen.Pet.route,
+    ) {
     CallAwareNavContainer(
         phase = callUiState.phase,
         onCallScreen = currentBackStack?.destination?.route == Screen.Call.route,
@@ -539,6 +548,9 @@ fun MessengerNavGraph(
                 onAddContactInvite = { link ->
                     navController.navigate(Screen.AddContact.createRoute(android.net.Uri.encode(link)))
                 },
+                onAddPeerContact = { peerId, peerName ->
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
+                },
                 onOpenChat = { cId, cName, cContact ->
                     navController.navigate(Screen.ChatDetail.createRoute(cId, cName, cContact))
                 },
@@ -593,6 +605,11 @@ fun MessengerNavGraph(
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
+                },
+                navArgument("displayName") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
                 }
             ),
             // Deep Link: p2p://invite/BASE64...
@@ -603,9 +620,11 @@ fun MessengerNavGraph(
             )
         ) { backStackEntry ->
             val inviteLink = backStackEntry.arguments?.getString("inviteLink")
+            val initialDisplayName = backStackEntry.arguments?.getString("displayName")
 
             AddContactScreen(
                 initialInviteLink = inviteLink,
+                initialDisplayName = initialDisplayName,
                 onContactAdded    = {
                     navController.popBackStack()
                 },
@@ -948,6 +967,9 @@ fun MessengerNavGraph(
                 onJoinByLink = { link ->
                     navController.navigate(Screen.Groups.createJoinRoute(link))
                 },
+                onAddContact = { peerId, peerName ->
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
+                },
             )
         }
 
@@ -965,6 +987,12 @@ fun MessengerNavGraph(
                     navController.navigate(Screen.GroupAdmin.createRoute(channelId))
                 },
                 onBackClick = { navController.popBackStack() },
+                onOpenChat = { chatId, contactName, contactId ->
+                    navController.navigate(Screen.ChatDetail.createRoute(chatId, contactName, contactId))
+                },
+                onAddContact = { peerId, peerName ->
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
+                },
             )
         }
 
@@ -1053,6 +1081,7 @@ fun MessengerNavGraph(
                 }
             )
         }
+    }
     }
     }
 }

@@ -335,6 +335,21 @@ fun RankBenefitsScreen(onBackClick: () -> Unit, onOpenPet: () -> Unit = {}) {
                     // видно, где кончаются обычные ранги и начинается элита.
                     ApuSettingsSectionTitle(stringResource(R.string.rank_section_vip))
                 }
+                item {
+                    ApuSettingsCard(modifier = Modifier.fillMaxWidth(), highlighted = true) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IconTitleRow(
+                                icon = Icons.Default.Redeem,
+                                title = stringResource(R.string.rank_vip_roadmap_title),
+                            )
+                            Text(
+                                stringResource(R.string.rank_vip_roadmap_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HintBubbleMutedColor,
+                            )
+                        }
+                    }
+                }
                 items(FileTransferRankPolicy.vipTiers, key = { it.minimumQualifiedReferrals }) { tier ->
                     RankTierCard(tier = tier, current = current, qualified = qualified)
                 }
@@ -400,7 +415,7 @@ private fun RankTierCard(
 ) {
     val isCurrent = tier == current
     val reached = qualified >= tier.minimumQualifiedReferrals
-    ApuSettingsCard(modifier = Modifier.fillMaxWidth()) {
+    ApuSettingsCard(modifier = Modifier.fillMaxWidth(), highlighted = isCurrent) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -428,12 +443,27 @@ private fun RankTierCard(
                     ApuSettingsChip(stringResource(R.string.rank_reached), highlighted = false)
                 }
             }
-            // Возможности недостигнутого ранга показаны закрытыми
-            // (серый замок), достигнутого - золотой галочкой.
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                tier.unlockedFeatureSummary().forEach { feature ->
-                    ApuSettingsFeatureRow(feature, available = reached)
+            // Показываем только то, что добавляет именно эта ступень. VIP-уровни
+            // выше десятого не дублируют полный список возможностей снова и снова.
+            val newFeatures = com.vladimir.messenger.data.rank.RankFeatureSummary
+                .describeNewAt(tier.minimumQualifiedReferrals)
+            if (newFeatures.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.rank_tier_unlocks),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = HintBubbleMutedColor,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    newFeatures.forEach { feature ->
+                        ApuSettingsFeatureRow(feature, available = reached)
+                    }
                 }
+            } else if (tier.minimumQualifiedReferrals == 1) {
+                Text(
+                    stringResource(R.string.rank_tier_next_step),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = HintBubbleMutedColor,
+                )
             }
         }
     }

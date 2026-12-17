@@ -156,9 +156,9 @@ class ChatStyleTest(unittest.TestCase):
                 offenders.append(str(path.relative_to(ROOT)))
         self.assertEqual([], offenders)
 
-    def test_channel_header_uses_cached_avatar_and_keeps_admin_gate(self):
+    def test_channel_photo_previews_use_cached_bitmaps_and_keep_admin_gate(self):
         text = source("screens/channels/ChannelScreen.kt")
-        self.assertIn('rememberAvatar(avatars["g:${uiState.channelId}"])', text)
+        self.assertIn("rememberAvatar(images[0])", text)
         self.assertRegex(text, r"onClick\s*=\s*if\s*\(uiState\.canPost\).*onOpenAdmin\(uiState\.channelId\).*else null")
         helper = source("components/ApuBubble.kt")
         self.assertIn("if (onClick != null)", helper)
@@ -169,11 +169,14 @@ class ChatStyleTest(unittest.TestCase):
         self.assertIn("border = if (transparent) null", helper)
         self.assertIn("containerColor = if (transparent) Color.Transparent", helper)
         self.assertIn("transparent = stickerFloat", source("screens/groups/GroupChatScreen.kt"))
-        for relative, flag in (
-            ("components/FileTransferBubble.kt", "stickerFloat"),
-            ("components/GroupFileCard.kt", "stickerFloating"),
-        ):
-            self.assertRegex(source(relative), r"if \(" + flag + r"\) Modifier\s+else Modifier\.apuBubbleSurface")
+        self.assertRegex(
+            source("components/FileTransferBubble.kt"),
+            r"if \(stickerFloat\) Modifier\s+else Modifier\.apuBubbleSurface",
+        )
+        self.assertRegex(
+            source("components/GroupFileCard.kt"),
+            r"if \(stickerFloating \|\| mediaEdgeToEdge\) Modifier\s+else Modifier\.apuBubbleSurface",
+        )
 
     def test_ime_resize_and_column_pinned_layout_are_retained(self):
         for relative in ("screens/chat/ChatDetailScreen.kt", "screens/groups/GroupChatScreen.kt"):

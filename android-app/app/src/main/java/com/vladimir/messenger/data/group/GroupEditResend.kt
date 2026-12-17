@@ -44,7 +44,7 @@ object GroupEditResend {
         val report = runCatching {
             deliver(attempt.groupId, attempt.envelope, listOf(nodeId))
         }.getOrNull()
-        if (report != null && report.isFullSuccess) {
+        if (report != null && report.allAccepted) {
             retry.delivered(nodeId, attempt)
             Log.i(TAG, "undelivered edit re-sent group=${attempt.groupId} peer=${nodeId.takeLast(8)}")
         } else {

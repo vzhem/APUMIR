@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vladimir.messenger.data.group.GroupFileSwarm
 import com.vladimir.messenger.data.local.entity.FileTransferEntity
@@ -131,6 +132,7 @@ data class FileCardState(
                 // Раунд 170: у стикеров (в т.ч. webm) картинка есть всегда.
                 previewFile = localFile?.takeIf {
                     info.mediaType.startsWith("image/") ||
+                        com.vladimir.messenger.util.VideoNote.isVideoNote(info.displayName) ||
                         GroupFileMarker.isGif(info) ||
                         GroupFileMarker.isSticker(info)
                 },
@@ -161,6 +163,8 @@ fun GroupFileCard(
     state: FileCardState,
     isFromMe: Boolean,
     modifier: Modifier = Modifier,
+    /** Horizontal padding outside this card but inside a containing message bubble. */
+    edgeToEdgeInset: Dp = 0.dp,
     /** Долгое нажатие на картинку: реакции/меню пузыря (групповой чат). */
     onLongPress: (() -> Unit)? = null,
     /**
@@ -171,9 +175,14 @@ fun GroupFileCard(
     messageActions: List<ApuAction> = emptyList(),
 ) {
     val info = state.info
+    val videoNote = remember(info.displayName) { com.vladimir.messenger.util.VideoNote.isVideoNote(info.displayName) }
+    val voiceFile = state.previewFile
+    if (videoNote && voiceFile != null) {
+        VideoNoteBubble(file = voiceFile, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), onLongPress = onLongPress)
+        return
+    }
     // Голосовое (имя файла несёт волну) играем прямо в карточке; нужна локальная копия.
     val voiceInfo = remember(info.displayName) { VoiceNote.parse(info.displayName) }
-    val voiceFile = state.previewFile
     if (voiceInfo != null && voiceFile != null) {
         VoiceFileCard(
             state = state,
@@ -226,16 +235,21 @@ fun GroupFileCard(
     // карточки (владелец: «без лишних рамок и фонов»).
     // Раунд 170: webm-стикеры тоже парят (StickerAnimated рисует покадрово).
     val stickerFloating = GroupFileMarker.isSticker(info) && previewPath != null
+    val hasImagePreview = previewBitmap != null ||
+        ((GroupFileMarker.isAnimatedImage(info) || GroupFileMarker.isSticker(info)) && previewPath != null)
+    // В сообщении файл не должен создавать вторую карточку внутри пузыря:
+    // иначе изображение упирается во внутреннюю подложку и оставляет поля.
+    val mediaEdgeToEdge = edgeToEdgeInset > 0.dp && hasImagePreview
     val messenger = com.vladimir.messenger.ui.theme.LocalMessengerColors.current
     val fileTextColor = if (stickerFloating) MaterialTheme.colorScheme.onBackground
         else if (isFromMe) messenger.messageBubbleOwnText else messenger.messageBubbleOtherText
     Column(
         modifier = Modifier
             .then(
-                if (stickerFloating) Modifier
+                if (stickerFloating || mediaEdgeToEdge) Modifier
                 else Modifier.apuBubbleSurface(color = if (isFromMe) messenger.messageBubbleOwn else messenger.messageBubbleOther)
             )
-            .padding(if (stickerFloating) 0.dp else 8.dp)
+            .padding(if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
             // Удержание где угодно на карточке (в т.ч. на строке «имя / Скачать»,
             // пока стикер не загружен) открывает меню сообщения.
             .then(
@@ -254,6 +268,7 @@ fun GroupFileCard(
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
                     .heightIn(max = 240.dp)
                     .then(if (stickerFloating) Modifier else Modifier.clip(RoundedCornerShape(8.dp)))
                     .combinedClickable(
@@ -269,6 +284,7 @@ fun GroupFileCard(
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
                     .heightIn(max = 240.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .combinedClickable(

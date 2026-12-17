@@ -14,6 +14,7 @@ import com.vladimir.messenger.ui.components.ApuFormTextField
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuPremiumDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
+import com.vladimir.messenger.ui.components.BulkSelectionTopBar
 import com.vladimir.messenger.ui.components.PeerAvatar
 import com.vladimir.messenger.ui.theme.AvatarStore
 import com.vladimir.messenger.ui.components.ApuBubbleCard
@@ -31,15 +32,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.detectTapGestures
-import com.vladimir.messenger.ui.components.PeerProfileSheet
+import com.vladimir.messenger.ui.components.PeerContactActionsViewModel
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -56,7 +58,7 @@ import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChatDetailScreen(
     chatId: String,
@@ -68,6 +70,8 @@ fun ChatDetailScreen(
     onVideoCallClick: (contactId: String, contactName: String) -> Unit = { _, _ -> },
     /** Раунд 176: открыть добавление контакта по ссылке из карточки в чате. */
     onAddContactInvite: (String) -> Unit = {},
+    /** Добавить собеседника из профиля в контакты. */
+    onAddPeerContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
     /** Раунд 203: тап по источнику пересылки - открыть чат друга. */
     onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
     /** Раунд 203: тап по источнику пересылки - открыть группу/канал (тему). */
@@ -76,7 +80,10 @@ fun ChatDetailScreen(
     onJoinByLink: (link: String) -> Unit = {},
     viewModel: ChatDetailViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }; val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, !uiState.isLoading && uiState.historyError == null)
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val peerContactActions: PeerContactActionsViewModel = hiltViewModel()
+    val peerContactIds by peerContactActions.contactIds.collectAsStateWithLifecycle()
+    var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }; val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, !uiState.isLoading && uiState.historyError == null)
     val deleteEffect = com.vladimir.messenger.ui.components.rememberMessageDeleteEffect(chatId); com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
     var showWallpaper by remember { mutableStateOf(false) }; var showCommunityInvite by remember(chatId) { mutableStateOf(false) }
     if (showCommunityInvite) ChatCommunityInviteFlow(chatId, contactId, contactName) { showCommunityInvite = false }; if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
@@ -103,13 +110,15 @@ fun ChatDetailScreen(
         }
     }
     val listState = rememberLazyListState()
-    // Поиск внутри чата: кнопка в шапке открывает строку над лентой.
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var activeMessage by remember { mutableStateOf<Message?>(null) }
     var showCopyDialog by remember { mutableStateOf<Message?>(null) }
+    val messageSelection = rememberDirectMessageSelection(chatId)
+    val selectedMessageIds = messageSelection.ids
     // Раунд 203: «Поделиться в APU» - пересылка с указанием источника.
-    var forwardMessage by remember { mutableStateOf<Message?>(null) }
+    var forwardMessages by remember { mutableStateOf<List<Message>?>(null) }
+    var showDeleteSelectedConfirm by remember { mutableStateOf(false) }
     val fwdScope = androidx.compose.runtime.rememberCoroutineScope()
     val localSettingsScope = androidx.compose.runtime.rememberCoroutineScope()
     var localSettingsUndo by remember { mutableStateOf<LocalSettingsUndo?>(null) }
@@ -118,7 +127,6 @@ fun ChatDetailScreen(
     if (fwdSent) {
         com.vladimir.messenger.ui.components.ForwardSentOverlay(visible = true, onTimeout = { fwdSent = false })
     }
-
     // Раунд 135: подтверждение «удалить у всех» - действие необратимое.
     var deleteForAllTarget by remember { mutableStateOf<Message?>(null) }
     var editTarget by remember { mutableStateOf<Message?>(null) }
@@ -134,6 +142,19 @@ fun ChatDetailScreen(
     }
 
     val context = LocalContext.current
+    var showVideoNoteRecorder by remember(chatId) { mutableStateOf(false) }
+    com.vladimir.messenger.ui.components.VideoNoteRecordingDialog(
+        visible = showVideoNoteRecorder,
+        onDismiss = { showVideoNoteRecorder = false },
+        onReady = { uri ->
+            showVideoNoteRecorder = false
+            viewModel.onFileSelected(uri)
+        },
+        onError = {
+            showVideoNoteRecorder = false
+            android.widget.Toast.makeText(context, context.getString(R.string.video_note_prepare_failed), android.widget.Toast.LENGTH_LONG).show()
+        },
+    )
 
     // «Поделиться координатами»: фикс ждёт подтверждения в диалоге -
     // координаты приватны, поэтому сначала показываем, что именно уйдёт.
@@ -265,86 +286,27 @@ fun ChatDetailScreen(
     var showPeerProfile by remember { mutableStateOf(false) }
     var showNotificationMuteDialog by remember { mutableStateOf(false) }
 
-    // История собеседника: открывается из карточки профиля.
-    val storiesStore by com.vladimir.messenger.data.story.StoryStore.items.collectAsStateWithLifecycle()
-    var showPeerStories by remember { mutableStateOf(false) }
-    val peerStories = remember(storiesStore, contactId) {
-        com.vladimir.messenger.data.story.StoryStore.active()
-            .filter { it.authorId == contactId && !it.mine }
-            .sortedBy { it.createdAtMs }
-    }
-    if (showPeerStories && peerStories.isNotEmpty()) {
-        com.vladimir.messenger.ui.components.StoryViewerDialog(
-            stories = peerStories,
-            onDismiss = { showPeerStories = false },
-            // Отклики на историю собеседника: значок и комментарий уходят ему,
-            // а он рассылает сводку остальным зрителям (лента публичная).
-            onReact = viewModel::reactToStory,
-            onComment = viewModel::commentOnStory,
-            onStoryShown = viewModel::onStoryShown,
-        )
-    }
-
-    // Карточка собеседника поверх переписки.
-    if (showPeerProfile) {
-        PeerProfileSheet(
-            name = contactName,
-            onStoryClick = if (peerStories.isNotEmpty()) {
-                {
-                    showPeerProfile = false
-                    showPeerStories = true
-                }
-            } else {
-                null
-            },
-            contactId = contactId,
-            isOnline = uiState.isContactOnline,
-            // Знак и кольцо у профиля элиты: ранг собеседник сообщил сам.
-            vip = uiState.peerVip || uiState.selfVip,
-            rankQualified = uiState.peerRankQualified,
-            showRankLine = true,
-            username = uiState.contactUsername,
-            heartCount = uiState.heartCount,
-            heartMine = uiState.heartMine,
-            onHeartClick = if (contactId.startsWith("pk_")) {
-                { viewModel.onHeartClick(contactId) }
-            } else {
-                null
-            },
-            antiRatingCount = uiState.antiRatingCount,
-            antiRatingWarning = uiState.antiRatingWarning,
-            antiRatingUntilMs = uiState.antiRatingUntilMs,
-            antiRatingMine = uiState.antiRatingMine,
-            onAntiRatingClick = if (contactId.startsWith("pk_") && !uiState.isSelfChat) {
-                { viewModel.onAntiRatingClick(contactId) }
-            } else {
-                null
-            },
-            onDismiss = { showPeerProfile = false },
-            onRename = if (contactId.isNotBlank()) {
-                {
-                    showPeerProfile = false
-                    onRenameClick(contactId, contactName)
-                }
-            } else {
-                null
-            },
-            onCall = if (contactId.startsWith("pk_") && uiState.canCall) {
-                {
-                    showPeerProfile = false
-                    onCallClick(contactId, contactName)
-                }
-            } else {
-                null
-            },
-            onCopyId = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                    as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.grp_node), contactId))
-                Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-            },
-        )
-    }
+    DirectPeerProfileDialogs(
+        visible = showPeerProfile,
+        uiState = uiState,
+        viewModel = viewModel,
+        contactId = contactId,
+        contactName = contactName,
+        isContact = contactId in peerContactIds,
+        onDismiss = { showPeerProfile = false },
+        onAddContact = onAddPeerContact,
+        onRename = onRenameClick,
+        onCall = onCallClick,
+    )
+    DirectMessageSelectionDeleteDialog(
+        visible = showDeleteSelectedConfirm,
+        onDismiss = { showDeleteSelectedConfirm = false },
+        onConfirm = {
+            showDeleteSelectedConfirm = false
+            selectedMessageIds.toList().forEach(viewModel::deleteMessageForMe)
+            messageSelection.clear()
+        },
+    )
 
     // Подложка на весь экран, в том числе под верхней панелью.
     Box(
@@ -361,6 +323,41 @@ fun ChatDetailScreen(
         containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
+            if (selectedMessageIds.isNotEmpty()) {
+                val selected = uiState.messages.filter { it.id in selectedMessageIds }
+                BulkSelectionTopBar(
+                    selectedCount = selectedMessageIds.size,
+                    onClear = messageSelection::clear,
+                    actions = listOf(
+                        ApuAction(
+                            title = stringResource(R.string.chat_forward_selected_apu),
+                            icon = Icons.Default.Send,
+                        ) {
+                            if (selected.isNotEmpty()) forwardMessages = selected
+                            messageSelection.clear()
+                        },
+                        ApuAction(
+                            title = stringResource(R.string.channel_share_selected),
+                            icon = Icons.Default.Share,
+                        ) {
+                            val text = selected.joinToString("\n\n") {
+                                com.vladimir.messenger.util.ForwardMarker.stripHeader(
+                                    com.vladimir.messenger.util.QuietMessage.strip(it.content),
+                                )
+                            }.trim()
+                            com.vladimir.messenger.ui.components.shareSelectedText(
+                                storeContext, text, storeContext.getString(R.string.channel_share_selected),
+                            )
+                            messageSelection.clear()
+                        },
+                        ApuAction(
+                            title = stringResource(R.string.chat_delete_selected_action),
+                            icon = Icons.Default.Delete,
+                            destructive = true,
+                        ) { showDeleteSelectedConfirm = true },
+                    ),
+                )
+            } else {
             val headerAvatars by AvatarStore.avatars.collectAsStateWithLifecycle()
             val canCall = contactId.startsWith("pk_")
             val notificationsMuted = uiState.mutedUntilMs > System.currentTimeMillis()
@@ -409,8 +406,12 @@ fun ChatDetailScreen(
                         onClick = { showNotificationMuteDialog = true }),
                 ),
             )
+            }
         },
         bottomBar = {
+            if (selectedMessageIds.isNotEmpty()) {
+                Spacer(Modifier.height(0.dp))
+            } else {
             // р252: кнопка опроса — одна и та же для открытого и закрытого ранга.
             val directPollEntry: () -> Unit = {
                 if (uiState.canCreatePoll) showCreatePoll = true else viewModel.onCreatePollLocked()
@@ -445,6 +446,8 @@ fun ChatDetailScreen(
                 scheduled    = scheduledAll.filter { !it.isGroup && it.targetId == chatId },
                 onVoiceReady = { uri -> viewModel.onFileSelected(uri) },
                 onVoiceLocked = viewModel::onVoiceLocked,
+                onVideoNoteClick = { showVideoNoteRecorder = true },
+                onVideoNoteLocked = viewModel::onAttachmentsLocked,
                 onCancelScheduled = { id -> com.vladimir.messenger.worker.ScheduledSendWorker.cancel(context, id) },
                 // `?.let` обязателен: без него имя подставлялось и без выбора, и плашка не закрывалась.
                 replyAuthor  = uiState.replyTo?.let { if (it.isFromMe) stringResource(R.string.grp_you) else contactName },
@@ -485,6 +488,7 @@ fun ChatDetailScreen(
                 },
                 canCreatePoll = uiState.canCreatePoll,
             )
+            }
         },
     ) { paddingValues ->
         Box(
@@ -640,13 +644,25 @@ fun ChatDetailScreen(
                             items = shownRows,
                             key   = { _, row -> row.key },
                         ) { index, row ->
-                            Column { com.vladimir.messenger.ui.components.ChatDateSeparator(row.orderMs, shownRows.getOrNull(index - 1)?.orderMs, dateRevision); Box(modifier = Modifier.fillMaxWidth().messageAppearance(row.message?.id?.let { it in recentIds } == true)) {
+                            Column { com.vladimir.messenger.ui.components.ChatDateSeparator(row.orderMs, shownRows.getOrNull(index - 1)?.orderMs, dateRevision); Box(modifier = Modifier.fillMaxWidth().messageAppearance(row.message?.id?.let { it in recentIds } == true).combinedClickable(
+                                onClick = { row.message?.let { if (selectedMessageIds.isNotEmpty()) messageSelection.toggle(it.id) } },
+                                onLongClick = { row.message?.let { messageSelection.toggle(it.id) } },
+                            )) {
                             val transfer = row.transfer
                             if (transfer != null) {
+                                row.message?.takeIf { selectedMessageIds.isNotEmpty() }?.let { selectionMessage ->
+                                    com.vladimir.messenger.ui.components.ApuCircleCheckIndicator(
+                                        checked = selectionMessage.id in selectedMessageIds,
+                                        modifier = Modifier.align(Alignment.CenterStart).clickable {
+                                            messageSelection.toggle(selectionMessage.id)
+                                        },
+                                    )
+                                }
                                 FileTransferBubble(
                                     transfer = transfer,
                                     isFromMe = transfer.direction == "OUTGOING",
                                     messageStatus = row.message?.status,
+                                    modifier = if (selectedMessageIds.isNotEmpty()) Modifier.padding(start = 30.dp) else Modifier,
                                     previewFile = viewModel.previewFileFor(transfer),
                                     onShareClick = { viewModel.shareTransferFile(transfer) },
                                     onSaveClick = if (viewModel.saveableFile(transfer) != null) {
@@ -659,16 +675,7 @@ fun ChatDetailScreen(
                                     } else {
                                         null
                                     },
-                                    // Раунд 120: долгое нажатие на картинке/гифке -
-                                    // то же меню действий, что у текстового пузыря:
-                                    // оттуда и «Поставить реакцию». Раньше реакцию
-                                    // на гифке поставить было нельзя никому.
-                                    onLongPress = row.message?.let { message ->
-                                        {
-                                            activeMessage = message
-                                            showCopyDialog = message
-                                        }
-                                    },
+                                    onLongPress = row.message?.let { message -> { messageSelection.toggle(message.id) } },
                                     // Реакция на голосовое - из его собственного
                                     // меню (точки на проигрывателе).
                                     onReactClick = row.message?.let { message ->
@@ -739,24 +746,9 @@ fun ChatDetailScreen(
                                 }
                                 val fwdSource = remember(message.id) { com.vladimir.messenger.util.ForwardMarker.parseRef(message.content) }
                                 val fwdHasHeader = remember(message.id) { com.vladimir.messenger.util.ForwardMarker.hasHeader(message.content) }
-                                // Раунд 203: над карточками (гифка, файл/стикер) шапку
-                                // рисует сам экран - карточки про источник не знают.
-                                @Composable fun CardForwardHeader() {
-                                    if (!fwdHasHeader) return
-                                    val fwdLabel = fwdSource?.label
-                                        ?: com.vladimir.messenger.util.ForwardMarker.plainHeaderLabel(message.content)
-                                    Text(
-                                        stringResource(R.string.fwd_from_label, fwdLabel),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        textDecoration = TextDecoration.Underline,
-                                        color = ApuBubbleLinkColor,
-                                        modifier = Modifier
-                                            .apuBubbleSurface()
-                                            .clickable(enabled = fwdSource != null) { if (fwdSource != null) onForwardTap(fwdSource) }
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
+                                @Composable fun CardForwardHeader() = ChatCardForwardHeader(
+                                    fwdHasHeader, fwdSource, message.content, onForwardTap,
+                                )
                                 // Раунд 203: пересланный файл/стикер - визитка без
                                 // передачи: рисуем стикер из локальной библиотеки,
                                 // иначе честную карточку, но не «код».
@@ -814,8 +806,6 @@ fun ChatDetailScreen(
                                             if (message.isFromMe) Alignment.End else Alignment.Start
                                         ),
                                         onEnsure = { sha -> viewModel.ensureGifRef(sha) },
-                                        // Раунд 210: точки на гифке - то же меню
-                                        // «Действия с сообщением», что по удержанию.
                                         onMenu = {
                                             activeMessage = message
                                             showCopyDialog = message
@@ -825,20 +815,16 @@ fun ChatDetailScreen(
                                     else -> MessageBubble(
                                     message = message, bubbleModifier = deleteEffect.bubbleModifier(message.id, if (message.isFromMe) com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOwn else com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOther),
                                     isSelected = activeMessage?.id == message.id,
+                                    isMessageSelected = message.id in selectedMessageIds,
+                                    selectionMode = selectedMessageIds.isNotEmpty(),
+                                    onToggleSelect = { messageSelection.toggle(message.id) },
                                     linkColor = ApuBubbleLinkColor,
                                     onContactInvite = onAddContactInvite,
                                     onGroupInvite = { viewModel.joinByInviteLink(it) },
-                                    // Один тап - сразу пузырь с реакциями (просьба владельца).
-                                    // Остальные действия - долгое нажатие.
                                     onTap = { reactionFor = message.id },
                                     onReply = { viewModel.startReply(message) },
-                                    // Долгое нажатие открывает действия сразу -
-                                    // как в группе. Раньше требовалось нажать
-                                    // дважды, и «В избранное» никто не находил.
-                                    onLongClick = {
-                                        activeMessage = message
-                                        showCopyDialog = message
-                                    },
+                                    // Удержание запускает множественный выбор; последующие касания отмечают другие сообщения.
+                                    onLongClick = { messageSelection.toggle(message.id) },
                                     onOpenForward = onForwardTap,
                                     // Раунд 211: «три точки» на пузыре - то же
                                     // меню «Действия с сообщением».
@@ -922,7 +908,7 @@ fun ChatDetailScreen(
                         androidx.compose.material.icons.Icons.Filled.Send,
                     ) {
                         showCopyDialog = null
-                        forwardMessage = message
+                        forwardMessages = listOf(message)
                     }
                     com.vladimir.messenger.ui.components.ApuActionBubble(
                         stringResource(R.string.chat_copy_all),
@@ -1027,20 +1013,33 @@ fun ChatDetailScreen(
         )
     }
 
-    // Раунд 203: «Поделиться в APU» - выбрать друга, группу+тему или
-    // канал+пост; над пересылаемым текстом пишется ссылка на источник.
-    forwardMessage?.let { original ->
+    // «Переслать в APU» - выбор друга, группы+темы или канала+поста.
+    // Множественный выбор отправляет исходные сообщения по отдельности.
+    forwardMessages?.let { selectedMessages ->
         val sourceLabel = contactName.ifBlank { stringResource(R.string.fwd_default_chat) }
         ChatForwardFlow(
-            message = original,
+            messages = selectedMessages,
             sourceLabel = sourceLabel,
             loadTargets = { viewModel.forwardTargets() },
             loadTopics = { viewModel.forwardTopics(it) },
-            onSend = { target, cb ->
-                viewModel.forwardMessage(original.content, sourceLabel, target, sourceMessageId = original.id, onResult = cb)
+            onSend = { messages, target, cb ->
+                sendSelectedMessagesToTarget(
+                    messages = messages,
+                    target = target,
+                    sendOne = { text, sourceId, destination, result ->
+                        viewModel.forwardMessage(
+                            text,
+                            sourceLabel,
+                            destination,
+                            sourceMessageId = sourceId,
+                            onResult = result,
+                        )
+                    },
+                    onDone = cb,
+                )
             },
             onSent = { fwdSent = true },
-            onDismiss = { forwardMessage = null },
+            onDismiss = { forwardMessages = null },
         )
     }
 

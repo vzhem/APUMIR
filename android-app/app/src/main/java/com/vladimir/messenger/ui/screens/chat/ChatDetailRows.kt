@@ -35,9 +35,12 @@ internal fun buildChatRows(messages: List<Message>, transfers: List<FileTransfer
         .groupBy { it.fileSha256 }
         .flatMap { (_, group) -> group.sortedBy { it.createdAtMs }.drop(1).map { it.transferId } }
         .toSet()
-    val rows = messages.map { message ->
-        ChatRow(message.id, message, transfersByMessageId[message.id], message.timestamp)
-    } + transfers.filter {
+    // Outgoing invite controls are durable transport rows for retry/ACK, not
+    // chat messages. The receiver routes them straight to the Communities inbox.
+    val rows = messages.asSequence()
+        .filterNot { com.vladimir.messenger.data.group.GroupInviteRequestWire.isPacket(it.content) }
+        .map { message -> ChatRow(message.id, message, transfersByMessageId[message.id], message.timestamp) }
+        .toList() + transfers.filter {
         it.direction == "INCOMING" && it.state != "COMPLETE" &&
             it.messageId !in knownMessageIds && it.transferId !in shadowed &&
             !it.mediaType.equals("image/gif", ignoreCase = true) &&

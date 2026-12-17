@@ -9,7 +9,7 @@ import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.R
 import androidx.compose.ui.platform.LocalContext
 import com.vladimir.messenger.ui.components.ApuBubbleField
-import com.vladimir.messenger.ui.components.VoiceRecordBar
+import com.vladimir.messenger.ui.components.GroupVoiceMessageControls
 import com.vladimir.messenger.ui.components.rememberVoiceRecorder
 import com.vladimir.messenger.ui.components.ApuNotificationBadge
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
@@ -25,7 +25,6 @@ import com.vladimir.messenger.ui.components.ApuMessageModerationDialog
 import com.vladimir.messenger.ui.components.ApuPollCard
 import androidx.compose.material.icons.filled.BarChart
 import com.vladimir.messenger.ui.components.ApuSettingsDangerColor
-import com.vladimir.messenger.ui.components.PeerProfileSheet
 import com.vladimir.messenger.ui.components.apuBubbleSurface
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.CheckCircle
@@ -65,6 +64,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Close
@@ -73,6 +74,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Search
 import android.widget.Toast
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -85,6 +87,7 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -146,11 +149,13 @@ import com.vladimir.messenger.ui.theme.LocalMessengerColors
 import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ApuSearchField
 import com.vladimir.messenger.ui.components.ApuActionsMenu
+import com.vladimir.messenger.ui.components.BulkSelectionTopBar
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
 import com.vladimir.messenger.ui.components.ChatWallpaper
 import com.vladimir.messenger.ui.components.FileCardState
 import com.vladimir.messenger.ui.components.InputPanelDialog
 import com.vladimir.messenger.ui.components.GroupFileCard
+import com.vladimir.messenger.ui.components.edgeToEdgeInBubble
 import com.vladimir.messenger.ui.components.GroupQrInviteDialog
 import com.vladimir.messenger.ui.components.GroupInviteRecipientsDialog
 import com.vladimir.messenger.ui.components.InviteAttachDialog
@@ -191,9 +196,12 @@ fun GroupChatScreen(
     onOpenGroup: (groupId: String, topicId: String?) -> Unit = { _, _ -> },
     /** Раунд 203: источника нет на телефоне - карточка «Вступить»/«Подписаться». */
     onJoinByLink: (link: String) -> Unit = {},
+    /** Добавить собеседника из состава группы в контакты. */
+    onAddContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
     viewModel: GroupChatViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(uiState.groupId) { mutableStateOf(0) }
+    val peerActions: com.vladimir.messenger.ui.components.PeerContactActionsViewModel = hiltViewModel()
     val textColorContext = LocalContext.current
     val textColorRevision by com.vladimir.messenger.data.textcolor.TextColorSettingsStore.revision
         .collectAsStateWithLifecycle()
@@ -463,44 +471,13 @@ fun GroupChatScreen(
             },
         )
     }
-
-    // Карточка профиля участника (сердечки ❤️ и анти-рейтинг 👎).
-    val inspectedPeerId = uiState.inspectedPeerId
-    if (!inspectedPeerId.isNullOrBlank()) {
-        val isSelfPeer = uiState.me?.nodeId == inspectedPeerId
-        val peerClipboardCtx = androidx.compose.ui.platform.LocalContext.current
-        PeerProfileSheet(
-            name = uiState.inspectedPeerName.ifBlank { stringResource(R.string.member_fallback, inspectedPeerId.takeLast(4)) },
-            contactId = inspectedPeerId,
-            isOnline = true,
-            // Элита в группе: знак и кольцо в карточке участника тоже.
-            vip = inspectedPeerId.lowercase() in uiState.vipNodeIds,
-            heartCount = uiState.inspectedPeerHearts,
-            heartMine = uiState.inspectedPeerHeartMine,
-            onHeartClick = if (!isSelfPeer) {
-                { viewModel.togglePeerHeart(inspectedPeerId) }
-            } else {
-                null
-            },
-            antiRatingCount = uiState.inspectedPeerAntiCount,
-            antiRatingWarning = uiState.inspectedPeerAntiWarning,
-            antiRatingUntilMs = uiState.inspectedPeerAntiUntilMs,
-            antiRatingMine = uiState.inspectedPeerAntiMine,
-            onAntiRatingClick = if (!isSelfPeer) {
-                { viewModel.togglePeerAntiRating(inspectedPeerId) }
-            } else {
-                null
-            },
-            onDismiss = { viewModel.closePeerProfile() },
-            onCopyId = {
-                val clipboard = peerClipboardCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                    as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(peerClipboardCtx.getString(R.string.grp_node), inspectedPeerId))
-                Toast.makeText(peerClipboardCtx, peerClipboardCtx.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-            },
-        )
-    }
-
+    GroupPeerProfileDialog(
+        state = uiState,
+        viewModel = viewModel,
+        peerActions = peerActions,
+        onAddContact = onAddContact,
+        onOpenChat = onOpenChat,
+    )
     // Раунд 203: «Поделиться в APU» в группах и каналах - та же пересылка
     // с указанием источника, что и в личном чате.
     var forwardPayload by remember {
@@ -508,9 +485,11 @@ fun GroupChatScreen(
     }
     // Голосовое сообщение: запись и отправка тем же путём, что у файла.
     val voice = rememberVoiceRecorder { uri -> viewModel.onFileSelected(uri) }
+    var showVoiceMenu by remember { mutableStateOf(false) }
     var showVoiceEffectPicker by remember { mutableStateOf(false) }
     var showSendOptions by remember { mutableStateOf(false) }
     val storeContext = LocalContext.current
+    val launchVideoNote = com.vladimir.messenger.ui.components.rememberVideoNoteCaptureAction(viewModel::onFileSelected)
     remember(Unit) { com.vladimir.messenger.data.schedule.ScheduledSendStore.load(storeContext) }
     val scheduledAll by com.vladimir.messenger.data.schedule.ScheduledSendStore.items.collectAsStateWithLifecycle()
     if (showSendOptions) {
@@ -546,7 +525,6 @@ fun GroupChatScreen(
             onDismiss = { forwardPayload = null },
         )
     }
-
     if (showGifCatalog) {
         // Раунд 138: единая панель ввода - Эмодзи / Гиф / Стикеры в одном
         // пузыре, сверху лента пузырей разделов, следящая за прокруткой.
@@ -644,7 +622,6 @@ fun GroupChatScreen(
     // тем; в списке тем и в группе без тем перехватчик выключен, и жест, как
     // и прежде, закрывает экран.
     BackHandler(enabled = hasTopics && showFeed) { showFeed = false }
-
     // Подложка на весь экран, в том числе под верхней панелью.
             val feedListState = androidx.compose.foundation.lazy.rememberLazyListState()
             val feedScope = rememberCoroutineScope()
@@ -704,7 +681,6 @@ fun GroupChatScreen(
                 val offset = if (uiState.moreComments > 0) 1 else 0
                 feedScope.launch { feedListState.scrollToItemWithMotion(offset + index) }
             }
-
     // Владелец 2026-11-18: низ экрана выглядел срезанным - поле ввода и
     // золотая «Отправить» уходили под системную панель, а лента держала
     // мёртвые 200dp запаса «на глаз». Теперь оверлей ввода сам сообщает свою
@@ -719,6 +695,53 @@ fun GroupChatScreen(
         modifier = Modifier.imePadding(),
         containerColor = Color.Transparent,
         topBar = {
+            if (uiState.selectedMessageIds.isNotEmpty()) {
+                val selected = uiState.messages.filter { it.id in uiState.selectedMessageIds }
+                val selectionContext = LocalContext.current
+                BulkSelectionTopBar(
+                    selectedCount = uiState.selectedMessageIds.size,
+                    onClear = viewModel::clearMessageSelection,
+                    actions = listOf(
+                        ApuAction(stringResource(R.string.channel_copy_selected), Icons.Default.ContentCopy) {
+                            val text = selected.joinToString("\n\n") { it.content }
+                            val clipboard = selectionContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText(selectionContext.getString(R.string.stat_messages), text))
+                            Toast.makeText(selectionContext, selectionContext.getString(R.string.toast_copied_count, selected.size), Toast.LENGTH_SHORT).show()
+                            viewModel.clearMessageSelection()
+                        },
+                        ApuAction(stringResource(R.string.chat_forward_selected_apu), Icons.Default.Send) {
+                            selected.firstOrNull()?.let { first ->
+                                val text = selected.joinToString("\n\n") {
+                                    com.vladimir.messenger.util.ForwardMarker.stripHeader(
+                                        com.vladimir.messenger.util.QuietMessage.strip(it.content),
+                                    )
+                                }
+                                forwardPayload = com.vladimir.messenger.ui.components.ForwardPayload(
+                                    text = text,
+                                    label = uiState.group?.title ?: selectionContext.getString(R.string.group_default_title),
+                                    messageId = first.id,
+                                )
+                            }
+                            viewModel.clearMessageSelection()
+                        },
+                        ApuAction(stringResource(R.string.channel_share_selected), Icons.Default.Share) {
+                            val text = selected.joinToString("\n\n") {
+                                com.vladimir.messenger.util.ForwardMarker.stripHeader(
+                                    com.vladimir.messenger.util.QuietMessage.strip(it.content),
+                                )
+                            }
+                            com.vladimir.messenger.ui.components.shareSelectedText(
+                                selectionContext, text, selectionContext.getString(R.string.channel_share_selected),
+                            )
+                            viewModel.clearMessageSelection()
+                        },
+                        ApuAction(
+                            stringResource(R.string.channel_delete_selected), Icons.Default.Delete, destructive = true,
+                        ) { showBulkModeration = true },
+                    ),
+                )
+            } else {
             TopAppBar(
                 modifier = com.vladimir.messenger.ui.components.apuGlassBarModifier(),
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
@@ -828,6 +851,7 @@ fun GroupChatScreen(
                     }
                 },
             )
+            }
         },
     ) { padding ->
         Box(
@@ -1019,74 +1043,6 @@ fun GroupChatScreen(
                     }
                 }
             }
-
-            // ── Панель множественного выбора сообщений (как в современных мессенджерах)
-            if (uiState.selectedMessageIds.isNotEmpty()) {
-                val selCount = uiState.selectedMessageIds.size
-                val selCtx = androidx.compose.ui.platform.LocalContext.current
-                ApuBubbleCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    premium = 6.dp,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = { viewModel.clearMessageSelection() },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.channel_clear_selection),
-                                tint = ApuBubbleTextColor,
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.selected_count, selCount),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = ApuBubbleTextColor,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(
-                            onClick = {
-                                val combined = uiState.messages
-                                    .filter { it.id in uiState.selectedMessageIds }
-                                    .joinToString("\n\n") { it.content }
-                                val clipboard = selCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                    as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(selCtx.getString(R.string.stat_messages), combined))
-                                Toast.makeText(selCtx, selCtx.getString(R.string.toast_copied_count, selCount), Toast.LENGTH_SHORT).show()
-                                viewModel.clearMessageSelection()
-                            },
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.ContentCopy,
-                                contentDescription = stringResource(R.string.channel_copy_selected),
-                                tint = ApuBubbleAccentColor,
-                            )
-                        }
-                        IconButton(
-                            onClick = { showBulkModeration = true },
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = stringResource(R.string.channel_delete_selected),
-                                tint = ApuSettingsDangerColor,
-                            )
-                        }
-                    }
-                }
-            }
-
             // ── Лента темы
             // Раунд 144: при входе в тема открывается на первом непрочитанном
             // (или внизу, если всё прочитано), ниже - остальные непрочитанные.
@@ -1389,11 +1345,22 @@ fun GroupChatScreen(
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
-
             // ── Поле ввода: подложка следует теме и пропускает обои (раунд 45).
-            // Раунд 146: пузырь поля - от края до края экрана; «Отправить» -
-            // своим пузырём той же ширины под полем (просьба владельца).
+            // Раунд 146: поле занимает доступную ширину, справа - единая
+            // кнопка, переключающаяся между записью голосового и отправкой.
             var inputFocused by remember { mutableStateOf(false) }
+                val slowWaitSeconds = (uiState.slowModeWaitMs + 999L) / 1000L
+                val quietSchedule = remember(uiState.group?.quietHours) {
+                    com.vladimir.messenger.data.group.GroupQuietSchedule.decode(uiState.group?.quietHours.orEmpty())
+                }
+                val quietBlocked by produceState(false, quietSchedule, uiState.me?.role) {
+                    while (true) {
+                        value = !com.vladimir.messenger.data.group.GroupRole.isAdminOrOwner(uiState.me?.role.orEmpty()) &&
+                            quietSchedule?.blocks(System.currentTimeMillis()) == true
+                        kotlinx.coroutines.delay(1_000)
+                    }
+                }
+                val localScheduleNotice = rememberGroupScheduleNotice(quietSchedule)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1457,13 +1424,37 @@ fun GroupChatScreen(
                                     )
                                 }
                             }
+                            com.vladimir.messenger.ui.components.VideoNoteRecordButton(
+                                enabled = !uiState.sending && !uiState.isPreparingFile && !voice.recording && !voice.processing && voice.previewUri == null,
+                                available = uiState.canAttach,
+                                onClick = { if (uiState.canAttach) launchVideoNote() else viewModel.onAttachLocked() },
+                            )
                             IconButton(
-                                onClick = {
-                                    if (!uiState.canAttach) viewModel.onAttachLocked()
-                                    else voice.toggle()
-                                },
-                                enabled = !uiState.isPreparingFile && !uiState.sending,
-                                modifier = Modifier.size(40.dp),
+                                onClick = {},
+                                enabled = !uiState.sending && !uiState.isPreparingFile && !voice.processing &&
+                                    voice.previewUri == null,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .pointerInput(uiState.canAttach) {
+                                        detectTapGestures(
+                                            onTap = {
+                                                if (uiState.canAttach) showVoiceMenu = !showVoiceMenu
+                                                else viewModel.onAttachLocked()
+                                            },
+                                            onLongPress = {
+                                                showVoiceMenu = false
+                                                if (uiState.canAttach) voice.startHold()
+                                                else viewModel.onAttachLocked()
+                                            },
+                                            onPress = {
+                                                try {
+                                                    awaitRelease()
+                                                } finally {
+                                                    voice.stopHold()
+                                                }
+                                            },
+                                        )
+                                    },
                             ) {
                                 Icon(
                                     Icons.Filled.Mic,
@@ -1534,6 +1525,18 @@ fun GroupChatScreen(
                                     tint = if (uiState.canCreatePoll) Color(0xFF5A6472) else Color(0xFF9AA3AF),
                                 )
                             }
+                            IconButton(
+                                onClick = { showSendOptions = true },
+                                enabled = (uiState.draft.isNotBlank() || uiState.stagedFile != null) &&
+                                    !uiState.isPreparingFile && !uiState.sending && slowWaitSeconds <= 0L && !quietBlocked,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Schedule,
+                                    contentDescription = stringResource(R.string.schedule_send_action),
+                                    tint = Color(0xFF5A6472),
+                                )
+                            }
                         }
                     }
                     if (showCreatePoll) {
@@ -1546,9 +1549,6 @@ fun GroupChatScreen(
                                 viewModel.createPoll(draft)
                             },
                         )
-                    }
-                    if (voice.recording || voice.processing) {
-                        VoiceRecordBar(voice)
                     }
                     if (showVoiceEffectPicker) {
                         com.vladimir.messenger.ui.components.VoiceEffectPickerDialog(
@@ -1567,32 +1567,40 @@ fun GroupChatScreen(
                         minLines = 1,
                         maxLines = 6,
                     )
+                    GroupVoiceMessageControls(
+                        voice, showVoiceMenu,
+                        onMenuDismiss = { showVoiceMenu = false },
+                        onPickEffect = { showVoiceEffectPicker = true },
+                    )
                 }
                 Spacer(Modifier.height(6.dp))
+                val canSend = (uiState.draft.isNotBlank() || uiState.stagedFile != null) &&
+                    !uiState.sending && !uiState.isPreparingFile && !voice.processing &&
+                    slowWaitSeconds <= 0L && !quietBlocked
+                ApuPremiumButton(
+                    label = if (slowWaitSeconds > 0L) stringResource(R.string.slow_wait_seconds, slowWaitSeconds)
+                        else stringResource(R.string.action_send),
+                    onClick = {
+                        val hadText = uiState.draft.isNotBlank()
+                        viewModel.send(uiState.draft)
+                        if (hadText) wallpaperPulse++
+                    },
+                    style = DiagnosticsActionStyle.PRIMARY,
+                    enabled = canSend,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                )
                 // Раунд 152: активная «Отправить» - золотая заливка и белый
                 // текст: сразу видно, что сообщение можно отправить (раньше
                 // менялся только оттенок текста - владелец не замечал).
                 // р250: пока идёт пауза медленного режима, кнопка показывает
                 // остаток и не отправляет - репозиторий бы всё равно отказал,
                 // но человеку понятнее видеть счётчик, а не сообщение об ошибке.
-                val slowWaitSeconds = (uiState.slowModeWaitMs + 999L) / 1000L
-                val quietSchedule = remember(uiState.group?.quietHours) {
-                    com.vladimir.messenger.data.group.GroupQuietSchedule.decode(uiState.group?.quietHours.orEmpty())
-                }
-                val quietBlocked by produceState(false, quietSchedule, uiState.me?.role) {
-                    while (true) {
-                        value = !com.vladimir.messenger.data.group.GroupRole.isAdminOrOwner(uiState.me?.role.orEmpty()) &&
-                            quietSchedule?.blocks(System.currentTimeMillis()) == true
-                        kotlinx.coroutines.delay(1_000)
-                    }
-                }
-                val localScheduleNotice = rememberGroupScheduleNotice(quietSchedule)
                 if (quietSchedule != null && !iAmGroupAdmin && localScheduleNotice.isNotBlank()) {
                     Text(localScheduleNotice, style = MaterialTheme.typography.labelSmall,
                         color = ApuBubbleMutedColor, modifier = Modifier.padding(6.dp))
                 }
-                val canSend = (uiState.draft.isNotBlank() || uiState.stagedFile != null) &&
-                    !uiState.sending && !uiState.isPreparingFile && slowWaitSeconds <= 0L && !quietBlocked
                 val scheduledHere = scheduledAll.filter {
                     it.isGroup && it.targetId == uiState.groupId && it.topicId == (uiState.selectedTopicId ?: "")
                 }
@@ -1602,30 +1610,12 @@ fun GroupChatScreen(
                         onCancel = { id -> com.vladimir.messenger.worker.ScheduledSendWorker.cancel(storeContext, id) },
                     )
                 }
-                // Владелец 2026-11-18 (скрин): «Ещё» стояла вплотную к
-                // золотой «Отправить» и последним пикселем уходила за край, а
-                // на узком/альбомном экране её срезало вместе с панелью
-                // навигации. Ряд получает тот же горизонтальный отступ, что и
-                // пузырь поля ввода, а «Ещё» больше не прижимается к кромке.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    ApuPremiumButton(
-                        label = if (slowWaitSeconds > 0L) stringResource(R.string.slow_wait_seconds, slowWaitSeconds) else stringResource(R.string.action_send),
-                        onClick = { val hasText = uiState.draft.isNotBlank(); viewModel.send(uiState.draft); if (hasText) wallpaperPulse++ },
-                        style = DiagnosticsActionStyle.PRIMARY,
-                        enabled = canSend,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ApuTextAction(
-                        label = stringResource(R.string.send_more),
-                        onClick = { showSendOptions = true },
-                        enabled = canSend,
-                        modifier = Modifier.padding(end = 2.dp),
+                if (slowWaitSeconds > 0L) {
+                    Text(
+                        stringResource(R.string.slow_wait_seconds, slowWaitSeconds),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApuBubbleMutedColor,
+                        modifier = Modifier.padding(start = 6.dp),
                     )
                 }
                 // р250: включённый режим объясняем словами - иначе кажется,
@@ -1712,8 +1702,13 @@ fun GroupChatScreen(
     if (showMembers) {
         GroupMembersDialog(
             members = uiState.members,
+            vipNodeIds = uiState.vipNodeIds,
             canView = uiState.group != null && (uiState.group?.memberListVisible == true || iAmGroupAdmin),
             onDismiss = { showMembers = false },
+            onMemberClick = { member ->
+                showMembers = false
+                viewModel.openPeerProfile(member.nodeId, member.displayName)
+            },
             onInvite = {
                 showMembers = false
                 inviteMethodGroup = uiState.group
@@ -2284,7 +2279,7 @@ private fun MessageBubble(
                 .combinedClickable(
                     // В режиме выбора клик отмечает сообщение; иначе - реакции / меню действий.
                     onClick = { if (selectionMode) onToggleSelect() else showReactions = true },
-                    onLongClick = { showMenu = true },
+                    onLongClick = onToggleSelect,
                 ),
             backgroundColor = if (isSosMessage) Color(0xFFC62828)
                 else if (message.isFromMe) messenger.messageBubbleOwn else messenger.messageBubbleOther,
@@ -2412,6 +2407,7 @@ private fun MessageBubble(
                             contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .edgeToEdgeInBubble(8.dp)
                                 .heightIn(max = 240.dp)
                                 .clickable { showFullImage = true },
                         )
@@ -2422,7 +2418,7 @@ private fun MessageBubble(
                     imageUrl != null -> ImagePreview(
                         model = imageUrl,
                         contentDescription = stringResource(R.string.group_message_image),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
+                        modifier = Modifier.fillMaxWidth().edgeToEdgeInBubble(8.dp).heightIn(max = 240.dp),
                     )
                     // Пост из одних фотографий: сами фото - в ленте канала, а
                     // здесь, над комментариями, пузырь не должен быть пустым.
@@ -2459,6 +2455,7 @@ private fun MessageBubble(
                     GroupFileCard(
                         state = fileCard,
                         isFromMe = message.isFromMe,
+                        edgeToEdgeInset = 8.dp,
                         onLongPress = { showMenu = true },
                         // Раунд 211: в точках карточки - весь функционал
                         // сообщения, как у текстовых пузырей.

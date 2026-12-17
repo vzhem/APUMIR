@@ -9,6 +9,11 @@ import com.vladimir.messenger.data.local.dao.FileTransferDao
 import com.vladimir.messenger.data.local.entity.FileTransferEntity
 import com.vladimir.messenger.data.local.entity.SavedItemEntity
 import com.vladimir.messenger.data.repository.SavedItemsRepository
+import com.vladimir.messenger.data.repository.forwardFriendUsernames
+import com.vladimir.messenger.data.group.GroupRepository
+import com.vladimir.messenger.ui.components.ForwardKind
+import com.vladimir.messenger.ui.components.ForwardTarget
+import com.vladimir.messenger.ui.components.ForwardTopic
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +49,7 @@ class SavedViewModel @Inject constructor(
     private val fileTransferRouter: FileTransferRouter,
     private val botApi: com.vladimir.messenger.service.BotApi,
     private val chatRepository: com.vladimir.messenger.data.repository.ChatRepository,
+    private val groupRepository: GroupRepository,
     private val stickerLibrary: com.vladimir.messenger.data.sticker.StickerLibrary,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
@@ -79,20 +85,33 @@ class SavedViewModel @Inject constructor(
     }
 
     fun delete(id: String) {
+        deleteItems(setOf(id))
+    }
+
+    fun deleteItems(ids: Set<String>) {
+        if (ids.isEmpty()) return
         viewModelScope.launch {
-            val item = repository.get(id)
-            repository.delete(id)
-            // Своя копия файла больше не нужна - место освобождаем. Ссылки на
-            // библиотеку гифок (local:gif) не трогаем: гифка живёт в сети.
-            if (item?.transferId?.startsWith("local:doc:") == true) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching {
-                        java.io.File(java.io.File(appContext.filesDir, "saved_files"), item.transferId.removePrefix("local:doc:"))
-                            .delete()
-                    }
+            ids.forEach { id -> deleteSavedItem(id) }
+            _uiState.update { it.copy(message = appContext.getString(R.string.sv_removed)) }
+        }
+    }
+
+    fun clearAll() {
+        deleteItems(_uiState.value.items.map { it.id }.toSet())
+    }
+
+    private suspend fun deleteSavedItem(id: String) {
+        val item = repository.get(id)
+        repository.delete(id)
+        // Удаляется только локальная копия, принадлежащая записи. Полученные
+        // файлы и исходные сообщения остаются на месте.
+        if (item?.transferId?.startsWith("local:doc:") == true) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    java.io.File(java.io.File(appContext.filesDir, "saved_files"), item.transferId.removePrefix("local:doc:"))
+                        .delete()
                 }
             }
-            _uiState.update { it.copy(message = appContext.getString(R.string.sv_removed)) }
         }
     }
 
@@ -171,6 +190,118 @@ class SavedViewModel @Inject constructor(
             }.onFailure {
                 _uiState.update { st -> st.copy(message = appContext.getString(R.string.sv_share_failed)) }
             }
+        }
+    }
+
+    suspend fun forwardTargets(): List<ForwardTarget> {
+        val nicks = chatRepository.forwardFriendUsernames()
+        val friends = chatRepository.forwardFriends().map {
+            ForwardTarget(ForwardKind.FRIEND, it.id, it.contactName, subtitle = nicks[it.contactId].orEmpty())
+        }
+        val groups = groupRepository.forwardGroups().map {
+            ForwardTarget(ForwardKind.GROUP, it.id, it.title, it.isChannel)
+        }
+        return friends + groups
+    }
+
+    suspend fun forwardTopics(groupId: String): List<ForwardTopic> =
+        groupRepository.forwardTopics(groupId).map { ForwardTopic(it.id, it.name, it.iconEmoji) }
+
+    fun forwardSavedItems(items: List<SavedItemEntity>, target: ForwardTarget) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            var success = true
+            items.forEach { item ->
+                if (item.text.isBlank()) return@forEach
+                val label = item.sourceTitle.ifBlank { appContext.getString(R.string.chat_saved) }
+                val body = com.vladimir.messenger.util.ForwardMarker.buildBody(
+                    isGroup = target.kind != ForwardKind.FRIEND,
+                    id = if (target.kind == ForwardKind.FRIEND) "" else target.id,
+                    topicId = target.topicId.orEmpty(),
+                    label = label,
+                    text = item.text,
+                    isChannel = target.isChannel,
+                )
+                val result = if (target.kind == ForwardKind.FRIEND) {
+                    chatRepository.sendMessage(target.id, "", body)
+                } else {
+                    groupRepository.sendMessage(target.id, target.topicId.orEmpty(), body)
+                }
+                if (result.isFailure) success = false
+            }
+            _uiState.update {
+                it.copy(message = appContext.getString(if (success) R.string.sv_forwarded else R.string.toast_forward_failed))
+            }
+        }
+    }
+
+    /** Share/forward a selection as one Android share payload, not one chooser per row. */
+    fun share(items: List<SavedItemEntity>) {
+        when (items.size) {
+            0 -> return
+            1 -> share(items.first())
+            else -> viewModelScope.launch { shareSelection(items) }
+        }
+    }
+
+    private suspend fun shareSelection(items: List<SavedItemEntity>) {
+        val streams = arrayListOf<android.net.Uri>()
+        val captions = mutableListOf<String>()
+        runCatching {
+            items.forEach { item ->
+                if (item.kind == SavedItemsRepository.KIND_FILE) {
+                    val source = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        localFileOf(item) ?: transferOf(item)?.let { fileTransferRouter.receivedFileFor(it) }
+                    }
+                    if (source != null && source.isFile) {
+                        val dir = java.io.File(appContext.cacheDir, "shared").apply { mkdirs() }
+                        val safeName = item.fileName.substringAfterLast('/').ifBlank { "saved_${item.id}" }
+                        val copy = java.io.File(dir, "${item.id}_$safeName")
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            source.copyTo(copy, overwrite = true)
+                        }
+                        streams += androidx.core.content.FileProvider.getUriForFile(
+                            appContext, appContext.packageName + ".fileprovider", copy,
+                        )
+                    } else if (item.text.isNotBlank()) captions += item.text
+                } else {
+                    if (item.photos.isNotBlank()) {
+                        val photoUri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                com.vladimir.messenger.util.PhotoShare.writeShareImage(appContext, item.photoList(), item.id)
+                            }.getOrNull()
+                        }
+                        if (photoUri != null) streams += photoUri
+                    }
+                    if (item.text.isNotBlank()) captions += item.text
+                }
+            }
+            val intent = when {
+                streams.isNotEmpty() -> android.content.Intent(
+                    if (streams.size > 1) android.content.Intent.ACTION_SEND_MULTIPLE else android.content.Intent.ACTION_SEND,
+                ).setType(if (streams.size > 1) "*/*" else "*/*").apply {
+                    if (streams.size > 1) putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, streams)
+                    else putExtra(android.content.Intent.EXTRA_STREAM, streams.first())
+                    if (captions.isNotEmpty()) putExtra(android.content.Intent.EXTRA_TEXT, captions.joinToString("\n\n"))
+                    val clip = android.content.ClipData.newUri(appContext.contentResolver, "Saved items", streams.first())
+                    streams.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
+                    clipData = clip
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                captions.isNotEmpty() -> android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, captions.joinToString("\n\n"))
+                else -> {
+                    _uiState.update { it.copy(message = appContext.getString(R.string.sv_nothing_share)) }
+                    return
+                }
+            }
+            appContext.startActivity(
+                android.content.Intent.createChooser(intent, appContext.getString(R.string.sv_forward_selected))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            _uiState.update { state -> state.copy(message = appContext.getString(R.string.sv_share_failed)) }
         }
     }
 

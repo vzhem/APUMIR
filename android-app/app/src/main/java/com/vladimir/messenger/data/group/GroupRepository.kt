@@ -1461,7 +1461,7 @@ class GroupRepository(
                     wakeOnUnreachable = GroupPushWakePolicy.shouldWakeForMessageText(body),
                 )
             }.onSuccess { report ->
-                Log.i(TAG, "group message id=$messageId fanout=${report.delivered}/${report.attempted}")
+                Log.i(TAG, "group message id=$messageId fanout_accepted=${report.accepted}/${report.attempted}")
             }.onFailure { Log.w(TAG, "group message fanout failed id=$messageId: ${it.message}") }
         }
         // Куски текста и фотографий разлетаются в фоне: до двух десятков
@@ -1618,9 +1618,9 @@ class GroupRepository(
         check(groupDao.setWallpaper(groupId, value, revision) == 1) { "Фон уже изменён. Повторите выбор." }
         var failed = false
         for (packet in GroupWire.buildWallpaper(groupId, revision, value)) {
-            if (!delivery.deliver(groupId, packet, allRecipients(groupId, me)).isFullSuccess) failed = true
+            if (!delivery.deliver(groupId, packet, allRecipients(groupId, me)).allAccepted) failed = true
         }
-        check(!failed) { "Фон сохранён, но не доставлен части участников. Он будет запрошен при открытии чата." }
+        check(!failed) { "Фон сохранён, но отправка не принята для части участников. Он будет запрошен при открытии чата." }
     }
 
     suspend fun requestWallpaper(groupId: String) {
@@ -2070,10 +2070,6 @@ class GroupRepository(
         knownTitle = knownTitle,
     )
 
-    /** Повтор заявки старше решения: её не возрождаем. Без времени - не отбрасываем. */
-    private fun isStaleJoinRequest(requestedAtMs: Long, decidedAtMs: Long?): Boolean =
-        joinRequests.isStaleJoinRequest(requestedAtMs, decidedAtMs)
-
     /** Чужое решение по заявке: обновить свою копию и передать дальше по рою. */
     private suspend fun handleForeignDecision(packet: GroupWire.Packet.JoinDecision, senderId: String) =
         joinRequests.handleForeignDecision(packet, senderId)
@@ -2262,7 +2258,7 @@ class GroupRepository(
         // Кому не доехало — дослать при появлении узла в сети.
         val editEnvelope = GroupWire.buildEdit(groupId, topicIdValue, messageId, wireText)
         GroupEditResend.remember(
-            groupId, editEnvelope, broadcast(groupId, editEnvelope, excludeSelf = true).failed, now,
+            groupId, editEnvelope, broadcast(groupId, editEnvelope, excludeSelf = true).notAccepted, now,
         )
         if (partRows.isNotEmpty()) {
             val senderName = member.displayName
@@ -3486,16 +3482,13 @@ class GroupRepository(
                 val mine = groupDao.getMember(packet.groupId, me) ?: return
                 if (!GroupPermissions.canInvite(mine.role, mine.permissions, 0L)) return
                 val existing = groupDao.getJoinRequest(packet.groupId, senderId)
-                // Одобрен раньше, но уже не участник (вышел или исключён): это новая заявка.
-                // Раньше такая заявка молча пропадала здесь, и владелец её не видел.
-                if (existing != null && existing.status == "APPROVED" &&
-                    groupDao.getMember(packet.groupId, senderId) != null) return
-                // Повтор заявки, поданной ДО решения (телефон абонента досылает старую
-                // заявку из очереди): после отказа или выхода её не возрождаем.
-                if (existing != null && existing.status != "PENDING" &&
-                    isStaleJoinRequest(packet.requestedAtMs, existing.decidedAtMs)) return
+                val rejoin = GroupMembershipTransitions.inspectJoinRequest(
+                    groupDao, packet.groupId, senderId, existing, packet.requestedAtMs,
+                )
+                if (rejoin.ignore) return
+                val priorMember = rejoin.priorMember
                 val group = groupDao.getGroupById(packet.groupId) ?: return
-                val banned = groupDao.getMember(packet.groupId, senderId)?.isBanned == true
+                val banned = priorMember?.isBanned == true
                 if (banned) {
                     Log.i(TAG, "join request dropped: node is banned, node=$senderId")
                     return
@@ -3516,7 +3509,15 @@ class GroupRepository(
 
                 if (admitAtOnce) {
                     admitMember(group, senderId, packet.displayName, packet.slug)
+                    GroupMembershipTransitions.recordAutomaticApproval(
+                        groupDao, packet.groupId, senderId, existing != null, clock(), me,
+                    )
                 } else {
+                    if (rejoin.staleApprovedMember) {
+                        GroupMembershipTransitions.removeStaleMemberForReentry(
+                            groupDao, packet.groupId, senderId,
+                        ) { publishRoster(packet.groupId) }
+                    }
                     groupDao.insertJoinRequest(
                         GroupJoinRequestEntity(
                             groupId = packet.groupId,
@@ -3527,17 +3528,8 @@ class GroupRepository(
                         )
                     )
                     Log.i(TAG, "join request queued group=${packet.groupId} node=$senderId")
-                    // Карточка группы абоненту: он видит название и число участников, а владелец -
-                    // что заявка дошла. Одна отправка, без повторов: заявка всё равно повторяется у абонента.
-                    runCatching {
-                        delivery.deliver(
-                            packet.groupId,
-                            GroupWire.buildJoinInfo(
-                                packet.groupId, senderId, group.title, group.memberCount,
-                                group.isChannel, group.ownerName, group.createdAtMs,
-                            ),
-                            listOf(senderId),
-                        )
+                    GroupMembershipTransitions.sendJoinInfo(groupDao, group, senderId) { envelope ->
+                        delivery.deliver(packet.groupId, envelope, listOf(senderId))
                     }
                 }
             }
@@ -3642,15 +3634,14 @@ class GroupRepository(
                 }
             }
 
+            is GroupWire.Packet.GroupInfoRequest ->
+                infoResync.respondGroupInfoRequest(packet.groupId, senderId, me)
             is GroupWire.Packet.RosterRequest -> {
                 // Отвечают владелец и администраторы: у них состав полный.
-                // Обычный участник не отвечает, чтобы на один запрос не
-                // приходило десять одинаковых списков.
+                // Не рассылать дублирующий полный roster от каждого участника.
                 val member = groupDao.getMember(packet.groupId, me) ?: return
                 if (member.isBanned || !GroupRole.isAdminOrOwner(member.role)) return
-                // `publishRoster` веером обновляет известных участников, а
-                // если запросивший потерялся из локальной таблицы отправителя,
-                // отдельно доставляет ему тот же снимок напрямую.
+                // Обновить состав известным участникам и адресно запросившему.
                 publishRoster(packet.groupId, newcomer = senderId)
                 Log.i(TAG, "roster resent group=${packet.groupId} to=$senderId")
             }
@@ -3727,6 +3718,9 @@ class GroupRepository(
                 }
                 Log.i(TAG, "group info applied group=${packet.groupId} title=${packet.title}")
             }
+
+            is GroupWire.Packet.MemberLeft ->
+                GroupMembershipTransitions.applyMemberLeft(groupDao, senderId, packet)
 
             is GroupWire.Packet.Kick -> {
                 if (packet.nodeId != me) return
@@ -4983,6 +4977,9 @@ class GroupRepository(
         if (member.role == GroupRole.OWNER) {
             return Result.failure(IllegalArgumentException("Владелец не может выйти из группы без передачи прав"))
         }
+        GroupMembershipTransitions.sendMemberLeft(groupId, me) { envelope ->
+            broadcast(groupId, envelope, excludeSelf = true)
+        }
         // Выход убирает строку из главного списка, поэтому освобождаем и
         // закреплённое место на всех зеркалах этой личности.
         com.vladimir.messenger.data.mirror.MirrorHub.publishInboxPin(
@@ -5205,6 +5202,9 @@ class GroupRepository(
      */
     suspend fun requestRoster(groupId: String) = infoResync.requestRoster(groupId)
 
+    /** Запросить свежие имя/описание у владельца, если рассылка обновления была пропущена. */
+    suspend fun requestGroupInfo(groupId: String) = infoResync.requestGroupInfo(groupId)
+
     /**
      * Попросить у владельца список тем (вступивший позже не застал пакеты
      * `TopicCreated` и видит пустой список). Окно частоты — в
@@ -5303,10 +5303,10 @@ class GroupRepository(
         // р229: тень не рассылает (защита от петли) и отдаёт исходящий конверт активному устройству.
         if (com.vladimir.messenger.data.mirror.MirrorHub.isApplyingFrame() &&
             !com.vladimir.messenger.data.mirror.MirrorHub.isActiveDevice()
-        ) return DeliveryReport(attempted = 0, delivered = 0, failed = emptyList())
+        ) return DeliveryReport(attempted = 0, accepted = 0, notAccepted = emptyList())
         if (com.vladimir.messenger.data.mirror.MirrorHub.deliverGroupEnvelope(groupId, envelope)) {
             Log.i(TAG, "group envelope via mirror (тень): " + envelope.take(16))
-            return DeliveryReport(attempted = 1, delivered = 1, failed = emptyList())
+            return DeliveryReport(attempted = 1, accepted = 1, notAccepted = emptyList())
         }
         // р229: синхронизируем собственный конверт со вторым устройством личности.
         com.vladimir.messenger.data.mirror.MirrorHub.publishEnvelope(me, groupId, "", envelope)
@@ -5463,7 +5463,7 @@ class GroupRepository(
             }
         }
 
-        val mergedEntries = GroupWire.mergeRosterEntries(
+        val mergedEntries = GroupRosterMerger.merge(
             beforeEntries,
             packet.entries,
         )

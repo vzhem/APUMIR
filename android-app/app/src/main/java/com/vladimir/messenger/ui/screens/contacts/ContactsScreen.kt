@@ -6,6 +6,7 @@ import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.swipeBack
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import com.vladimir.messenger.ui.components.ApuScrollbar
@@ -79,6 +80,12 @@ fun ContactsScreen(
     val sortOrder by viewModel.sortOrder.collectAsState()
     val vipPeerIds by viewModel.vipPeerIds.collectAsState()
     var vipOnly by rememberSaveable { mutableStateOf(false) }
+    var searchVisible by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    BackHandler(enabled = searchVisible) {
+        searchVisible = false
+        query = ""
+    }
     // In contrast to the address book, a list row also needs the real chat:
     // message preview, time and unread badge live in the chats table.
     val contactChatRows by viewModel.sortedContactChatRows.collectAsState()
@@ -111,17 +118,15 @@ fun ContactsScreen(
                 onSort = viewModel::setSortOrder,
                 onInvite = { showInviteShare = true },
                 onAdd = onAddContactClick,
+                searchVisible = searchVisible,
+                searchQuery = query,
+                onSearchQueryChange = { query = it },
+                onSearchOpen = { searchVisible = true },
+                onSearchClose = { searchVisible = false; query = "" },
             )
         }
     ) { paddingValues ->
         Column(Modifier.fillMaxSize().padding(paddingValues)) {
-            var query by remember { mutableStateOf("") }
-            ApuSearchField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = stringResource(R.string.contacts_search_placeholder),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-            )
             if (vipOnly) {
                 ApuTextAction(label = stringResource(R.string.contacts_vip_clear), onClick = { vipOnly = false },
                     modifier = Modifier.padding(horizontal = 12.dp))
@@ -308,7 +313,7 @@ fun ContactsScreen(
             contactName = contact.displayName,
             groups = viewModel.invitableGroups.collectAsState().value,
             onDismiss = { inviteFor = null },
-            // Отправить прямо в APU: сообщением в чат с этим контактом.
+            // В APU — отдельным приглашением в сообщества, без сообщения в личку.
             onSendInApp = { ids ->
                 inviteFor = null
                 viewModel.sendGroupInvites(contact.id, contact.displayName, ids)

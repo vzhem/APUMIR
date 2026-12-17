@@ -162,6 +162,48 @@ class CallAndCommunityNavigationInstrumentedTest {
         }
     }
 
+    @Test fun channelCommentNotificationBackReturnsToPostFeedThenHome() {
+        lateinit var nav: NavHostController
+        compose.setContent {
+            nav = rememberNavController()
+            NavHost(navController = nav, startDestination = Screen.ChatList.route) {
+                composable(Screen.ChatList.route) { Text("Chats") }
+                composable(
+                    Screen.Channel.route,
+                    arguments = listOf(navArgument("channelId") { type = NavType.StringType }),
+                ) { Text("Channel posts") }
+                composable(
+                    Screen.GroupChat.route,
+                    arguments = listOf(
+                        navArgument("groupId") { type = NavType.StringType },
+                        navArgument("topicId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    ),
+                ) { Text("Post comments") }
+            }
+        }
+        compose.runOnIdle {
+            notificationCommunityRoutes("channel-1", "post-1", isChannel = true).forEach { route ->
+                nav.navigate(route) { launchSingleTop = true }
+            }
+            assertEquals(Screen.GroupChat.route, nav.currentBackStackEntry?.destination?.route)
+            assertEquals("post-1", nav.currentBackStackEntry?.arguments?.getString("topicId"))
+
+            assertTrue(nav.popBackStack())
+            assertEquals(Screen.Channel.route, nav.currentBackStackEntry?.destination?.route)
+            assertEquals("channel-1", nav.currentBackStackEntry?.arguments?.getString("channelId"))
+
+            assertTrue(nav.popBackStack())
+            assertEquals(Screen.ChatList.route, nav.currentBackStackEntry?.destination?.route)
+        }
+    }
+
+    @Test fun groupCommentNotificationKeepsItsExistingSingleScreenRoute() {
+        assertEquals(
+            listOf(Screen.GroupChat.createTopicRoute("group-1", "topic-1")),
+            notificationCommunityRoutes("group-1", "topic-1", isChannel = false),
+        )
+    }
+
     @Test fun unknownDeepLinkStackIsReplacedInsteadOfReturningToDeletedGroup() {
         lateinit var nav: NavHostController
         compose.setContent {

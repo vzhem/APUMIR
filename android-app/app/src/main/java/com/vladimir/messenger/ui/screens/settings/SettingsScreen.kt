@@ -788,6 +788,7 @@ private fun SettingsTabContent(
     var showSyncDialog by remember { mutableStateOf(false) }
     // Раунд 249: подтверждение выхода из APU.
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showDeleteAppDialog by remember { mutableStateOf(false) }
     var muteScope by remember { mutableStateOf<NotificationMuteScope?>(null) }
     var showInvitePrivacyDialog by remember { mutableStateOf(false) }
     var showGlobalResetDialog by remember { mutableStateOf(false) }
@@ -1313,7 +1314,17 @@ private fun SettingsTabContent(
                         icon     = Icons.Default.Logout,
                         title    = stringResource(R.string.settings_logout),
                         subtitle = stringResource(R.string.settings_logout_hint),
-                        onClick  = { showLogoutDialog = true },
+                        onClick  = {
+                            showLogoutDialog = true
+                            viewModel.checkBackupBeforeLogout()
+                        },
+                    )
+                    ApuSettingsDivider()
+                    SettingsItem(
+                        icon = Icons.Default.Delete,
+                        title = stringResource(R.string.settings_delete_app),
+                        subtitle = stringResource(R.string.settings_delete_app_hint),
+                        onClick = { showDeleteAppDialog = true },
                     )
                 }
             }
@@ -1739,41 +1750,15 @@ private fun SettingsTabContent(
         ProfileSyncDialog(onDismiss = { showSyncDialog = false })
     }
 
-    // Раунд 249: подтверждение выхода. Текст честно говорит, что будет со
-    // старым профилем: без «Защиты личности» вернуться в него нельзя.
-    if (showLogoutDialog) {
-        val nick = uiState.protectedNick
-        ApuSettingsDialog(
-            onDismissRequest = { showLogoutDialog = false },
-            icon = { ApuPremiumIconTile(icon = Icons.Default.Logout, size = 34.dp, corner = 10.dp) },
-            title = { Text(stringResource(R.string.settings_logout_title)) },
-            text = {
-                Text(
-                    buildString {
-                        append(
-                            stringResource(R.string.settings_logout_body),
-                        )
-                        append("\n\n")
-                        if (nick.isNullOrBlank()) {
-                            append(
-                                stringResource(R.string.settings_logout_warning),
-                            )
-                        } else {
-                            append(
-                                stringResource(R.string.profile_return_hint, nick),
-                            )
-                        }
-                    },
-                )
-            },
-            confirmButton = {
-                ApuTextAction(label = stringResource(R.string.action_logout), onClick = { viewModel.logout() }, danger = true)
-            },
-            dismissButton = {
-                ApuTextAction(label = stringResource(R.string.action_cancel), onClick = { showLogoutDialog = false })
-            },
-        )
-    }
+    SettingsExitDialogs(
+        showLogoutDialog = showLogoutDialog,
+        onLogoutDismiss = { showLogoutDialog = false },
+        showDeleteAppDialog = showDeleteAppDialog,
+        onDeleteAppDismiss = { showDeleteAppDialog = false },
+        uiState = uiState,
+        viewModel = viewModel,
+        onProfileBackupClick = onProfileBackupClick,
+    )
 
     if (showAddrBookDialog) {
         ApuSettingsDialog(

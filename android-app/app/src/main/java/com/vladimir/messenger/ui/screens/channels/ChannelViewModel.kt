@@ -804,6 +804,14 @@ class ChannelViewModel @Inject constructor(
         _uiState.update { it.copy(selectedPostIds = emptySet()) }
     }
 
+    /** Remove a selected post only from this device's view. */
+    fun deleteMessageForMe(messageId: String) {
+        viewModelScope.launch {
+            runCatching { groupRepository.deleteMessageForMe(channelId, messageId) }
+                .onFailure { error -> _uiState.update { it.copy(error = error.message) } }
+        }
+    }
+
     suspend fun countAuthorMessages(authorId: String): Int =
         groupRepository.countMessagesByAuthor(channelId, authorId)
 

@@ -80,6 +80,20 @@ fun FileTransferBubble(
     val messenger = com.vladimir.messenger.ui.theme.LocalMessengerColors.current
     val background = if (isFromMe) messenger.messageBubbleOwn else messenger.messageBubbleOther
     val bubbleTextColor = if (isFromMe) messenger.messageBubbleOwnText else messenger.messageBubbleOtherText
+    // Кружок — обычный зашифрованный MP4 с устойчивой меткой в имени.
+    val isVideoNote = remember(transfer.displayName) { com.vladimir.messenger.util.VideoNote.isVideoNote(transfer.displayName) }
+    if (isVideoNote && previewFile != null) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .swipeToReply(enabled = onSwipeReply != null) { onSwipeReply?.invoke() },
+            contentAlignment = if (isFromMe) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+            VideoNoteBubble(file = previewFile, onLongPress = onLongPress)
+        }
+        return
+    }
     // Голосовое (имя файла несёт волну): проигрыватель и меню, когда локальная копия есть.
     val voiceInfo = remember(transfer.displayName) { com.vladimir.messenger.util.VoiceNote.parse(transfer.displayName) }
     if (voiceInfo != null && previewFile != null) {
@@ -125,11 +139,13 @@ fun FileTransferBubble(
         // подложки пузыря; остаётся только анимированная картинка.
         val stickerFloat = previewFile != null && (
             transfer.displayName.startsWith(com.vladimir.messenger.data.file.STICKER_FILE_PREFIX, ignoreCase = true) ||
-                transfer.displayName.lowercase().endsWith(".webp")
+                transfer.displayName.lowercase().endsWith(".webp") ||
+                transfer.displayName.lowercase().endsWith(".webm")
             )
         val contentColor = if (stickerFloat) MaterialTheme.colorScheme.onBackground else bubbleTextColor
         Column(
             modifier = Modifier
+                .widthIn(max = 340.dp)
                 .then(
                     if (stickerFloat) Modifier
                     else Modifier.apuBubbleSurface(color = background)
@@ -203,7 +219,9 @@ fun FileTransferBubble(
                     contentDescription = transfer.displayName,
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                     modifier = Modifier
-                        .sizeIn(maxWidth = 340.dp, maxHeight = 320.dp)
+                        .fillMaxWidth()
+                        .sizeIn(maxWidth = 340.dp, maxHeight = 360.dp)
+                        .aspectRatio(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .combinedClickable(
                             onClick = { showFullImage = true },
@@ -233,6 +251,8 @@ fun FileTransferBubble(
                             contentDescription = transfer.displayName,
                             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                             modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (stickerFloat) Modifier else Modifier.edgeToEdgeInBubble(12.dp))
                                 .sizeIn(maxWidth = 340.dp, maxHeight = 320.dp)
                                 .aspectRatio(ratio.coerceIn(0.4f, 3f))
                                 .clip(RoundedCornerShape(12.dp))
@@ -251,7 +271,9 @@ fun FileTransferBubble(
                         contentDescription = transfer.displayName,
                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                         modifier = Modifier
-                            .sizeIn(maxWidth = 340.dp, maxHeight = 320.dp)
+                            .fillMaxWidth()
+                            .then(if (stickerFloat) Modifier else Modifier.edgeToEdgeInBubble(12.dp))
+                            .sizeIn(maxWidth = 340.dp, maxHeight = if (stickerFloat) 360.dp else 320.dp)
                             .aspectRatio(ratio.coerceIn(0.4f, 3f))
                             .clip(RoundedCornerShape(12.dp))
                             .combinedClickable(
@@ -331,7 +353,7 @@ fun FileTransferBubble(
                 }
                 Spacer(modifier = Modifier.padding(2.dp))
             }
-            if (!(previewBitmap != null && isImage)) {
+            if (!(stickerFloat && isSticker)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = iconFor(transfer.mediaType),

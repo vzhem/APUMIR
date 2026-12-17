@@ -16,19 +16,17 @@ import com.vladimir.messenger.ui.components.ForwardTopicPickerDialog
 import com.vladimir.messenger.ui.components.sendForwardToMany
 
 /**
- * Пересылка сообщения лички внутрь APU: друзья — флажками сразу
- * нескольким, группы/каналы — по одному с выбором темы/поста вторым
- * шагом. Вынесено из ChatDetailScreen без смены одиночного поведения:
- * файл упёрся в потолок размера, а правило репозитория — новый код рядом
- * отдельным файлом.
+ * Пересылка одного или нескольких сообщений лички внутри APU: друзья —
+ * флажками сразу нескольким, группы/каналы — по одному с выбором темы/поста
+ * вторым шагом. Вынесено из ChatDetailScreen, чтобы не раздувать экран.
  */
 @Composable
 fun ChatForwardFlow(
-    message: Message,
+    messages: List<Message>,
     sourceLabel: String,
     loadTargets: suspend () -> List<ForwardTarget>,
     loadTopics: suspend (String) -> List<ForwardTopic>,
-    onSend: (ForwardTarget, (Boolean) -> Unit) -> Unit,
+    onSend: (List<Message>, ForwardTarget, (Boolean) -> Unit) -> Unit,
     onSent: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -38,7 +36,7 @@ fun ChatForwardFlow(
     var fPicked by remember { mutableStateOf<ForwardTarget?>(null) }
     var fTopics by remember { mutableStateOf<List<ForwardTopic>>(emptyList()) }
     var fTopicsLoading by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(message.id) {
+    androidx.compose.runtime.LaunchedEffect(messages.map { it.id }) {
         fTargets = loadTargets()
         fLoading = false
     }
@@ -60,7 +58,7 @@ fun ChatForwardFlow(
                 // Запасной одиночный путь: в мульти-режиме тап по другу
                 // только переключает флажок, отправка — через onPickMany.
                 onDismiss()
-                onSend(target) { ok -> if (ok) onSent() else failed() }
+                onSend(messages, target) { ok -> if (ok) onSent() else failed() }
             } else {
                 fPicked = target
             }
@@ -68,7 +66,9 @@ fun ChatForwardFlow(
         multiFriends = true,
         onPickMany = { picked ->
             onDismiss()
-            sendForwardToMany(picked, onSend) { ok -> if (ok) onSent() else failed() }
+            sendForwardToMany(picked, { target, callback -> onSend(messages, target, callback) }) { ok ->
+                if (ok) onSent() else failed()
+            }
         },
     )
     fPicked?.let { target ->
@@ -81,10 +81,40 @@ fun ChatForwardFlow(
             onPick = { topic ->
                 fPicked = null
                 onDismiss()
-                onSend(target.copy(topicId = topic.id, topicTitle = topic.name)) { ok ->
+                onSend(messages, target.copy(topicId = topic.id, topicTitle = topic.name)) { ok ->
                     if (ok) onSent() else failed()
                 }
             },
         )
     }
+}
+
+/** Send each selected source item as its own message to one in-app target. */
+internal fun sendSelectedMessagesToTarget(
+    messages: List<Message>,
+    target: ForwardTarget,
+    sendOne: (String, String, ForwardTarget, (Boolean) -> Unit) -> Unit,
+    onDone: (Boolean) -> Unit,
+) {
+    if (messages.isEmpty()) {
+        onDone(false)
+        return
+    }
+    var index = 0
+    var failed = false
+    fun sendNext() {
+        val message = messages.getOrNull(index++)
+        if (message == null) {
+            onDone(!failed)
+            return
+        }
+        val content = com.vladimir.messenger.util.ForwardMarker.stripHeader(
+            com.vladimir.messenger.util.QuietMessage.strip(message.content),
+        )
+        sendOne(content, message.id, target) { sent ->
+            if (!sent) failed = true
+            sendNext()
+        }
+    }
+    sendNext()
 }

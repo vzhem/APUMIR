@@ -2,6 +2,7 @@ package com.vladimir.messenger.ui.screens.chat
 
 import android.util.Log
 import com.vladimir.messenger.R
+import com.vladimir.messenger.util.localizedChatPreview
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -407,7 +408,7 @@ class ChatListViewModel @Inject constructor(
             InboxGroup(
                 id = g.id,
                 title = g.title,
-                preview = g.lastMessagePreview,
+                preview = appContext.localizedChatPreview(g.lastMessagePreview),
                 timeMs = g.lastMessageAtMs,
                 unreadCount = g.unreadCount,
                 memberCount = g.memberCount,
@@ -426,7 +427,7 @@ class ChatListViewModel @Inject constructor(
         id = id,
         contactId = contactId,
         contactName = contactName,
-        lastMessage = lastMessage,
+        lastMessage = appContext.localizedChatPreview(lastMessage),
         lastMessageTime = lastMessageTime,
         unreadCount = unreadCount,
         isContactOnline = isContactOnline,
@@ -455,7 +456,6 @@ class ChatListViewModel @Inject constructor(
             snap.section in sections -> snap.section
             else -> InboxSection.All
         }
-
         // р249: архив из общих разделов убран - он живёт в своей вкладке.
         // Поиск при этом ищет и там: иначе убранный чат нельзя было бы найти.
         val showArchived = query.isNotBlank()

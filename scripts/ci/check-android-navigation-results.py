@@ -59,6 +59,8 @@ EXPECTED = {
         "returnBannerCoversOnlyLiveCallPhasesAndNotTheCallScreen",
         "leavingCommunityReturnsToCommunitiesOrFallsBackToChats",
         "leavingCommunityWithoutNormalRootDoesNotRevealTheDeletedGroup",
+        "channelCommentNotificationBackReturnsToPostFeedThenHome",
+        "groupCommentNotificationKeepsItsExistingSingleScreenRoute",
         "unknownDeepLinkStackIsReplacedInsteadOfReturningToDeletedGroup",
     },
 }

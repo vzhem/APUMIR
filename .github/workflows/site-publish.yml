@@ -261,7 +261,14 @@ jobs:
             echo "::notice::Секреты FTP не заданы — уборка корня пропущена."
             exit 0
           fi
-          python3 scripts/release/ftp_cleanup.py
+          # Это только удаление старых копий из FTP-корня; публикация живёт
+          # в /downloads и отдельно проверяется по HTTP. Ошибка в корне не
+          # должна блокировать безопасную staged-загрузку: если соединение,
+          # доступ или rename в /downloads тоже неисправны, обязательный шаг
+          # Upload to apu.clan.su всё равно упадёт, не заменив старые файлы.
+          if ! python3 scripts/release/ftp_cleanup.py; then
+            echo "::warning::Очистка FTP-корня не удалась; продолжаю обновление /downloads с обязательной HTTP-проверкой."
+          fi
 
       - name: Upload to apu.clan.su via FTP
         if: steps.tag.outputs.SKIP != '1'
