@@ -24,6 +24,8 @@ object MqttLinkText {
         val connAckAgoSec: Int?,
         val errorAgoSec: Int?,
         val errorText: String,
+        /** Резервный путь из хвоста строки ядра: «wss/ready», «public_tcp/starting»… */
+        val secondary: String? = null,
     ) {
         /** Связь подтверждена, и после неё ошибок не было. */
         val connected: Boolean
@@ -32,10 +34,23 @@ object MqttLinkText {
         /** Связь была, но позже сорвалась: сейчас переподключаемся сами. */
         val droppedAfterConnect: Boolean
             get() = connAckAgoSec != null && errorAgoSec != null && errorAgoSec < connAckAgoSec
+
+        /**
+         * Держит ли телефон общий путь с остальным роем.
+         *
+         * Общий брокер — наш relay (WSS): публичные брокеры независимы и топики
+         * между ними не пересылаются. Значит общий путь есть, только когда
+         * основной канал — relay или резерв на relay готов. `same_as_primary`
+         * — это дубль основного (основной уже relay), он тоже общий.
+         */
+        val hasCommonRelay: Boolean
+            get() = secondary == "wss/ready" || secondary == "wss/same_as_primary" ||
+                (secondary == null && path.contains("relay"))
     }
 
     private val connAckRegex = Regex("ConnAck (\\d+) с назад")
     private val errorRegex = Regex(", ошибка (\\d+) с назад: (.+)$")
+    private val secondaryRegex = Regex("mqtt_secondary=([a-z_]+/[a-z_]+)")
 
     /** Разбор; null — если строка не начинается с «MQTT: » или режим пуст. */
     fun parse(raw: String): State? {
@@ -45,8 +60,20 @@ object MqttLinkText {
         val connAckSec = connAckRegex.find(body)?.groupValues?.get(1)?.toIntOrNull()
         val errMatch = errorRegex.find(body)
         val errSec = errMatch?.groupValues?.get(1)?.toIntOrNull()
-        val errText = errMatch?.groupValues?.get(2)?.trim().orEmpty()
-        return State(path = path, connAckAgoSec = connAckSec, errorAgoSec = errSec, errorText = errText)
+        // Хвост « · mqtt_secondary=…» — это резерв, а не текст ошибки: раньше
+        // он прилипал к ошибке и в отчёте читался как её часть.
+        val errText = errMatch?.groupValues?.get(2)
+            ?.replace(secondaryRegex, "")
+            ?.trim()
+            .orEmpty()
+        val secondary = secondaryRegex.find(body)?.groupValues?.get(1)
+        return State(
+            path = path,
+            connAckAgoSec = connAckSec,
+            errorAgoSec = errSec,
+            errorText = errText,
+            secondary = secondary,
+        )
     }
 
     /** Человекочитаемая строка целиком; пусто = экран покажет сырую строку ядра. */
@@ -63,6 +90,24 @@ object MqttLinkText {
             else -> "🟡 Подключаемся…"
         }
         return "$head · ${state.path}"
+    }
+
+    /**
+     * Строка про общий брокер — сразу видно, может ли телефон общаться с роем.
+     *
+     * Общий брокер — наш relay. Публичные брокеры независимы, и если резерв не
+     * держит relay, телефон физически не обменяется кадрами с теми, кто сидит
+     * только на relay (отчёты 2026-11-25 и 2026-12-18). null — строка не
+     * разобрана.
+     */
+    fun commonBrokerLine(raw: String): String? {
+        val state = parse(raw) ?: return null
+        val reserve = state.secondary ?: "неизвестно"
+        return if (state.hasCommonRelay) {
+            "общий брокер: есть · основной ${state.path}, резерв $reserve"
+        } else {
+            "общий брокер: НЕТ · основной ${state.path}, резерв $reserve"
+        }
     }
 
     /**

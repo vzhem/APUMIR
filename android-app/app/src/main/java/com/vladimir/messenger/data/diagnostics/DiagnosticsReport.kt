@@ -1049,6 +1049,10 @@ object DiagnosticsReport {
             if (parsed.errorText.isNotBlank()) {
                 appendLine("last_error=${MqttLinkText.humanError(parsed.errorText)} (${parsed.errorText.take(120)})")
             }
+            // Общий брокер — relay: без него телефон на публичном TCP не
+            // обменяется кадрами с телефоном на relay (разные брокеры).
+            appendLine("secondary=${parsed.secondary ?: "нет данных"}")
+            appendLine(MqttLinkText.commonBrokerLine(facts.mqttLine) ?: "общий брокер: нет данных")
             appendLine("raw=${facts.mqttLine}")
         }
         appendLine()

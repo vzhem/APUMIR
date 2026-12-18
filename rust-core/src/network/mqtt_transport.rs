@@ -1064,15 +1064,12 @@ impl MqttTransport {
             } else {
                 format!("p2pm_emqx_{suffix}")
             };
-            // When ordinary TCP fallback already selected the old public
-            // secondary, replace its duplicate connection with WSS. Preserve
-            // the old distinct TCP secondary, proxy, custom and pairing paths.
-            // WSS-primary sessions do not gain a new plaintext public broker.
-            let primary_is_shared_public = !wss_bridge
-                && chosen_host.eq_ignore_ascii_case(SECONDARY_BROKER_HOST)
-                && chosen_port == SECONDARY_BROKER_PORT;
+            // Резерв обычной сессии — всегда наш relay (WSS): это единственный
+            // брокер, общий для всех телефонов. Свой брокер, прокси и парные
+            // сессии сохраняют прежний отдельный публичный TCP-резерв.
+            // WSS-primary не получает новый plaintext public broker.
             let secondary_wss = secondary_path(
-                wss_bridge, primary_is_shared_public, own_is_first, has_proxy, ephemeral_client_id,
+                wss_bridge, own_is_first, has_proxy, ephemeral_client_id,
             ) == SecondaryPath::Wss;
             let (secondary_host, secondary_port) = if secondary_wss {
                 (WSS_BRIDGE_URL.to_string(), WSS_BRIDGE_PORT)
