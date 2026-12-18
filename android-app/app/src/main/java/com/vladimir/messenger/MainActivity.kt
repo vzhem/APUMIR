@@ -655,18 +655,22 @@ class MainActivity : ComponentActivity() {
 
                                 lifecycleScope.launch {
                                     val result = contactRepo.addContact(displayName, nodeId)
+                                    val alreadyExists =
+                                        result.exceptionOrNull()?.message == "Contact already exists"
                                     if (result.isSuccess) {
                                         Log.i("MainActivity", "Contact added: $displayName")
-                                        // Короткая ссылка токен не несёт: просим
-                                        // подпись у пригласившего (tokq), иначе
-                                        // ранг не начислится. Тот же путь, что и
-                                        // в AddContactViewModel.requestReferralToken.
-                                        if (!inviteHasToken) {
-                                            entryPoint.referralAttributionSender()
-                                                .requestToken(nodeId)
-                                        }
-                                    } else {
+                                    } else if (!alreadyExists) {
                                         Log.e("MainActivity", "Failed to add contact: ${result.exceptionOrNull()?.message}")
+                                    }
+                                    // Короткая ссылка токен не несёт: просим
+                                    // подпись у пригласившего (tokq), иначе
+                                    // ранг не начислится. Тот же путь, что и
+                                    // в AddContactViewModel.requestReferralToken;
+                                    // повторное открытие ссылки чинит и контакт,
+                                    // добавленный раньше без атрибуции.
+                                    if (!inviteHasToken && (result.isSuccess || alreadyExists)) {
+                                        entryPoint.referralAttributionSender()
+                                            .requestToken(nodeId)
                                     }
                                 }
                             },
