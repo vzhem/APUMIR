@@ -104,7 +104,11 @@ internal object DurableStorySender {
             if (woken > 0) {
                 OperationalDiagnostics.tracker.count(OperationalCounter.STORY_PRESENCE_WAKE, woken.toLong())
             }
-            if (expired > 0 || woken > 0) save()
+            // Появление собеседника возвращает и те записи, что уже упёрлись в
+            // потолок прямых попыток: иначе пакет остался бы ждать конца суток,
+            // пока получатель в сети.
+            val reset = if (wakePeer.isNullOrBlank()) 0 else queue.resetForPresence(wakePeer, ownId, now)
+            if (woken > 0 || reset > 0) save()
             queue.due(now, ownId)
         }
         // At most 16 packets per service pump, fair rotation across recipients.
