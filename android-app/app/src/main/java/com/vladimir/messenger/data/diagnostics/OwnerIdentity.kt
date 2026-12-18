@@ -53,15 +53,18 @@ object OwnerIdentity {
 
     /**
      * Чистая сборка ярлыка — без Android, поэтому проверяется JVM-тестом.
-     * Порядок фиксирован: имя, ник, позывной; пустые части пропускаются.
+     * Порядок фиксирован: ник, имя, позывной; пустые части пропускаются.
+     * Ник первым — именно по нему владелец различает телефоны («server7»,
+     * «server67», «server3»), а имя может быть ФИО и само по себе не отличить.
+     * Если имя совпадает с ником, оно не дублируется.
      */
     fun compose(displayName: String?, username: String?, nodeId: String?): String? {
         val name = displayName?.trim().orEmpty()
         val user = username?.trim()?.trimStart('@')?.trim().orEmpty()
         val callsign = ProfileCallsign.withPrefix(nodeId?.trim().orEmpty())
         val parts = mutableListOf<String>()
-        if (name.isNotEmpty()) parts += name
         if (user.isNotEmpty()) parts += "@$user"
+        if (name.isNotEmpty() && !name.equals(user, ignoreCase = true)) parts += name
         if (callsign != null) parts += "позывной $callsign"
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
