@@ -4,6 +4,7 @@ import com.vladimir.messenger.service.resolveUpdateCheckOutcome
 import com.vladimir.messenger.service.shouldTryRelayFallback
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
