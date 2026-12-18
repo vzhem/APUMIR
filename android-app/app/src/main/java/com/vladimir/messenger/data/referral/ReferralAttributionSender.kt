@@ -61,6 +61,52 @@ class ReferralAttributionSender @Inject constructor(
     suspend fun sendPending(chatId: String, contactId: String): Boolean =
         withContext(Dispatchers.IO) { sendPendingOnIo(chatId, contactId) }
 
+    /**
+     * Запросить подписанный токен приглашения у только что добавленного
+     * контакта (пакет tokq). Нужно для короткой ссылки `apu://`, которая
+     * токен не несёт: без этого запроса пригласивший не ответит подписью,
+     * и ранг не начислится. Для ссылки с токеном запрос не нужен — атрибуция
+     * уже сохранена и уйдёт на первом сообщении.
+     *
+     * Вызов ядра блокирующий (QUIC до 10 с), поэтому выполняется на IO.
+     * Одноразовый: если пригласивший офлайн, ядро ставит пакет в
+     * офлайн-очередь и доставит при его появлении.
+     *
+     * @return true, если пакет ушёл транспортом (или встал в офлайн-очередь).
+     */
+    suspend fun requestToken(contactId: String): Boolean =
+        withContext(Dispatchers.IO) { requestTokenOnIo(contactId) }
+
+    private fun requestTokenOnIo(contactId: String): Boolean {
+        return try {
+            val me = ReferralWire.canonicalNodeId(RustBridge.nodeId())
+            if (me == null) {
+                Log.w(TAG, "token request skipped: own node id unavailable")
+                return false
+            }
+            if (me.equals(contactId, ignoreCase = true)) {
+                // Своя же ссылка (отсканировали собственный QR).
+                return false
+            }
+            val request = ReferralWire.buildTokenRequest(me) ?: return false
+            val sent = RustBridge.sendMessage(
+                UUID.randomUUID().toString(),
+                "referral",
+                contactId,
+                request,
+            )
+            if (sent) {
+                Log.i(TAG, "token request sent to $contactId")
+            } else {
+                Log.i(TAG, "token request to $contactId queued offline")
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "token request failed for $contactId: ${e.message}")
+            false
+        }
+    }
+
     private fun sendPendingOnIo(chatId: String, contactId: String): Boolean {
         val app = context.applicationContext
         return try {

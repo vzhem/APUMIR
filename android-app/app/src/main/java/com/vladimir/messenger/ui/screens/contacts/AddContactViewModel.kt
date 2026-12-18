@@ -524,19 +524,11 @@ class AddContactViewModel @Inject constructor(
         fingerprint: String,
     ) {
         if (!parsedInvite?.referralToken.isNullOrBlank()) return
-        val me = ReferralWire.canonicalNodeId(RustBridge.nodeId()) ?: return
-        if (me.equals(fingerprint, ignoreCase = true)) return
-        val request = ReferralWire.buildTokenRequest(me) ?: return
-        // Вызов ядра блокирующий (QUIC до 10 с) - не с главного потока.
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                RustBridge.sendMessage(
-                    java.util.UUID.randomUUID().toString(),
-                    "referral",
-                    fingerprint,
-                    request,
-                )
-            }.onFailure { Log.w(TAG, "token request failed: ${it.message}") }
+        // Отправка - в ReferralAttributionSender.requestToken: тот же путь
+        // использует диалог открытия ссылки в MainActivity, чтобы тап по
+        // присланной ссылке тоже поднимал ранг пригласившего.
+        viewModelScope.launch {
+            referralAttribution.requestToken(fingerprint)
         }
     }
 }

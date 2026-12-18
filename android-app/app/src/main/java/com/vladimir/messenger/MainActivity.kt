@@ -83,6 +83,8 @@ interface MainActivityEntryPoint {
     /** Рассылка своего ранга собеседникам (знак VIP у имени). */
     fun heartGameNetwork(): com.vladimir.messenger.data.heartgame.HeartGameNetwork
     fun peerRankBroadcaster(): com.vladimir.messenger.data.rank.PeerRankBroadcaster
+    /** Запрос подписанного токена приглашения (пакет tokq) после добавления по ссылке. */
+    fun referralAttributionSender(): com.vladimir.messenger.data.referral.ReferralAttributionSender
 }
 
 @AndroidEntryPoint
@@ -134,6 +136,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private var pendingContactInfo by mutableStateOf<Triple<String, String, String>?>(null)
+
+    /**
+     * Несла ли открытая ссылка подписанный токен приглашения. Короткая ссылка
+     * `apu://` токен не несёт: после добавления контакта нужно запросить его
+     * у пригласившего (tokq), иначе ранг не начислится.
+     */
+    private var pendingInviteHasToken by mutableStateOf(false)
 
     /** Ссылка-приглашение в группу: сначала спрашиваем разрешение, потом ведём в «Группы». */
     private var pendingGroupInviteLink by mutableStateOf<String?>(null)
@@ -391,6 +400,9 @@ class MainActivity : ComponentActivity() {
             }
             lastHandledInviteUri = rawUri
             Log.i("MainActivity", "Verified referral link accepted")
+            // Токен в ссылке есть и проверен: атрибуция уже сохранена,
+            // запрос tokq не нужен.
+            pendingInviteHasToken = true
             resolveInviteContact(pending.inviterNodeId, null, null)
             return
         }
@@ -408,6 +420,7 @@ class MainActivity : ComponentActivity() {
         // отправленного сообщения (ChatRepository -> ReferralAttributionSender).
         rememberReferralToken(invite.nodeId, invite.referralToken)
         Log.i("MainActivity", "Legacy contact invite accepted")
+        pendingInviteHasToken = !invite.referralToken.isNullOrBlank()
         resolveInviteContact(invite.nodeId, invite.publicKey, invite.displayName)
     }
 
@@ -454,6 +467,7 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             rememberReferralToken(invite.nodeId, invite.referralToken)
+            pendingInviteHasToken = !invite.referralToken.isNullOrBlank()
             resolveInviteContact(invite.nodeId, invite.publicKey, invite.displayName)
         }
     }
@@ -617,7 +631,7 @@ class MainActivity : ComponentActivity() {
                 
                 if (pendingContact != null) {
                     ApuSettingsDialog(
-                        onDismissRequest = { pendingContactInfo = null },
+                        onDismissRequest = { pendingContactInfo = null; pendingInviteHasToken = false },
                         title = { androidx.compose.material3.Text("Добавить контакт?") },
                         text = {
                             androidx.compose.material3.Text(
@@ -629,7 +643,9 @@ class MainActivity : ComponentActivity() {
                                 label = "Добавить",
                                 onClick = {
                                 val (nodeId, publicKey, displayName) = pendingContact
+                                val inviteHasToken = pendingInviteHasToken
                                 pendingContactInfo = null
+                                pendingInviteHasToken = false
 
                                 val entryPoint = EntryPointAccessors.fromApplication(
                                     applicationContext,
@@ -641,6 +657,14 @@ class MainActivity : ComponentActivity() {
                                     val result = contactRepo.addContact(displayName, nodeId)
                                     if (result.isSuccess) {
                                         Log.i("MainActivity", "Contact added: $displayName")
+                                        // Короткая ссылка токен не несёт: просим
+                                        // подпись у пригласившего (tokq), иначе
+                                        // ранг не начислится. Тот же путь, что и
+                                        // в AddContactViewModel.requestReferralToken.
+                                        if (!inviteHasToken) {
+                                            entryPoint.referralAttributionSender()
+                                                .requestToken(nodeId)
+                                        }
                                     } else {
                                         Log.e("MainActivity", "Failed to add contact: ${result.exceptionOrNull()?.message}")
                                     }
@@ -649,7 +673,7 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         dismissButton = {
-                            ApuTextAction(label = "Отмена", onClick = { pendingContactInfo = null })
+                            ApuTextAction(label = "Отмена", onClick = { pendingContactInfo = null; pendingInviteHasToken = false })
                         }
                     )
                 }
