@@ -682,7 +682,7 @@ object DiagnosticsReport {
         journal: List<DiagnosticsJournalEntry>,
         logcat: List<String>,
     ): String = buildString {
-        appendLine("APU · Логи программы ($SCHEMA)")
+        appendLine("APU · Логи программы ($SCHEMA) — это ${facts.device}")
         appendLine("Создан: ${stamp(facts.createdAtMs)}")
         appendLine(
             "Сессия программы: с ${clock(facts.sessionStartedAtMs)} " +
