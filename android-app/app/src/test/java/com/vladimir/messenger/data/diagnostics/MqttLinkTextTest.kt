@@ -132,7 +132,7 @@ class MqttLinkTextTest {
             MqttLinkText.parse("MQTT: tcp broker.example:1883, ConnAck 12 с назад · mqtt_secondary=wss/backoff"),
         )
         assertEquals("wss/backoff", old.secondary)
-        assertEquals(null, old.secondaryReason)
+        assertNull(old.secondaryReason)
         assertEquals("нет данных", MqttLinkText.humanSecondaryReason(old.secondaryReason))
     }
 

@@ -308,10 +308,18 @@ class SettingsStyleTest(unittest.TestCase):
             # сырое значение переключателя (иначе «Системная» уезжала в светлую).
             "ThemeModeHolder.set(context, mode)", "WallpaperHolder.set(context, uri.toString())",
             "viewModel::onProxyTunnelToggle", "viewModel::onRestartEngine", "SwarmSettings.set(context, mode)",
-            "StorageSettings", "showSyncDialog = true", "ProfileSyncDialog(onDismiss", "viewModel.logout()",
+            "StorageSettings", "showSyncDialog = true", "ProfileSyncDialog(onDismiss",
+            # Раунд 249: выход из профиля шёл прямо из строки настроек
+            # (`viewModel.logout()`), теперь сначала открывается окно с проверкой
+            # резервной копии. Экран зовёт вынесенный диалог, а `logout()` живёт в
+            # нём — проверяем обе половины, иначе гейт снова отстал от проводки.
+            "SettingsExitDialogs(",
             "onIdentityBackupClick", "onProfileBackupClick", "onMtProxyClick", "onPeerRatingClick",
         ):
             self.assertIn(event, text)
+        exit_dialogs = source("screens/settings/SettingsExitDialogs.kt")
+        self.assertIn("viewModel.logout()", exit_dialogs)
+        self.assertIn("onLogoutDismiss", exit_dialogs)
 
     def test_touch_layout_and_accessibility_are_not_tiny_fixed_rows(self):
         shared = source("components/ApuSettingsUi.kt")
@@ -582,10 +590,20 @@ class SettingsStyleTest(unittest.TestCase):
         self.assertIn("onAntiRatingClick", peer_sheet)
         group_chat = source("screens/groups/GroupChatScreen.kt")
         self.assertIn("ApuMessageModerationDialog(", group_chat)
-        self.assertIn("PeerProfileSheet(", group_chat)
+        # Карточка собеседника вынесена из экранов в свои диалоги: экран зовёт
+        # диалог, диалог — `PeerProfileSheet`. Проверяем обе половины.
+        self.assertIn("GroupPeerProfileDialog(", group_chat)
+        self.assertIn(
+            "PeerProfileSheet(",
+            source("screens/groups/GroupPeerProfileDialog.kt"),
+        )
         channel_screen = source("screens/channels/ChannelScreen.kt")
         self.assertIn("ApuMessageModerationDialog(", channel_screen)
-        self.assertIn("PeerProfileSheet(", channel_screen)
+        self.assertIn("ChannelPeerProfileDialog(", channel_screen)
+        self.assertIn(
+            "PeerProfileSheet(",
+            source("screens/channels/ChannelPeerProfileDialog.kt"),
+        )
 
 
 if __name__ == "__main__":
