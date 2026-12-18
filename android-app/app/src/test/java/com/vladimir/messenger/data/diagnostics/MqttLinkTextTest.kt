@@ -108,14 +108,30 @@ class MqttLinkTextTest {
     }
 
     @Test
-    fun relayPrimaryKeepsCommonBrokerEvenWithoutReserve() {
-        val raw = "MQTT: наш брокер на relay-домене (единый рой), ConnAck 2 с назад · " +
-            "mqtt_secondary=wss/same_as_primary"
+    fun relayPrimaryKeepsCommonBrokerEvenWithPublicReserve() {
+        // Основной канал — relay, резерв — общий публичный брокер (разводка
+        // «оба общих брокера»). Relay уже удержан основным каналом, поэтому
+        // общий брокер есть, хотя резерв передатчиком не является.
+        val raw = "MQTT: наш брокер на relay-домене (прямые брокеры не ответили), " +
+            "ConnAck 2 с назад · mqtt_secondary=public_tcp/starting"
         val state = requireNotNull(MqttLinkText.parse(raw))
 
-        assertEquals("wss/same_as_primary", state.secondary)
+        assertEquals("public_tcp/starting", state.secondary)
+        assertTrue(state.primaryIsRelay)
         assertTrue(state.hasCommonRelay)
         assertTrue(MqttLinkText.commonBrokerLine(raw)!!.contains("общий брокер: есть"))
+    }
+
+    @Test
+    fun relayPrimaryWithoutSecondaryTailStillCommon() {
+        // Старые сборки не присылают хвост mqtt_secondary: режим всё равно
+        // говорит, что основной канал — наш relay-домен.
+        val raw = "MQTT: наш брокер на relay-домене (единый рой), ConnAck 2 с назад"
+        val state = requireNotNull(MqttLinkText.parse(raw))
+
+        assertNull(state.secondary)
+        assertTrue(state.primaryIsRelay)
+        assertTrue(state.hasCommonRelay)
     }
 
     @Test

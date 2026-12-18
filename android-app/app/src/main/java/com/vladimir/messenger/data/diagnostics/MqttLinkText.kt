@@ -26,6 +26,8 @@ object MqttLinkText {
         val errorText: String,
         /** Резервный путь из хвоста строки ядра: «wss/ready», «public_tcp/starting»… */
         val secondary: String? = null,
+        /** Основной канал — наш relay (WSS). */
+        val primaryIsRelay: Boolean = false,
     ) {
         /** Связь подтверждена, и после неё ошибок не было. */
         val connected: Boolean
@@ -36,16 +38,15 @@ object MqttLinkText {
             get() = connAckAgoSec != null && errorAgoSec != null && errorAgoSec < connAckAgoSec
 
         /**
-         * Держит ли телефон общий путь с остальным роем.
+         * Держит ли телефон наш relay — общий брокер роя.
          *
-         * Общий брокер — наш relay (WSS): публичные брокеры независимы и топики
-         * между ними не пересылаются. Значит общий путь есть, только когда
-         * основной канал — relay или резерв на relay готов. `same_as_primary`
-         * — это дубль основного (основной уже relay), он тоже общий.
+         * Публичные брокеры независимы и топики между ними не пересылаются,
+         * поэтому общий путь с роем есть, только когда телефон реально держит
+         * relay: основным каналом или готовым резервом. `same_as_primary` —
+         * это дубль основного (основной уже relay), он тоже общий.
          */
         val hasCommonRelay: Boolean
-            get() = secondary == "wss/ready" || secondary == "wss/same_as_primary" ||
-                (secondary == null && path.contains("relay"))
+            get() = primaryIsRelay || secondary == "wss/ready" || secondary == "wss/same_as_primary"
     }
 
     private val connAckRegex = Regex("ConnAck (\\d+) с назад")
@@ -67,12 +68,18 @@ object MqttLinkText {
             ?.trim()
             .orEmpty()
         val secondary = secondaryRegex.find(body)?.groupValues?.get(1)
+        // Основной канал — relay, если режим называет наш relay-домен. Путь
+        // уже обезличен ("через наш сервер"), поэтому смотрим сырой режим.
+        val mode = body.substringBefore(", ConnAck").trim()
+        val primaryIsRelay = mode.startsWith("wss") || mode.contains("relay") ||
+            mode.contains("наш брокер")
         return State(
             path = path,
             connAckAgoSec = connAckSec,
             errorAgoSec = errSec,
             errorText = errText,
             secondary = secondary,
+            primaryIsRelay = primaryIsRelay,
         )
     }
 

@@ -1064,10 +1064,10 @@ impl MqttTransport {
             } else {
                 format!("p2pm_emqx_{suffix}")
             };
-            // Резерв обычной сессии — всегда наш relay (WSS): это единственный
-            // брокер, общий для всех телефонов. Свой брокер, прокси и парные
-            // сессии сохраняют прежний отдельный публичный TCP-резерв.
-            // WSS-primary не получает новый plaintext public broker.
+            // Обычная сессия держит ОБА общих брокера роя: relay и shared
+            // public. Резерв — тот из них, который не стал основным каналом.
+            // Свой брокер, прокси и парные сессии сохраняют прежний отдельный
+            // публичный TCP-резерв.
             let secondary_wss = secondary_path(
                 wss_bridge, own_is_first, has_proxy, ephemeral_client_id,
             ) == SecondaryPath::Wss;
