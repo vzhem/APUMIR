@@ -24,7 +24,7 @@ class OwnerIdentityTest {
     fun usernameKeepsSingleAt() {
         assertEquals(
             "@server7",
-            OwnerIdentity.compose("server7", "@server7", node = null),
+            OwnerIdentity.compose("server7", "@server7", nodeId = null),
         )
     }
 
