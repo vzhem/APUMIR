@@ -1731,6 +1731,7 @@ class DiagnosticsReportTest {
             lastWake = PushWakeOutcome.WITHIN_BUDGET,
             lastWakeAtMs = 1_700_000_000_000L,
             inboxPending = "пусто",
+            endpointReachable = true,
             lastError = "-",
         )
         val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
