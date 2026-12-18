@@ -189,6 +189,20 @@ object MqttLinkText {
         else -> "${sec / 86_400} дн назад"
     }
 
+    /**
+     * Строка `last_error=…` без дубля.
+     *
+     * Сырой текст добавляем только когда он отличается от перевода: при
+     * совпадении отчёт HONOR ALI-NX1 (2026-12-18) печатал
+     * `last_error=Mqtt state: Last pingreq isn't acked (Mqtt state: Last pingreq
+     * isn't acked)` — фраза читалась как две разные ошибки подряд.
+     */
+    fun errorLine(rawError: String): String {
+        val human = humanError(rawError)
+        val raw = rawError.take(120)
+        return if (raw == human) "last_error=$human" else "last_error=$human ($raw)"
+    }
+
     /** Частые сетевые ошибки — по-человечески; незнакомое остаётся как есть. */
     fun humanError(rawError: String): String {
         val e = rawError.lowercase()

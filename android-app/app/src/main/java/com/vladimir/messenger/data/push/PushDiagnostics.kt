@@ -54,11 +54,19 @@ object PushDiagnostics {
         "lastSignalAt=${System.currentTimeMillis()}",
     )
 
-    fun noteWake(wake: PushWakeOutcome) = write(
-        "wakeAttempts=+1",
-        "lastWake=${wake.name}",
-        "lastWakeAt=${System.currentTimeMillis()}",
-    )
+    fun noteWake(wake: PushWakeOutcome) {
+        // «Попытка» и «реальный вызов в службу» — разные числа: попыткой считается
+        // и отказ по бюджету, который до сети не доходит. Без второго числа
+        // 30 722 читаются как поток запросов, хотя большая часть погашена
+        // ограничителем (отчёты server7/server10, 2026-12-18).
+        val updates = mutableListOf("wakeAttempts=+1")
+        if (wake == PushWakeOutcome.ACCEPTED || wake == PushWakeOutcome.UNAVAILABLE) {
+            updates += "wakeNetwork=+1"
+        }
+        updates += "lastWake=${wake.name}"
+        updates += "lastWakeAt=${System.currentTimeMillis()}"
+        write(*updates.toTypedArray())
+    }
 
     /**
      * A signal found a live engine and nudged it in place.
@@ -231,6 +239,7 @@ object PushDiagnostics {
             signalsRejected = number("signalsRejected"),
             lastSignalAtMs = number("lastSignalAt"),
             wakeAttempts = number("wakeAttempts"),
+            wakeNetworkAttempts = number("wakeNetwork"),
             lastWake = runCatching { PushWakeOutcome.valueOf(text("lastWake") ?: "NONE") }
                 .getOrDefault(PushWakeOutcome.NONE),
             lastWakeAtMs = number("lastWakeAt"),
@@ -361,6 +370,12 @@ object PushDiagnostics {
         "lastRegisterAt", "lastSignalAt", "lastWakeAt",
         "inProcessWakeAt", "workerWakeAt",
         "endpointAt", "lastWakeAcceptedAt", "epochRequestAt",
+        // `lastRecoveryAt` писался как строка, поэтому отчёт всегда печатал
+        // «последнее=запуск приложения (не было)» рядом с «восстановление
+        // маршрута=46 раз» — время было, но не читалось (отчёт HONOR ALI-NX1,
+        // 2026-12-18). Два других ключа никто не читает, но пусть лежат числом:
+        // иначе первое же добавление строки в отчёт снова покажет «не было».
+        "lastRecoveryAt", "epochOfferAt", "epochImportAt",
     )
 
     /**

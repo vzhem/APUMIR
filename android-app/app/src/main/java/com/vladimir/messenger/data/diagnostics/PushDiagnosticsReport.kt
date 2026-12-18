@@ -71,6 +71,15 @@ data class PushSnapshot(
     val signalsRejected: Long,
     val lastSignalAtMs: Long,
     val wakeAttempts: Long,
+    /**
+     * Сколько попыток реально дошло до службы (принята или отказ).
+     *
+     * [wakeAttempts] включает и погашенные бюджетом `within_budget`, которые до
+     * сети не идут: 30 722 при 16 принятых читались как поток запросов
+     * (отчёты server7/server10, 2026-12-18). Это число отвечает на вопрос
+     * «сколько отправлено на самом деле».
+     */
+    val wakeNetworkAttempts: Long = 0L,
     val lastWake: PushWakeOutcome,
     val lastWakeAtMs: Long,
     /**
@@ -245,7 +254,8 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
     // ключа и not_registered при неготовом своём ключе обмена — разные поломки.
     val wakeDetail = if (push.lastWakeDetail == "-") "" else " · ${trustView(push.lastWakeDetail)}"
     appendLine(
-        "исходящие_попытки_пробуждения=${push.wakeAttempts} · последнее=${push.lastWake.name.lowercase()}$wakeDetail " +
+        "исходящие_попытки_пробуждения=${push.wakeAttempts} · из них в службу=${push.wakeNetworkAttempts} " +
+            "(с момента обновления) · последнее=${push.lastWake.name.lowercase()}$wakeDetail " +
             "(${agoOrNever(facts.createdAtMs, push.lastWakeAtMs)})",
     )
     // Отдельно от «пробуждения»: там попытки, здесь — сколько из них служба

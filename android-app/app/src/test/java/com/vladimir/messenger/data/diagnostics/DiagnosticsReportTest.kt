@@ -374,7 +374,7 @@ class DiagnosticsReportTest {
             "входящих показано=4",
             "исходящих отправлено=7",
             "подтверждений доставки=6",
-            "отложено (ожидает связь/ключи; число попыток)=0",
+            "отложено (ожидает связь/ключи; сколько раз отправка осталась в очереди)=0",
             "не ушло (узел отказал или нет сети)=0",
             "последнее входящее=",
             "не вскрылось (попытки; адресат/причина не подтверждены)=2",
@@ -1164,6 +1164,59 @@ class DiagnosticsReportTest {
     }
 
     @Test
+    fun anUnknownMqttErrorIsNotPrintedTwice() {
+        // Отчёт HONOR ALI-NX1 (2026-12-18): `last_error=Mqtt state: Last pingreq
+        // isn't acked (Mqtt state: Last pingreq isn't acked)` — перевод совпадал с
+        // сырым текстом, и фраза читалась как две разные ошибки подряд.
+        val report = DiagnosticsReport.render(
+            facts = facts(
+                mqttLine = "MQTT: wss relay, ConnAck 1064 с назад, ошибка 1071 с назад: " +
+                    "Mqtt state: Last pingreq isn't acked · mqtt_secondary=wss/same_as_primary",
+            ),
+            journal = emptyList(),
+            logcat = emptyList(),
+        )
+        assertTrue(report.contains("last_error=Mqtt state: Last pingreq isn't acked"))
+        assertFalse(report.contains("last_error=Mqtt state: Last pingreq isn't acked ("))
+        // Хвост резерва по-прежнему разбирается отдельно, а не как часть ошибки.
+        assertTrue(report.contains("secondary=wss/same_as_primary"))
+        assertFalse(report.contains("· mqtt_secondary=wss/same_as_primary (Mqtt state"))
+    }
+
+    @Test
+    fun theLastRecoveryTimeIsReadInsteadOfAlwaysSayingNever() {
+        // Отчёт HONOR ALI-NX1 (2026-12-18): `восстановление_маршрута=46 раз ·
+        // последнее=запуск приложения (не было)`. Время писалось, но ключ не был в
+        // KEY_IS_NUMBER, читался как строка и всегда превращалось в 0.
+        val snapshot = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 7,
+            phase = PushPhase.REGISTERED,
+            lastRegisterAtMs = 1_700_000_000_000L,
+            signalsReceived = 150,
+            signalsRejected = 0,
+            lastSignalAtMs = 1_700_000_000_000L,
+            wakeAttempts = 777,
+            wakeNetworkAttempts = 12,
+            lastWake = PushWakeOutcome.ACCEPTED,
+            lastWakeAtMs = 1_700_000_000_000L,
+            recoveryTriggers = 46,
+            lastRecovery = "start",
+            lastRecoveryAtMs = 1_700_000_000_000L - 7_000L,
+            inboxPending = "пусто",
+            endpointReachable = true,
+            lastError = "-",
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
+        assertTrue(report.contains("восстановление_маршрута=46 раз"))
+        assertTrue(report.contains("последнее=запуск приложения (7 с назад)"))
+        assertFalse(report.contains("последнее=запуск приложения (не было)"))
+    }
+
+    @Test
     fun seedingIsSharingNotWorkInProgress() {
         val lines = DiagnosticsReport.summaryLines(
             facts(transferStates = mapOf("SEEDING" to 1L, "FAILED" to 14L)),
@@ -1635,6 +1688,38 @@ class DiagnosticsReportTest {
         assertTrue(
             report,
             report.contains("последнее=unavailable · нет точной причины: прежняя запись не различает HTTP и сбой соединения"),
+        )
+    }
+
+    @Test fun wakeAttemptsAreSplitIntoRealServiceCallsAndBudgetedOnes() {
+        // Отчёты server7/server10 (2026-12-18): `исходящие_попытки_пробуждения=
+        // 30722` при 16 принятых. Одно число читалось как поток запросов, хотя
+        // большая часть погашена бюджетом и до службы не дошла. Теперь рядом
+        // стоит, сколько реально ушло.
+        val snapshot = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 13,
+            phase = PushPhase.REGISTERED,
+            lastRegisterAtMs = 1_700_000_000_000L,
+            signalsReceived = 136,
+            signalsRejected = 0,
+            lastSignalAtMs = 1_700_000_000_000L,
+            wakeAttempts = 30_722,
+            wakeNetworkAttempts = 16,
+            lastWake = PushWakeOutcome.WITHIN_BUDGET,
+            lastWakeAtMs = 1_700_000_000_000L,
+            inboxPending = "пусто",
+            lastError = "-",
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
+        assertTrue(
+            report,
+            report.contains(
+                "исходящие_попытки_пробуждения=30722 · из них в службу=16 (с момента обновления)",
+            ),
         )
     }
 

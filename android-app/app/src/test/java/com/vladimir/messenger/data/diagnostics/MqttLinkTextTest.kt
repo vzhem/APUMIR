@@ -174,6 +174,17 @@ class MqttLinkTextTest {
     }
 
     @Test
+    fun theErrorLineDoesNotRepeatItselfWhenTheTranslationMatches() {
+        // Отчёт HONOR ALI-NX1 (2026-12-18): перевод совпадал с сырым текстом,
+        // и строка читалась как две ошибки подряд.
+        val unknown = "Mqtt state: Last pingreq isn't acked"
+        assertEquals("last_error=$unknown", MqttLinkText.errorLine(unknown))
+        // Известная ошибка переводится, и сырой текст всё же добавляем: он короче
+        // и отличается, значит несёт то, чего в переводе нет.
+        assertEquals("last_error=не дождались ответа (timed out)", MqttLinkText.errorLine("timed out"))
+    }
+
+    @Test
     fun agoAndErrorsAreHumanReadable() {
         assertEquals("45 с назад", MqttLinkText.humanAgo(45))
         assertEquals("6 мин назад", MqttLinkText.humanAgo(6 * 60))
