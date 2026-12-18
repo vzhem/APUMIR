@@ -50,7 +50,7 @@ object MqttLinkText {
 
     private val connAckRegex = Regex("ConnAck (\\d+) с назад")
     private val errorRegex = Regex(", ошибка (\\d+) с назад: (.+)$")
-    private val secondaryRegex = Regex("mqtt_secondary=([a-z_]+/[a-z_]+)")
+    private val secondaryRegex = Regex("\\s*·\\s*mqtt_secondary=([a-z_]+/[a-z_]+)")
 
     /** Разбор; null — если строка не начинается с «MQTT: » или режим пуст. */
     fun parse(raw: String): State? {
