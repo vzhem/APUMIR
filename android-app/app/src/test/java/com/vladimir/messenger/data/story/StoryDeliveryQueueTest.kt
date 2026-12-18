@@ -63,11 +63,11 @@ class StoryDeliveryQueueTest {
         queue.enqueue("s", "owner", listOf("peer"), 1000, false)
         var due = queue.due(1000).single()
         for (attempt in 1..StoryDeliveryQueue.MAX_ATTEMPTS) {
-            queue.result(due, false, 1, 1000 + attempt)
-            due = queue.due(1000 + attempt + 60_000).singleOrNull() ?: break
+            queue.result(due, false, 1, 1000L + attempt)
+            due = queue.due(1000L + attempt + 60_000L).singleOrNull() ?: break
         }
         assertEquals(StoryDeliveryQueue.MAX_ATTEMPTS, queue.snapshot().single().failedAttempts)
-        assertTrue(queue.due(1000 + StoryDeliveryQueue.MAX_ATTEMPTS + 60_000).isEmpty())
+        assertTrue(queue.due(1000L + StoryDeliveryQueue.MAX_ATTEMPTS + 60_000L).isEmpty())
     }
 
     @Test fun aRecoveredRecipientGetsTheBudgetBack() {
@@ -75,12 +75,13 @@ class StoryDeliveryQueueTest {
         queue.enqueue("s", "owner", listOf("peer"), 1000, false)
         var due = queue.due(1000).single()
         for (attempt in 1..StoryDeliveryQueue.MAX_ATTEMPTS) {
-            queue.result(due, false, 1, 1000 + attempt)
-            due = queue.due(1000 + attempt + 60_000).singleOrNull() ?: break
+            queue.result(due, false, 1, 1000L + attempt)
+            due = queue.due(1000L + attempt + 60_000L).singleOrNull() ?: break
         }
-        assertEquals(1, queue.resetForPresence("peer", "owner", 1000 + StoryDeliveryQueue.MAX_ATTEMPTS + 60_000))
+        val presenceAt = 1000L + StoryDeliveryQueue.MAX_ATTEMPTS + 60_000L
+        assertEquals(1, queue.resetForPresence("peer", "owner", presenceAt))
         assertEquals(0, queue.snapshot().single().failedAttempts)
-        assertTrue(queue.due(1000 + StoryDeliveryQueue.MAX_ATTEMPTS + 60_000).any { it.peer == "peer" })
+        assertTrue(queue.due(presenceAt).any { it.peer == "peer" })
     }
 
     @Test fun acceptedPartResetsTheFailedBudget() {

@@ -4,7 +4,7 @@ package com.vladimir.messenger.data.story
 internal data class StoryDeliveryEntry(val storyId: String, val owner: String, val peer: String,
     val createdAtMs: Long, val revoke: Boolean = false, val nextPart: Int = 0, val nextAttemptAtMs: Long = 0,
     /** Сколько раз эта часть уже отказала. Только локальные метаданные, не уходят в отчёт. */
-    val failedAttempts: Int = 0)
+    val failedAttempts: Long = 0L)
 
 internal class StoryDeliveryQueue(entries: List<StoryDeliveryEntry> = emptyList()) {
     private val rows = entries.filter { valid(it) }.distinctBy { Triple(it.owner, it.storyId, it.peer) }.take(MAX_ENTRIES).toMutableList()
@@ -42,7 +42,7 @@ internal class StoryDeliveryQueue(entries: List<StoryDeliveryEntry> = emptyList(
         for (index in rows.indices) {
             val row = rows[index]
             if (row.peer != peer || row.owner != owner || row.nextAttemptAtMs <= now) continue
-            rows[index] = row.copy(nextAttemptAtMs = 0, failedAttempts = 0)
+            rows[index] = row.copy(nextAttemptAtMs = 0, failedAttempts = 0L)
             woken++
         }
         return woken
@@ -59,9 +59,9 @@ internal class StoryDeliveryQueue(entries: List<StoryDeliveryEntry> = emptyList(
         var reset = 0
         for (index in rows.indices) {
             val row = rows[index]
-            if (row.peer != peer || row.owner != owner || row.failedAttempts == 0) continue
+            if (row.peer != peer || row.owner != owner || row.failedAttempts == 0L) continue
             val due = row.nextAttemptAtMs <= now
-            rows[index] = row.copy(nextAttemptAtMs = if (due) 0 else row.nextAttemptAtMs, failedAttempts = 0)
+            rows[index] = row.copy(nextAttemptAtMs = if (due) 0 else row.nextAttemptAtMs, failedAttempts = 0L)
             reset++
         }
         return reset
@@ -76,10 +76,10 @@ internal class StoryDeliveryQueue(entries: List<StoryDeliveryEntry> = emptyList(
         if (index < 0) return // A revoke replaced this generation while send was in flight.
         rows.removeAt(index)
         if (accepted && entry.nextPart + 1 >= packetCount) return
-        if (!accepted && entry.failedAttempts + 1 >= MAX_ATTEMPTS) return
+        if (!accepted && entry.failedAttempts + 1L >= MAX_ATTEMPTS) return
         rows.add(
-            if (accepted) entry.copy(nextPart = entry.nextPart + 1, nextAttemptAtMs = now, failedAttempts = 0)
-            else entry.copy(nextAttemptAtMs = now + 60_000, failedAttempts = entry.failedAttempts + 1),
+            if (accepted) entry.copy(nextPart = entry.nextPart + 1, nextAttemptAtMs = now, failedAttempts = 0L)
+            else entry.copy(nextAttemptAtMs = now + 60_000, failedAttempts = entry.failedAttempts + 1L),
         )
     }
     fun remove(entry: StoryDeliveryEntry) { rows.remove(entry) }
@@ -98,9 +98,9 @@ internal class StoryDeliveryQueue(entries: List<StoryDeliveryEntry> = emptyList(
          * 32 попытки — это полчаса минутных повторов, дальше история просто
          * догоняется ядром, как и раньше.
          */
-        const val MAX_ATTEMPTS = 32
+        const val MAX_ATTEMPTS = 32L
         fun valid(entry: StoryDeliveryEntry) = entry.storyId.length in 1..100 && entry.owner.length in 1..256 &&
             entry.peer.length in 1..256 && entry.createdAtMs > 0 && entry.nextPart in 0..119 &&
-            entry.nextAttemptAtMs >= 0 && entry.failedAttempts in 0..MAX_ATTEMPTS
+            entry.nextAttemptAtMs >= 0 && entry.failedAttempts in 0L..MAX_ATTEMPTS
     }
 }
