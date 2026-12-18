@@ -74,3 +74,4 @@ tools/avatar_presets/preview.png
 # Swift Package Manager local outputs
 ios-app/.build/
 ios-app/.swiftpm/
+apu-diag/
