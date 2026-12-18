@@ -49,6 +49,16 @@ object PushDiagnostics {
      */
     fun noteRegistrationReason(reason: PushRegisterReason) = write("regReason=${reason.name}")
 
+    /**
+     * Чем именно отказало локальное хранилище регистрации.
+     *
+     * `STORAGE_UNAVAILABLE` читался одинаково и когда кончалось место, и когда
+     * отзывался ключ защиты, и когда база не открывалась — а чинятся эти три
+     * случая по-разному. Пишется только фиксированный код из
+     * `PushRegistrationStore`: текст исключения уносить в отчёт нельзя.
+     */
+    fun noteStorageReason(code: String) = write("storageReason=${code.take(24)}")
+
     fun noteSignal(accepted: Boolean) = write(
         if (accepted) "signals=+1" else "signalsRejected=+1",
         "lastSignalAt=${System.currentTimeMillis()}",
@@ -233,6 +243,7 @@ object PushDiagnostics {
             registrationReason = runCatching {
                 PushRegisterReason.valueOf(text("regReason") ?: PushRegisterReason.NONE.name)
             }.getOrDefault(PushRegisterReason.NONE),
+            storageReason = text("storageReason"),
             phase = runCatching { PushPhase.valueOf(text("phase") ?: "UNKNOWN") }.getOrDefault(PushPhase.UNKNOWN),
             lastRegisterAtMs = number("lastRegisterAt"),
             signalsReceived = number("signals"),

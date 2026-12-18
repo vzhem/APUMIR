@@ -1896,6 +1896,79 @@ class DiagnosticsReportTest {
         assertFalse(report.contains("причина="))
     }
 
+    @Test fun aStorageFailureNamesWhatExactlyRefused() {
+        // «локальное хранилище регистрации отказало» — это три разные поломки
+        // под одной строкой: кончилось место, отозван ключ защиты, база не
+        // открывается. Разбираются они по-разному, поэтому причина обязана быть
+        // видна. Отчёт server21 (2026-12-18) показывал только общую фразу.
+        val snapshot = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 0,
+            phase = PushPhase.FAILED,
+            lastRegisterAtMs = 1_700_000_000_000L,
+            signalsReceived = 0,
+            signalsRejected = 0,
+            lastSignalAtMs = 0L,
+            wakeAttempts = 0,
+            lastWake = PushWakeOutcome.NONE,
+            lastWakeAtMs = 0L,
+            registrationReason = PushRegisterReason.STORAGE_UNAVAILABLE,
+            storageReason = "keystore",
+            inboxPending = "0",
+            endpointReachable = true,
+            lastError = "-",
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
+        assertTrue(report.contains("причина=storage_unavailable"))
+        assertTrue(report.contains("причина_хранилища=keystore (ключ защиты недоступен или отозван)"))
+        // Ни пути файла, ни текста исключения в отчёт не уезжают.
+        assertFalse(report.contains(".sqlite"))
+    }
+
+    @Test fun aStorageReasonFromAnOldFailureDoesNotAccompanyALaterSuccess() {
+        // Код писался один раз на отказе, а `причина` перезаписывается каждым
+        // проходом. Старый код не должен всплывать рядом с уже удачной
+        // регистрацией: это снова читалось бы как текущая поломка.
+        val snapshot = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 1,
+            phase = PushPhase.REGISTERED,
+            lastRegisterAtMs = 1_700_000_000_000L,
+            signalsReceived = 0,
+            signalsRejected = 0,
+            lastSignalAtMs = 0L,
+            wakeAttempts = 0,
+            lastWake = PushWakeOutcome.NONE,
+            lastWakeAtMs = 0L,
+            registrationReason = PushRegisterReason.REGISTERED,
+            storageReason = "sqlite_full",
+            inboxPending = "0",
+            endpointReachable = true,
+            lastError = "-",
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
+        assertFalse(report.contains("причина_хранилища="))
+    }
+
+    @Test fun everyStorageReasonCodeHasAHumanPhrase() {
+        // Новая причина обязана получить фразу: иначе в отчёте появится код без
+        // пояснения, то есть тот же пустой отчёт, только длиннее.
+        for (code in listOf(
+            "sqlite_full", "sqlite_locked", "sqlite_cant_open", "sqlite_io", "sqlite",
+            "keystore", "cipher", "io", "state", "storage",
+        )) {
+            assertFalse(storageReasonView(code).isBlank())
+            assertNotEquals("причина не записана", storageReasonView(code))
+        }
+        assertEquals("причина не записана", storageReasonView("something_new"))
+    }
+
     @Test fun aLiveEngineNudgeIsReportedSeparatelyFromTheWorker() {
         // Сигнал, нашедший живой процесс, обязан быть виден: «разбудили на
         // месте» и «ушли в фоновую задачу» — разные ответы на вопрос владельца.

@@ -28,8 +28,12 @@ internal object PushJournals {
 
     fun of(context: Context): Entries = synchronized(LOCK) {
         val app = context.applicationContext
+        // Журнал может отказать до того, как диагностику установит старт
+        // приложения, а причина отказа должна дожить до «Логов». Установка
+        // идемпотентна и ничего не включает.
+        PushDiagnostics.install(app)
         cached ?: Entries(
-            registrations = PushRegistrationStore(app),
+            registrations = PushRegistrationStore(app, onStorageError = PushDiagnostics::noteStorageReason),
             inbox = PushWakeInbox(app),
             epochs = PushEpochStore(app),
             tokens = FcmTokenJournal(app),
