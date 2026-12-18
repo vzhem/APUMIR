@@ -398,6 +398,16 @@ class MainActivity : ComponentActivity() {
                 Log.w("MainActivity", "Verified referral could not be persisted")
                 return
             }
+            // Самой записи в PendingReferralStore мало: отправляет атрибуцию
+            // ReferralAttributionStore.sendPending при первом сообщении, а её
+            // корневую запись здесь и закладываем. Без этого подписанная
+            // HTTPS-ссылка добавляла бы контакт, но ранг не поднимала.
+            ReferralAttributionStore.rememberInviter(
+                applicationContext,
+                pending.inviterNodeId,
+                pending.inviterNodeId,
+                ReferralWire.encode(pending.token),
+            )
             lastHandledInviteUri = rawUri
             Log.i("MainActivity", "Verified referral link accepted")
             // Токен в ссылке есть и проверен: атрибуция уже сохранена,
