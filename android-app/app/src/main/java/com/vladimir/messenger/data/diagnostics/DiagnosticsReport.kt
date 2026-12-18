@@ -1051,7 +1051,10 @@ object DiagnosticsReport {
             }
             // Общий брокер — relay: без него телефон на публичном TCP не
             // обменяется кадрами с телефоном на relay (разные брокеры).
-            appendLine("secondary=${parsed.secondary ?: "нет данных"}")
+            appendLine(
+                "secondary=${parsed.secondary ?: "нет данных"}" +
+                    (parsed.secondaryReason?.let { " · причина: ${MqttLinkText.humanSecondaryReason(it)}" } ?: ""),
+            )
             appendLine(MqttLinkText.commonBrokerLine(facts.mqttLine) ?: "общий брокер: нет данных")
             appendLine("raw=${facts.mqttLine}")
         }

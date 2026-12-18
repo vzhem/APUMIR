@@ -98,6 +98,45 @@ class MqttLinkTextTest {
     }
 
     @Test
+    fun reserveReasonIsParsedAndHumanized() {
+        // Отчёт server67 (2026-12-18): резерв висел в `starting`, и причины не
+        // было видно. Теперь причина приходит кодом и не прилипает к ошибке.
+        val state = requireNotNull(
+            MqttLinkText.parse(
+                "MQTT: tcp broker.example:1883, ConnAck 12 с назад, ошибка 12 с назад: " +
+                    "Network timeout · mqtt_secondary=wss/backoff reason=network",
+            ),
+        )
+
+        assertEquals("wss/backoff", state.secondary)
+        assertEquals("network", state.secondaryReason)
+        assertEquals("Network timeout", state.errorText)
+        assertEquals("сеть не ответила или обрыв", MqttLinkText.humanSecondaryReason(state.secondaryReason))
+
+        val bridge = requireNotNull(
+            MqttLinkText.parse("MQTT: tcp broker.example:1883, ConnAck 12 с назад · mqtt_secondary=wss/starting reason=bridge_unavailable"),
+        )
+        assertEquals("bridge_unavailable", bridge.secondaryReason)
+        assertTrue(MqttLinkText.humanSecondaryReason(bridge.secondaryReason).contains("мост отказал"))
+    }
+
+    @Test
+    fun liveReserveHasNoReasonAndOldBuildingsAreTolerated() {
+        val live = requireNotNull(
+            MqttLinkText.parse("MQTT: tcp broker.example:1883, ConnAck 12 с назад · mqtt_secondary=wss/ready"),
+        )
+        assertEquals("wss/ready", live.secondary)
+        assertNull(live.secondaryReason)
+
+        val old = requireNotNull(
+            MqttLinkText.parse("MQTT: tcp broker.example:1883, ConnAck 12 с назад · mqtt_secondary=wss/backoff"),
+        )
+        assertEquals("wss/backoff", old.secondary)
+        assertEquals(null, old.secondaryReason)
+        assertEquals("нет данных", MqttLinkText.humanSecondaryReason(old.secondaryReason))
+    }
+
+    @Test
     fun readyRelayReserveMeansCommonBroker() {
         val raw = "MQTT: tcp broker.example:1883, ConnAck 12 с назад · mqtt_secondary=wss/ready"
         val state = requireNotNull(MqttLinkText.parse(raw))

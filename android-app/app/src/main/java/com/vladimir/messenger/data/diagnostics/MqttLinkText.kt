@@ -26,6 +26,12 @@ object MqttLinkText {
         val errorText: String,
         /** Резервный путь из хвоста строки ядра: «wss/ready», «public_tcp/starting»… */
         val secondary: String? = null,
+        /**
+         * Причина, по которой резерв не жив: «network», «bridge_unavailable»,
+         * «channel_closed», «duplicate», «stopped». null, если резерв жив или
+         * сборка ещё не присылает причину.
+         */
+        val secondaryReason: String? = null,
         /** Основной канал — наш relay (WSS). */
         val primaryIsRelay: Boolean = false,
     ) {
@@ -51,7 +57,10 @@ object MqttLinkText {
 
     private val connAckRegex = Regex("ConnAck (\\d+) с назад")
     private val errorRegex = Regex(", ошибка (\\d+) с назад: (.+)$")
-    private val secondaryRegex = Regex("\\s*·\\s*mqtt_secondary=([a-z_]+/[a-z_]+)")
+    // Хвост резерва — « · mqtt_secondary=wss/backoff reason=network». Причина
+    // необязательна: старые сборки и живой резерв её не присылают.
+    private val secondaryRegex =
+        Regex("\\s*·\\s*mqtt_secondary=([a-z_]+/[a-z_]+)(?:\\s+reason=([a-z_]+))?")
 
     /** Разбор; null — если строка не начинается с «MQTT: » или режим пуст. */
     fun parse(raw: String): State? {
@@ -67,7 +76,9 @@ object MqttLinkText {
             ?.replace(secondaryRegex, "")
             ?.trim()
             .orEmpty()
-        val secondary = secondaryRegex.find(body)?.groupValues?.get(1)
+        val secondaryMatch = secondaryRegex.find(body)
+        val secondary = secondaryMatch?.groupValues?.get(1)
+        val secondaryReason = secondaryMatch?.groupValues?.get(2)?.takeIf { it.isNotBlank() }
         // Основной канал — relay, если режим называет наш relay-домен. Путь
         // уже обезличен ("через наш сервер"), поэтому смотрим сырой режим.
         val mode = body.substringBefore(", ConnAck").trim()
@@ -79,6 +90,7 @@ object MqttLinkText {
             errorAgoSec = errSec,
             errorText = errText,
             secondary = secondary,
+            secondaryReason = secondaryReason,
             primaryIsRelay = primaryIsRelay,
         )
     }
@@ -151,6 +163,23 @@ object MqttLinkText {
      */
     fun isSecondaryError(rawError: String): Boolean =
         rawError.trimStart().startsWith("вторичный", ignoreCase = true)
+
+    /**
+     * Причина состояния резерва — по-человечески.
+     *
+     * Без неё `mqtt_secondary=wss/starting` в отчёте не говорил, почему резерв не
+     * поднялся (отчёты `server67`/`server1`, 2026-12-18). Код приходит из ядра
+     * и адреса не содержит.
+     */
+    fun humanSecondaryReason(reason: String?): String = when (reason) {
+        "network" -> "сеть не ответила или обрыв"
+        "bridge_unavailable" -> "мост отказал (HTTP 4xx/5xx на рукопожатии)"
+        "channel_closed" -> "канал уведомлений ядра закрыт"
+        "duplicate" -> "дубль основного канала"
+        "stopped" -> "остановлен"
+        null -> "нет данных"
+        else -> reason
+    }
 
     /** «45 с назад» / «6 мин назад» / «3 ч назад» / «2 дн назад». */
     fun humanAgo(sec: Int): String = when {

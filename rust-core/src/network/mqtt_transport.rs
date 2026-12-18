@@ -1626,6 +1626,7 @@ impl MqttTransport {
                                 .await
                                 .is_err()
                             {
+                                crate::network::mqtt_secondary_diagnostics::reason_channel();
                                 crate::network::mqtt_secondary_diagnostics::stopped();
                                 tracing::error!(
                                     "MQTT SECONDARY STATUS: broker=secondary state=stopped reason=notification_channel_closed"
@@ -1659,6 +1660,15 @@ impl MqttTransport {
                             // строку состояния связи: основной канал в это время работает,
                             // и человек не должен читать «ошибка» рядом с «на связи».
                             let server_failure = secondary_error_is_server_failure(&error.to_string());
+                            // Причина в строку состояния — фиксированным кодом, без
+                            // адреса и текста ошибки. Отчёту `server67` (2026-12-18)
+                            // не было видно, почему резерв висел в `starting`; теперь
+                            // `wss/backoff reason=network` это объясняет.
+                            if server_failure {
+                                crate::network::mqtt_secondary_diagnostics::reason_bridge();
+                            } else {
+                                crate::network::mqtt_secondary_diagnostics::reason_network();
+                            }
                             if !eventloop_primary_for_secondary.is_ready() {
                                 mqtt_link_set_error(format!("вторичный: {}", error));
                             } else if server_failure {
