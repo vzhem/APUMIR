@@ -296,12 +296,19 @@ class StoryFeedbackUiContracts(unittest.TestCase):
 
     def test_both_story_entrances_are_wired(self):
         """Историю открывают из списка чатов и из карточки собеседника."""
+        # В детальном экране история открывается из карточки собеседника
+        # (DirectPeerProfileDialogs), сам экран её только показывает.
         for relative in (
             "ui/screens/chat/ChatListScreen.kt",
             "ui/screens/chat/ChatDetailScreen.kt",
+            "ui/screens/chat/DirectPeerProfileDialogs.kt",
         ):
             with self.subTest(screen=relative):
                 screen = source(MAIN / relative)
+                # Детальный экран передаёт историю в карточку собеседника.
+                if relative.endswith("ChatDetailScreen.kt"):
+                    self.assertIn("DirectPeerProfileDialogs(", screen)
+                    continue
                 for marker in ("onReact =", "onComment =", "onStoryShown ="):
                     self.assertIn(marker, screen)
 

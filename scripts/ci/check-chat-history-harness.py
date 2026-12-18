@@ -55,6 +55,41 @@ def compiled_files():
     return {ROOT / path for path in files if (ROOT / path).exists()}
 
 
+def kotlinc_files():
+    """Файлы из самой команды kotlinc, а не из определений переменных.
+
+    `compiled_files()` видит и строки вида `X=".../File.kt"`, поэтому файл,
+    объявленный переменной, но забытый в командной строке, для него выглядит
+    присутствующим. Здесь берём только аргументы компилятору.
+    """
+    lines = SCRIPT.read_text().splitlines()
+    files = set()
+    for index, line in enumerate(lines):
+        if "K2JVMCompiler" not in line:
+            continue
+        block = [line]
+        cursor = index
+        while lines[cursor].rstrip().endswith("\\") and cursor + 1 < len(lines):
+            cursor += 1
+            block.append(lines[cursor])
+        values = {
+            m.group(1): m.group(3).replace('"', "")
+            for m in re.finditer(r"^([A-Z_0-9]+)=(\"?)(.*?)\2$", SCRIPT.read_text(), re.M)
+        }
+        # ROOT и BASE заданы через command substitution — берём значения по смыслу.
+        values.update({"ROOT": ".", "BASE": "android-app/app/src"})
+        for match in re.finditer(r'"([^"]*)"', "\n".join(block)):
+            resolved = expand(match.group(1), values)
+            if "$" in resolved or not resolved.endswith(".kt"):
+                continue
+            path = Path(resolved)
+            if not path.is_absolute():
+                candidate = ROOT / path
+                if candidate.exists():
+                    files.add(candidate)
+    return files
+
+
 def declarations():
     """FQN -> файл для верхнеуровневых object/class/interface."""
     found = {}
@@ -144,6 +179,68 @@ class HistoryHarnessIsComplete(unittest.TestCase):
             set(),
             missing,
             "в check-chat-history.sh не хватает файлов с функциями того же пакета: "
+            + "; ".join(sorted(missing)),
+        )
+
+    def test_every_referenced_same_package_object_is_compiled(self):
+        """Ссылка `EnvironmentReport.render(...)` тоже должен быть в списке.
+
+        Прогон 50322096775: `DiagnosticsReport` зовёт `EnvironmentReport` —
+        объект того же пакета, вынесенный отдельным файлом из-за потолка
+        god-файла. Харнесс искал только FQN и свободные функции, поэтому
+        kotlinc упал на `unresolved reference 'EnvironmentReport'`.
+        """
+        files = kotlinc_files()
+        self.assertGreater(len(files), 40, "не удалось разобрать команду kotlinc")
+        # Прод-файл, который в компиляцию подменяется сгенерированной заглушкой
+        # (`TextColorPalette`, `PushWakeInbox`), требовать в списке нельзя: ссылка
+        # разрешится заглушкой.
+        values = {
+            m.group(1): m.group(3).replace('"', "")
+            for m in re.finditer(r"^([A-Z_0-9]+)=(\"?)(.*?)\2$", SCRIPT.read_text(), re.M)
+        }
+        values.update({"ROOT": ".", "BASE": "android-app/app/src", "OUT": "target/chat-history-check"})
+        stub_names = set()
+        for match in re.finditer(r'"([^"]*\.kt)"', SCRIPT.read_text()):
+            resolved = expand(match.group(1), values)
+            if "target/" in resolved:
+                stub_names.add(Path(resolved).stem)
+        by_package = {}
+        for base in (MAIN, ROOT / "android-app/app/src/test/java"):
+            for path in base.rglob("*.kt"):
+                text = path.read_text(errors="replace")
+                package = re.search(r"^package\s+([\w.]+)", text, re.M)
+                if not package:
+                    continue
+                for match in re.finditer(
+                    r"^(?:@\w+\s+)?(?:public |internal |private |abstract |open |sealed |data |enum |annotation )*"
+                    r"(?:object|class|interface)\s+([A-Za-z_]\w*)",
+                    text,
+                    re.M,
+                ):
+                    by_package.setdefault(package.group(1), {})[match.group(1)] = path
+        missing = set()
+        for path in sorted(files):
+            text = re.sub(r"/\*.*?\*/", "", path.read_text(errors="replace"), flags=re.S)
+            text = re.sub(r"//[^\n]*", "", text)
+            # Строковые литералы тоже не компилируются как ссылки: имя объекта
+            # в тексте `@Deprecated("… PiggybackTasks.TASK_BUDGET_MS")` — это
+            # не ссылка, а сообщение человеку.
+            text = re.sub(r'""".*?"""', '""', text, flags=re.S)
+            text = re.sub(r'"(?:\\.|[^"\\\n])*"', '""', text)
+            package = re.search(r"^package\s+([\w.]+)", text, re.M)
+            if not package:
+                continue
+            declared = by_package.get(package.group(1), {})
+            for name, owner in declared.items():
+                if owner in files or owner.stem in stub_names:
+                    continue
+                if re.search(r"\b" + re.escape(name) + r"\s*[.(]", text):
+                    missing.add(f"{package.group(1)}.{name} ({owner.relative_to(ROOT)})")
+        self.assertEqual(
+            set(),
+            missing,
+            "в check-chat-history.sh не хватает файлов с объектами того же пакета: "
             + "; ".join(sorted(missing)),
         )
 

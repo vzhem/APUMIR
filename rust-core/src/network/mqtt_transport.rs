@@ -1064,15 +1064,12 @@ impl MqttTransport {
             } else {
                 format!("p2pm_emqx_{suffix}")
             };
-            // When ordinary TCP fallback already selected the old public
-            // secondary, replace its duplicate connection with WSS. Preserve
-            // the old distinct TCP secondary, proxy, custom and pairing paths.
-            // WSS-primary sessions do not gain a new plaintext public broker.
-            let primary_is_shared_public = !wss_bridge
-                && chosen_host.eq_ignore_ascii_case(SECONDARY_BROKER_HOST)
-                && chosen_port == SECONDARY_BROKER_PORT;
+            // Обычная сессия держит ОБА общих брокера роя: relay и shared
+            // public. Резерв — тот из них, который не стал основным каналом.
+            // Свой брокер, прокси и парные сессии сохраняют прежний отдельный
+            // публичный TCP-резерв.
             let secondary_wss = secondary_path(
-                wss_bridge, primary_is_shared_public, own_is_first, has_proxy, ephemeral_client_id,
+                wss_bridge, own_is_first, has_proxy, ephemeral_client_id,
             ) == SecondaryPath::Wss;
             let (secondary_host, secondary_port) = if secondary_wss {
                 (WSS_BRIDGE_URL.to_string(), WSS_BRIDGE_PORT)
@@ -1629,6 +1626,7 @@ impl MqttTransport {
                                 .await
                                 .is_err()
                             {
+                                crate::network::mqtt_secondary_diagnostics::reason_channel();
                                 crate::network::mqtt_secondary_diagnostics::stopped();
                                 tracing::error!(
                                     "MQTT SECONDARY STATUS: broker=secondary state=stopped reason=notification_channel_closed"
@@ -1662,6 +1660,15 @@ impl MqttTransport {
                             // строку состояния связи: основной канал в это время работает,
                             // и человек не должен читать «ошибка» рядом с «на связи».
                             let server_failure = secondary_error_is_server_failure(&error.to_string());
+                            // Причина в строку состояния — фиксированным кодом, без
+                            // адреса и текста ошибки. Отчёту `server67` (2026-12-18)
+                            // не было видно, почему резерв висел в `starting`; теперь
+                            // `wss/backoff reason=network` это объясняет.
+                            if server_failure {
+                                crate::network::mqtt_secondary_diagnostics::reason_bridge();
+                            } else {
+                                crate::network::mqtt_secondary_diagnostics::reason_network();
+                            }
                             if !eventloop_primary_for_secondary.is_ready() {
                                 mqtt_link_set_error(format!("вторичный: {}", error));
                             } else if server_failure {

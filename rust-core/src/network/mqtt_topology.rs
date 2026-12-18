@@ -1,10 +1,17 @@
 //! Bounded MQTT path selection. Independent brokers do not exchange topics;
 //! devices communicate through MQTT only when they have a reachable broker in common.
 //!
-//! Preserve the old WSS-only and custom/proxied/pairing paths. For ordinary TCP
-//! fallback, prefer the public broker previously used as the secondary: replacing
-//! a duplicate connection to that same broker with WSS adds a common path without
-//! adding public TCP exposure to WSS-only users or dropping a distinct TCP broker.
+//! The relay domain (WSS) and the shared public broker are the two endpoints the
+//! whole swarm can hold: the relay is our own Durable Object MQTT broker on
+//! TLS-443 (`tools/worker/p2p_relay_worker.js`), and old builds reach it too;
+//! the shared public broker is the one every public path picks first. Public TCP
+//! brokers are independent and never forward topics between each other, so an
+//! ordinary phone keeps BOTH common endpoints: whichever of them it chose as
+//! primary, the other one is its reserve. A phone whose relay path is dead still
+//! meets the swarm on the shared public broker, and a phone whose public path is
+//! dead still meets it on the relay. Custom, proxied and pairing sessions keep
+//! the old distinct public TCP reserve, because their primary is not an ordinary
+//! public path and neither common endpoint is their denominator with the swarm.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SecondaryPath {
@@ -12,6 +19,9 @@ pub(crate) enum SecondaryPath {
     PublicTcp,
 }
 
+/// Двигает публичного брокера `shared` в начало списка кандидатов в основной
+/// канал. Основной по-прежнему выбираем из публичных, когда relay-домен не
+/// ответил: emqx стабильно отвечает и его знают старые сборки.
 pub(crate) fn prefer_shared_public(
     candidates: &mut Vec<(String, u16)>,
     shared: (&str, u16),
@@ -28,17 +38,31 @@ pub(crate) fn prefer_shared_public(
     }
 }
 
+/// Резервный путь обычной сессии.
+///
+/// Обычная сессия держит ОБА общих брокера роя — relay и shared public, —
+/// поэтому резерв всегда является тем из них, который не стал основным каналом.
+/// Публичные брокеры независимы и топики между ними не пересылаются, поэтому
+/// «резерв всегда relay» не спасал бы пару, где relay не проходит у одного из
+/// телефона: отчёты `apu-diag/phone-1…4` (v11.74.598) показали ровно это —
+/// server7 только на relay, server67 только на `broker.emqx.io` (резерв relay
+/// завис в `starting`), и 80 сообщений ждали получателя 6 дней 23 часа.
+///
+/// Свой брокер, SOCKS5-прокси и парные сессии сохраняют прежний отдельный
+/// публичный TCP-резерв: их основной путь не является обычным публичным, и
+/// общий знаменатель с роем у них другой.
 pub(crate) fn secondary_path(
     primary_wss: bool,
-    primary_is_shared_public: bool,
     has_custom: bool,
     has_proxy: bool,
     ephemeral: bool,
 ) -> SecondaryPath {
-    if primary_wss || (primary_is_shared_public && !has_custom && !has_proxy && !ephemeral) {
-        SecondaryPath::Wss
-    } else {
+    if has_custom || has_proxy || ephemeral {
         SecondaryPath::PublicTcp
+    } else if primary_wss {
+        SecondaryPath::PublicTcp
+    } else {
+        SecondaryPath::Wss
     }
 }
 
@@ -90,25 +114,27 @@ mod tests {
     }
 
     #[test]
-    fn ordinary_tcp_prefers_the_previous_shared_public_broker() {
+    fn ordinary_tcp_prefers_a_public_primary() {
         let mut list = candidates();
         prefer_shared_public(&mut list, ("shared", 1883), false, false, false);
         assert_eq!(list.iter().map(|v| v.0.as_str()).collect::<Vec<_>>(),
             ["shared", "first", "last"]);
-        assert_eq!(secondary_path(false, true, false, false, false), SecondaryPath::Wss);
-        // If that broker did not answer, keep the old distinct public secondary.
-        assert_eq!(secondary_path(false, false, false, false, false), SecondaryPath::PublicTcp);
     }
 
     #[test]
-    fn wss_primary_does_not_gain_an_unrequested_public_tcp_connection() {
-        for has_custom in [false, true] {
-            for has_proxy in [false, true] {
-                for ephemeral in [false, true] {
-                    assert_eq!(secondary_path(true, false, has_custom, has_proxy, ephemeral), SecondaryPath::Wss);
-                }
-            }
-        }
+    fn every_ordinary_tcp_primary_gets_the_common_relay_reserve() {
+        // emqx, hivemq, mosquitto — любой публичный основной: резерв один и тот
+        // же relay, поэтому два обычных телефона пересекаются на нём всегда.
+        assert_eq!(secondary_path(false, false, false, false), SecondaryPath::Wss);
+    }
+
+    #[test]
+    fn relay_primary_gets_the_shared_public_reserve() {
+        // Основной канал — relay: резерв обязан быть общим публичным брокером.
+        // Иначе телефон остаётся только на relay и не пересекается с тем, у кого
+        // relay не проходит (отчёты phone-1…4: server7 только relay против
+        // server67 только emqx — 80 сообщений ждали 6 дней 23 часа).
+        assert_eq!(secondary_path(true, false, false, false), SecondaryPath::PublicTcp);
     }
 
     #[test]
@@ -117,20 +143,27 @@ mod tests {
             let mut list = candidates();
             prefer_shared_public(&mut list, ("shared", 1883), custom, proxy, ephemeral);
             assert_eq!(list, candidates());
-            assert_eq!(secondary_path(false, true, custom, proxy, ephemeral), SecondaryPath::PublicTcp);
+            assert_eq!(secondary_path(false, custom, proxy, ephemeral), SecondaryPath::PublicTcp);
+            assert_eq!(secondary_path(true, custom, proxy, ephemeral), SecondaryPath::PublicTcp);
         }
     }
 
     #[test]
-    fn current_and_previous_sessions_share_candidates_but_not_guaranteed_connections() {
-        // New ordinary TCP sessions: [old secondary public, WSS]. New/old WSS: [WSS, WSS].
-        // Old TCP: [some TCP, old secondary public]. Both pairs have a candidate in common.
-        let new_tcp = ["shared", "wss"];
-        let old_tcp = ["first", "shared"];
-        let old_wss = ["wss", "wss"];
-        assert!(new_tcp.iter().any(|b| old_tcp.contains(b)));
-        assert!(new_tcp.iter().any(|b| old_wss.contains(b)));
-        // Configured candidates are not proof that both clients can actually reach one.
-        assert!(!["wss"].iter().any(|b| ["shared"].contains(b)));
+    fn ordinary_sessions_hold_both_common_brokers() {
+        // Ключевой инвариант: как бы ни выбрался основной канал, обычная сессия
+        // держит и relay, и shared public. Значит любые две обычные сессии
+        // пересекаются хотя бы на одном из них, если каждый телефон дотягивается
+        // хотя бы до одного.
+        for primary_wss in [false, true] {
+            let secondary = secondary_path(primary_wss, false, false, false);
+            let holds_relay = primary_wss || secondary == SecondaryPath::Wss;
+            let holds_public = !primary_wss || secondary == SecondaryPath::PublicTcp;
+            assert!(holds_relay, "primary_wss={primary_wss}: relay не удержан");
+            assert!(holds_public, "primary_wss={primary_wss}: публичный не удержан");
+        }
+        // Пользовательский брокер и прокси остаются на публичном TCP-резерве:
+        // их общий знаменатель с обычным телефоном — emqx.
+        assert_eq!(secondary_path(false, true, false, false), SecondaryPath::PublicTcp);
+        assert_eq!(secondary_path(false, false, true, false), SecondaryPath::PublicTcp);
     }
 }

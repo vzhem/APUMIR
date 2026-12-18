@@ -280,6 +280,12 @@ class AddContactViewModel @Inject constructor(
                 .onSuccess { contact ->
                     chatRepository.createChat(entry.ownerId, contact.displayName)
                     activatePeerRoute(entry.ownerId)
+                    // Контакт добавлен по @нику/коду из реестра, без подписанной
+                    // ссылки. Это тот же случай, что короткая apu://-ссылка:
+                    // просим токен у него же (tokq), иначе пригласившему не
+                    // начислится ранг. Отвечает только та же попытка, что и у
+                    // ссылки; для старой identity правило зачисления отсечёт.
+                    requestTokenFor(entry.ownerId)
                     _uiState.update { it.copy(isLoading = false, contactAdded = true) }
                 }
                 .onFailure { error ->
@@ -289,6 +295,10 @@ class AddContactViewModel @Inject constructor(
                             chatRepository.getOrCreateChat(entry.ownerId, existing.displayName)
                         }
                         activatePeerRoute(entry.ownerId)
+                        // Контакт мог быть добавлен раньше без атрибуции
+                        // (например, до починки диалога ссылки) - просим токен
+                        // и здесь, чтобы приглашение наконец засчиталось.
+                        requestTokenFor(entry.ownerId)
                         _uiState.update { it.copy(isLoading = false, contactAdded = true) }
                     } else {
                         Log.e(TAG, "add by nickname failed", error)
@@ -524,19 +534,21 @@ class AddContactViewModel @Inject constructor(
         fingerprint: String,
     ) {
         if (!parsedInvite?.referralToken.isNullOrBlank()) return
-        val me = ReferralWire.canonicalNodeId(RustBridge.nodeId()) ?: return
-        if (me.equals(fingerprint, ignoreCase = true)) return
-        val request = ReferralWire.buildTokenRequest(me) ?: return
-        // Вызов ядра блокирующий (QUIC до 10 с) - не с главного потока.
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                RustBridge.sendMessage(
-                    java.util.UUID.randomUUID().toString(),
-                    "referral",
-                    fingerprint,
-                    request,
-                )
-            }.onFailure { Log.w(TAG, "token request failed: ${it.message}") }
+        // Отправка - в ReferralAttributionSender.requestToken: тот же путь
+        // использует диалог открытия ссылки в MainActivity, чтобы тап по
+        // присланной ссылке тоже поднимал ранг пригласившего.
+        requestTokenFor(fingerprint)
+    }
+
+    /**
+     * Единая точка запроса токена после добавления контакта без подписанной
+     * ссылки (короткая apu://, @никнейм, код из реестра). Сама отправка - в
+     * [ReferralAttributionSender.requestToken]; здесь только корутина, чтобы
+     * вызывающие места не дублировали её и не забыли путь IO.
+     */
+    private fun requestTokenFor(contactId: String) {
+        viewModelScope.launch {
+            referralAttribution.requestToken(contactId)
         }
     }
 }

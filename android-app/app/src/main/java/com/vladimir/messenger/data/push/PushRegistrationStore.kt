@@ -2,16 +2,31 @@ package com.vladimir.messenger.data.push
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteCantOpenDatabaseException
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteDiskIOException
+import android.database.sqlite.SQLiteException
+import android.database.sqlite.SQLiteFullException
 import android.database.sqlite.SQLiteOpenHelper
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Log
 import java.io.File
+import java.io.IOException
+import java.security.InvalidAlgorithmParameterException
+import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.NoSuchAlgorithmException
 import java.security.SecureRandom
+import java.security.UnrecoverableKeyException
+import java.security.cert.CertificateException
 import java.util.concurrent.CancellationException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
+import javax.crypto.IllegalBlockSizeException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -41,6 +56,17 @@ internal class PushRegistrationStore(
     private val maxEntries: Int = MAX_ENTRIES,
     private val bindingNodeId: (ByteArray) -> String = ::fileExchangeBindingNodeId,
     private val random: SecureRandom = SecureRandom(),
+    /**
+     * Куда уходит фиксированный код причины, если журнал не дался.
+     *
+     * Отчёт говорил только «локальное хранилище регистрации отказало», и по
+     * нему нельзя было отличить кончившееся место от отозванного ключа защиты
+     * или повреждённой базы — лечится это по-разному. Код фиксированный, без
+     * текста исключения: сообщение исключения могло бы вынести в отчёт пути и
+     * идентификаторы. По умолчанию никто не слушает, поэтому приборные тесты
+     * журнала не пишут в диагностику.
+     */
+    private val onStorageError: (String) -> Unit = {},
 ) {
     private val app = context.applicationContext
     private var helper: SQLiteOpenHelper? = null
@@ -331,12 +357,50 @@ internal class PushRegistrationStore(
             throw cancelled
         } catch (error: Exception) {
             // Never print node ids, epoch, device id, tokens, or exception messages.
-            Log.w(TAG, "Push registration storage unavailable: ${error.javaClass.simpleName}")
+            val reason = storageReason(error)
+            Log.w(TAG, "Push registration storage unavailable: ${error.javaClass.simpleName} ($reason)")
+            try {
+                onStorageError(reason)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Диагностика не имеет права превратить отказ хранилища в падение,
+                // но и не может молчать: иначе причина снова потеряется.
+                Log.w(TAG, "push storage reason sink unavailable")
+            }
             Result.Unavailable
         } finally {
             local.fill(0)
             peer.fill(0)
         }
+    }
+
+    /**
+     * Фиксированное имя причины отказа хранилища.
+     *
+     * Класс исключения — единственный допустимый источник: текст исключения
+     * уезжает в отчёт владельцу и может содержать путь файла, имя ключа или
+     * идентификатор. Имя класса уже печаталось в системе, поэтому здесь оно
+     * безопасно и достаточно, чтобы отличить «место кончилось» от «ключ защиты
+     * отозван» и «база повреждена».
+     */
+    private fun storageReason(error: Throwable): String = when {
+        error is SQLiteFullException -> "sqlite_full"
+        error is SQLiteDatabaseLockedException -> "sqlite_locked"
+        error is SQLiteCantOpenDatabaseException -> "sqlite_cant_open"
+        error is SQLiteDiskIOException -> "sqlite_io"
+        error is SQLiteException -> "sqlite"
+        error is KeyStoreException || error is UnrecoverableKeyException ||
+            error is KeyPermanentlyInvalidatedException -> "keystore"
+        error is InvalidKeyException || error is InvalidAlgorithmParameterException ||
+            error is NoSuchAlgorithmException || error is IllegalBlockSizeException ||
+            error is AEADBadTagException || error is CertificateException -> "cipher"
+        error is IOException -> "io"
+        // `check(...)` в журле бросает именно это: повреждённая запись, ключ,
+        // которого нет, или вызов не в том состоянии. От «storage» отличаем,
+        // потому что чинится это не очисткой места.
+        error is IllegalStateException || error is IllegalArgumentException -> "state"
+        else -> "storage"
     }
 
     private fun validParticipants(localId: String, peerId: String, local: ByteArray, peer: ByteArray): Boolean {

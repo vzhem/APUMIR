@@ -66,11 +66,29 @@ data class PushSnapshot(
      * line that says which of them actually happened.
      */
     val registrationReason: PushRegisterReason = PushRegisterReason.NONE,
+    /**
+     * Чем именно отказало локальное хранилище регистрации; null — отказа не было
+     * или его причина не записана этой сборкой.
+     *
+     * Одной строки `причина=storage_unavailable` не хватало: она одинаково
+     * называла кончившееся место, отозванный ключ защиты и неоткрывающуюся
+     * базу. Это фиксированный код, без пути файла и текста исключения.
+     */
+    val storageReason: String? = null,
     val lastRegisterAtMs: Long,
     val signalsReceived: Long,
     val signalsRejected: Long,
     val lastSignalAtMs: Long,
     val wakeAttempts: Long,
+    /**
+     * Сколько попыток реально дошло до службы (принята или отказ).
+     *
+     * [wakeAttempts] включает и погашенные бюджетом `within_budget`, которые до
+     * сети не идут: 30 722 при 16 принятых читались как поток запросов
+     * (отчёты server7/server10, 2026-12-18). Это число отвечает на вопрос
+     * «сколько отправлено на самом деле».
+     */
+    val wakeNetworkAttempts: Long = 0L,
     val lastWake: PushWakeOutcome,
     val lastWakeAtMs: Long,
     /**
@@ -219,6 +237,17 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
                 "(${push.registrationReason.hint})",
         )
     }
+    // «Хранилище отказало» — это три разные поломки под одним словом: кончилось
+    // место, отозван ключ защиты, не открывается база. Печатаем только когда
+    // причина именно про хранилище: старый код от прошлого отказа иначе лёг бы
+    // рядом с уже удачной регистрацией.
+    if (push.registrationReason == PushRegisterReason.STORAGE_UNAVAILABLE) {
+        val reason = push.storageReason
+        appendLine(
+            "причина_хранилища=" +
+                (reason?.let { "$it (${storageReasonView(it)})" } ?: "не записана"),
+        )
+    }
     appendLine("сигналов=${push.signalsReceived} · отклонено=${push.signalsRejected}")
     appendLine("  ↳ отметки ниже относятся к последним событиям каждого типа, не обязательно к одному push")
     appendLine("сигнал_назад=${agoOrNever(facts.createdAtMs, push.lastSignalAtMs)}")
@@ -245,7 +274,8 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
     // ключа и not_registered при неготовом своём ключе обмена — разные поломки.
     val wakeDetail = if (push.lastWakeDetail == "-") "" else " · ${trustView(push.lastWakeDetail)}"
     appendLine(
-        "исходящие_попытки_пробуждения=${push.wakeAttempts} · последнее=${push.lastWake.name.lowercase()}$wakeDetail " +
+        "исходящие_попытки_пробуждения=${push.wakeAttempts} · из них в службу=${push.wakeNetworkAttempts} " +
+            "(с момента обновления) · последнее=${push.lastWake.name.lowercase()}$wakeDetail " +
             "(${agoOrNever(facts.createdAtMs, push.lastWakeAtMs)})",
     )
     // Отдельно от «пробуждения»: там попытки, здесь — сколько из них служба
@@ -342,6 +372,26 @@ internal fun StringBuilder.appendPush(facts: DiagnosticsFacts) {
     if (push.recentStages.isEmpty()) appendLine("  нет записей")
     push.recentStages.forEach { (at, stage) -> appendLine("  $at $stage") }
     appendLine()
+}
+
+/**
+ * Фиксированный код отказа хранилища регистрации → короткая фраза для владельца.
+ *
+ * Только коды, которые выдаёт `PushRegistrationStore`: другой код здесь не
+ * появится, а неизвестное значение честно показывается как «не записана».
+ */
+internal fun storageReasonView(tag: String): String = when (tag) {
+    "sqlite_full" -> "место в хранилище кончилось"
+    "sqlite_locked" -> "база занята другим процессом"
+    "sqlite_cant_open" -> "файл базы не открывается"
+    "sqlite_io" -> "файл базы повреждён или диск недоступен"
+    "sqlite" -> "ошибка базы регистраций"
+    "keystore" -> "ключ защиты недоступен или отозван"
+    "cipher" -> "шифрование или расшифровка не удались"
+    "io" -> "файл не читается или не пишется"
+    "state" -> "запись или ключ в неверном состоянии"
+    "storage" -> "прочий сбой хранилища"
+    else -> "причина не записана"
 }
 
 /** Фиксированное имя причины отказа анонса → короткая фраза для владельца. */

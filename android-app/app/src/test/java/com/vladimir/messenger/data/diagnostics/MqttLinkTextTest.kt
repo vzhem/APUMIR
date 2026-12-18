@@ -82,6 +82,109 @@ class MqttLinkTextTest {
     }
 
     @Test
+    fun secondaryReserveIsParsedAndSeparatedFromError() {
+        val state = requireNotNull(
+            MqttLinkText.parse(
+                "MQTT: tcp broker.example:1883, ConnAck 12 с назад, ошибка 12 с назад: " +
+                    "Network timeout · mqtt_secondary=wss/starting",
+            ),
+        )
+
+        assertEquals("wss/starting", state.secondary)
+        // Хвост резерва не должен читаться как часть текста ошибки.
+        assertEquals("Network timeout", state.errorText)
+        // Резерв на relay ещё не готов — общего пути с роем на relay нет.
+        assertFalse(state.hasCommonRelay)
+    }
+
+    @Test
+    fun reserveReasonIsParsedAndHumanized() {
+        // Отчёт server67 (2026-12-18): резерв висел в `starting`, и причины не
+        // было видно. Теперь причина приходит кодом и не прилипает к ошибке.
+        val state = requireNotNull(
+            MqttLinkText.parse(
+                "MQTT: tcp broker.example:1883, ConnAck 12 с назад, ошибка 12 с назад: " +
+                    "Network timeout · mqtt_secondary=wss/backoff reason=network",
+            ),
+        )
+
+        assertEquals("wss/backoff", state.secondary)
+        assertEquals("network", state.secondaryReason)
+        assertEquals("Network timeout", state.errorText)
+        assertEquals("сеть не ответила или обрыв", MqttLinkText.humanSecondaryReason(state.secondaryReason))
+
+        val bridge = requireNotNull(
+            MqttLinkText.parse("MQTT: tcp broker.example:1883, ConnAck 12 с назад · mqtt_secondary=wss/starting reason=bridge_unavailable"),
+        )
+        assertEquals("bridge_unavailable", bridge.secondaryReason)
+        assertTrue(MqttLinkText.humanSecondaryReason(bridge.secondaryReason).contains("мост отказал"))
+    }
+
+    @Test
+    fun liveReserveHasNoReasonAndOldBuildingsAreTolerated() {
+        val live = requireNotNull(
+            MqttLinkText.parse("MQTT: tcp broker.example:1883, ConnAck 12 с назад · mqtt_secondary=wss/ready"),
+        )
+        assertEquals("wss/ready", live.secondary)
+        assertNull(live.secondaryReason)
+
+        val old = requireNotNull(
+            MqttLinkText.parse("MQTT: tcp broker.example:1883, ConnAck 12 с назад · mqtt_secondary=wss/backoff"),
+        )
+        assertEquals("wss/backoff", old.secondary)
+        assertNull(old.secondaryReason)
+        assertEquals("нет данных", MqttLinkText.humanSecondaryReason(old.secondaryReason))
+    }
+
+    @Test
+    fun readyRelayReserveMeansCommonBroker() {
+        val raw = "MQTT: tcp broker.example:1883, ConnAck 12 с назад · mqtt_secondary=wss/ready"
+        val state = requireNotNull(MqttLinkText.parse(raw))
+
+        assertEquals("wss/ready", state.secondary)
+        assertTrue(state.hasCommonRelay)
+        assertTrue(MqttLinkText.commonBrokerLine(raw)!!.contains("общий брокер: есть"))
+    }
+
+    @Test
+    fun relayPrimaryKeepsCommonBrokerEvenWithPublicReserve() {
+        // Основной канал — relay, резерв — общий публичный брокер (разводка
+        // «оба общих брокера»). Relay уже удержан основным каналом, поэтому
+        // общий брокер есть, хотя резерв передатчиком не является.
+        val raw = "MQTT: наш брокер на relay-домене (прямые брокеры не ответили), " +
+            "ConnAck 2 с назад · mqtt_secondary=public_tcp/starting"
+        val state = requireNotNull(MqttLinkText.parse(raw))
+
+        assertEquals("public_tcp/starting", state.secondary)
+        assertTrue(state.primaryIsRelay)
+        assertTrue(state.hasCommonRelay)
+        assertTrue(MqttLinkText.commonBrokerLine(raw)!!.contains("общий брокер: есть"))
+    }
+
+    @Test
+    fun relayPrimaryWithoutSecondaryTailStillCommon() {
+        // Старые сборки не присылают хвост mqtt_secondary: режим всё равно
+        // говорит, что основной канал — наш relay-домен.
+        val raw = "MQTT: наш брокер на relay-домене (единый рой), ConnAck 2 с назад"
+        val state = requireNotNull(MqttLinkText.parse(raw))
+
+        assertNull(state.secondary)
+        assertTrue(state.primaryIsRelay)
+        assertTrue(state.hasCommonRelay)
+    }
+
+    @Test
+    fun theErrorLineDoesNotRepeatItselfWhenTheTranslationMatches() {
+        // Отчёт HONOR ALI-NX1 (2026-12-18): перевод совпадал с сырым текстом,
+        // и строка читалась как две ошибки подряд.
+        val unknown = "Mqtt state: Last pingreq isn't acked"
+        assertEquals("last_error=$unknown", MqttLinkText.errorLine(unknown))
+        // Известная ошибка переводится, и сырой текст всё же добавляем: он короче
+        // и отличается, значит несёт то, чего в переводе нет.
+        assertEquals("last_error=не дождались ответа (timed out)", MqttLinkText.errorLine("timed out"))
+    }
+
+    @Test
     fun agoAndErrorsAreHumanReadable() {
         assertEquals("45 с назад", MqttLinkText.humanAgo(45))
         assertEquals("6 мин назад", MqttLinkText.humanAgo(6 * 60))

@@ -63,7 +63,11 @@ class PushRegistrationStoreInstrumentedTest {
     private fun participants(localBinding: ByteArray = local, peerBinding: ByteArray = peer, id: String = peerId) =
         PushRegistrationStore.Participants(localId, id, localBinding, peerBinding)
 
-    private fun store(maxEntries: Int = 2048, random: SecureRandom = SecureRandom()) = PushRegistrationStore(
+    private fun store(
+        maxEntries: Int = 2048,
+        random: SecureRandom = SecureRandom(),
+        onStorageError: (String) -> Unit = {},
+    ) = PushRegistrationStore(
         context, dbFile, alias, maxEntries,
         bindingNodeId = { binding ->
             when {
@@ -77,6 +81,7 @@ class PushRegistrationStoreInstrumentedTest {
             }
         },
         random = random,
+        onStorageError = onStorageError,
     ).also(stores::add)
 
     private fun ready(result: PushRegistrationStore.Result) = (result as PushRegistrationStore.Result.Ready).state
@@ -187,6 +192,25 @@ class PushRegistrationStoreInstrumentedTest {
         assertEquals(PushRegistrationStore.Result.Unavailable, fresh.read(participants()))
         assertEquals(PushRegistrationStore.Result.Unavailable, fresh.reserve(participants(), 1003))
         assertFalse(KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias(alias))
+    }
+
+    @Test fun aStorageFailureReportsTheFixedReasonCode() {
+        // Отчёт server21 (2026-12-18) говорил только «хранилище отказало», и
+        // по нему нельзя было отличить повреждённую запись от отозванного ключа
+        // защиты. Журнал обязан назвать причину фиксированным кодом.
+        val journal = store()
+        ready(journal.reserve(participants(), 1000))
+        journal.close()
+        SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("UPDATE registrations SET payload = zeroblob(32)")
+        }
+        val reasons = mutableListOf<String>()
+        val corrupt = store(onStorageError = { reasons.add(it) })
+        assertEquals(PushRegistrationStore.Result.Unavailable, corrupt.read(participants()))
+        assertEquals(listOf("state"), reasons)
+        // Код фиксированный и короткий: в отчёт он уезжает как есть, без текста
+        // исключения и без пути файла.
+        assertTrue(reasons.all { it.length <= 24 && it.none { ch -> ch.isUpperCase() || ch == ' ' } })
     }
 
     @Test fun routeIndexIsEncryptedAndRemovedAsSoonAsRevocationBegins() {

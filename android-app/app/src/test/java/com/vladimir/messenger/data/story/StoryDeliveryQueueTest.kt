@@ -58,6 +58,42 @@ class StoryDeliveryQueueTest {
         assertFalse(queue.snapshot().any { it.storyId == "s" && !it.revoke })
         assertTrue(queue.snapshot().any { it.storyId == "s" && it.revoke })
     }
+    @Test fun failedDirectAttemptsHaveABoundedBudget() {
+        val queue = StoryDeliveryQueue()
+        queue.enqueue("s", "owner", listOf("peer"), 1000, false)
+        var due = queue.due(1000).single()
+        for (attempt in 1..StoryDeliveryQueue.MAX_ATTEMPTS) {
+            queue.result(due, false, 1, 1000L + attempt)
+            due = queue.due(1000L + attempt + 60_000L).singleOrNull() ?: break
+        }
+        assertEquals(StoryDeliveryQueue.MAX_ATTEMPTS, queue.snapshot().single().failedAttempts)
+        assertTrue(queue.due(1000L + StoryDeliveryQueue.MAX_ATTEMPTS + 60_000L).isEmpty())
+    }
+
+    @Test fun aRecoveredRecipientGetsTheBudgetBack() {
+        val queue = StoryDeliveryQueue()
+        queue.enqueue("s", "owner", listOf("peer"), 1000, false)
+        var due = queue.due(1000).single()
+        for (attempt in 1..StoryDeliveryQueue.MAX_ATTEMPTS) {
+            queue.result(due, false, 1, 1000L + attempt)
+            due = queue.due(1000L + attempt + 60_000L).singleOrNull() ?: break
+        }
+        val presenceAt = 1000L + StoryDeliveryQueue.MAX_ATTEMPTS + 60_000L
+        assertEquals(1, queue.resetForPresence("peer", "owner", presenceAt))
+        assertEquals(0, queue.snapshot().single().failedAttempts)
+        assertTrue(queue.due(presenceAt).any { it.peer == "peer" })
+    }
+
+    @Test fun acceptedPartResetsTheFailedBudget() {
+        val queue = StoryDeliveryQueue()
+        queue.enqueue("s", "owner", listOf("peer"), 1000, false)
+        val first = queue.due(1000).single()
+        queue.result(first, false, 3, 1000)
+        assertEquals(1, queue.due(61_000).single().failedAttempts)
+        queue.result(queue.due(61_000).single(), true, 3, 61_000)
+        assertEquals(0, queue.due(61_000).single().failedAttempts)
+    }
+
     @Test fun appearingRecipientSkipsItsMinuteOfWaiting() {
         val queue = StoryDeliveryQueue()
         queue.enqueue("s", "owner", listOf("p1", "p2"), 1000, false)

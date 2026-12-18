@@ -24,6 +24,16 @@ object MqttLinkText {
         val connAckAgoSec: Int?,
         val errorAgoSec: Int?,
         val errorText: String,
+        /** Резервный путь из хвоста строки ядра: «wss/ready», «public_tcp/starting»… */
+        val secondary: String? = null,
+        /**
+         * Причина, по которой резерв не жив: «network», «bridge_unavailable»,
+         * «channel_closed», «duplicate», «stopped». null, если резерв жив или
+         * сборка ещё не присылает причину.
+         */
+        val secondaryReason: String? = null,
+        /** Основной канал — наш relay (WSS). */
+        val primaryIsRelay: Boolean = false,
     ) {
         /** Связь подтверждена, и после неё ошибок не было. */
         val connected: Boolean
@@ -32,10 +42,25 @@ object MqttLinkText {
         /** Связь была, но позже сорвалась: сейчас переподключаемся сами. */
         val droppedAfterConnect: Boolean
             get() = connAckAgoSec != null && errorAgoSec != null && errorAgoSec < connAckAgoSec
+
+        /**
+         * Держит ли телефон наш relay — общий брокер роя.
+         *
+         * Публичные брокеры независимы и топики между ними не пересылаются,
+         * поэтому общий путь с роем есть, только когда телефон реально держит
+         * relay: основным каналом или готовым резервом. `same_as_primary` —
+         * это дубль основного (основной уже relay), он тоже общий.
+         */
+        val hasCommonRelay: Boolean
+            get() = primaryIsRelay || secondary == "wss/ready" || secondary == "wss/same_as_primary"
     }
 
     private val connAckRegex = Regex("ConnAck (\\d+) с назад")
     private val errorRegex = Regex(", ошибка (\\d+) с назад: (.+)$")
+    // Хвост резерва — « · mqtt_secondary=wss/backoff reason=network». Причина
+    // необязательна: старые сборки и живой резерв её не присылают.
+    private val secondaryRegex =
+        Regex("\\s*·\\s*mqtt_secondary=([a-z_]+/[a-z_]+)(?:\\s+reason=([a-z_]+))?")
 
     /** Разбор; null — если строка не начинается с «MQTT: » или режим пуст. */
     fun parse(raw: String): State? {
@@ -45,8 +70,29 @@ object MqttLinkText {
         val connAckSec = connAckRegex.find(body)?.groupValues?.get(1)?.toIntOrNull()
         val errMatch = errorRegex.find(body)
         val errSec = errMatch?.groupValues?.get(1)?.toIntOrNull()
-        val errText = errMatch?.groupValues?.get(2)?.trim().orEmpty()
-        return State(path = path, connAckAgoSec = connAckSec, errorAgoSec = errSec, errorText = errText)
+        // Хвост « · mqtt_secondary=…» — это резерв, а не текст ошибки: раньше
+        // он прилипал к ошибке и в отчёте читался как её часть.
+        val errText = errMatch?.groupValues?.get(2)
+            ?.replace(secondaryRegex, "")
+            ?.trim()
+            .orEmpty()
+        val secondaryMatch = secondaryRegex.find(body)
+        val secondary = secondaryMatch?.groupValues?.get(1)
+        val secondaryReason = secondaryMatch?.groupValues?.get(2)?.takeIf { it.isNotBlank() }
+        // Основной канал — relay, если режим называет наш relay-домен. Путь
+        // уже обезличен ("через наш сервер"), поэтому смотрим сырой режим.
+        val mode = body.substringBefore(", ConnAck").trim()
+        val primaryIsRelay = mode.startsWith("wss") || mode.contains("relay") ||
+            mode.contains("наш брокер")
+        return State(
+            path = path,
+            connAckAgoSec = connAckSec,
+            errorAgoSec = errSec,
+            errorText = errText,
+            secondary = secondary,
+            secondaryReason = secondaryReason,
+            primaryIsRelay = primaryIsRelay,
+        )
     }
 
     /** Человекочитаемая строка целиком; пусто = экран покажет сырую строку ядра. */
@@ -63,6 +109,24 @@ object MqttLinkText {
             else -> "🟡 Подключаемся…"
         }
         return "$head · ${state.path}"
+    }
+
+    /**
+     * Строка про общий брокер — сразу видно, может ли телефон общаться с роем.
+     *
+     * Общий брокер — наш relay. Публичные брокеры независимы, и если резерв не
+     * держит relay, телефон физически не обменяется кадрами с теми, кто сидит
+     * только на relay (отчёты 2026-11-25 и 2026-12-18). null — строка не
+     * разобрана.
+     */
+    fun commonBrokerLine(raw: String): String? {
+        val state = parse(raw) ?: return null
+        val reserve = state.secondary ?: "неизвестно"
+        return if (state.hasCommonRelay) {
+            "общий брокер: есть · основной ${state.path}, резерв $reserve"
+        } else {
+            "общий брокер: НЕТ · основной ${state.path}, резерв $reserve"
+        }
     }
 
     /**
@@ -100,12 +164,43 @@ object MqttLinkText {
     fun isSecondaryError(rawError: String): Boolean =
         rawError.trimStart().startsWith("вторичный", ignoreCase = true)
 
+    /**
+     * Причина состояния резерва — по-человечески.
+     *
+     * Без неё `mqtt_secondary=wss/starting` в отчёте не говорил, почему резерв не
+     * поднялся (отчёты `server67`/`server1`, 2026-12-18). Код приходит из ядра
+     * и адреса не содержит.
+     */
+    fun humanSecondaryReason(reason: String?): String = when (reason) {
+        "network" -> "сеть не ответила или обрыв"
+        "bridge_unavailable" -> "мост отказал (HTTP 4xx/5xx на рукопожатии)"
+        "channel_closed" -> "канал уведомлений ядра закрыт"
+        "duplicate" -> "дубль основного канала"
+        "stopped" -> "остановлен"
+        null -> "нет данных"
+        else -> reason
+    }
+
     /** «45 с назад» / «6 мин назад» / «3 ч назад» / «2 дн назад». */
     fun humanAgo(sec: Int): String = when {
         sec < 60 -> "$sec с назад"
         sec < 3600 -> "${sec / 60} мин назад"
         sec < 86_400 -> "${sec / 3600} ч назад"
         else -> "${sec / 86_400} дн назад"
+    }
+
+    /**
+     * Строка `last_error=…` без дубля.
+     *
+     * Сырой текст добавляем только когда он отличается от перевода: при
+     * совпадении отчёт HONOR ALI-NX1 (2026-12-18) печатал
+     * `last_error=Mqtt state: Last pingreq isn't acked (Mqtt state: Last pingreq
+     * isn't acked)` — фраза читалась как две разные ошибки подряд.
+     */
+    fun errorLine(rawError: String): String {
+        val human = humanError(rawError)
+        val raw = rawError.take(120)
+        return if (raw == human) "last_error=$human" else "last_error=$human ($raw)"
     }
 
     /** Частые сетевые ошибки — по-человечески; незнакомое остаётся как есть. */

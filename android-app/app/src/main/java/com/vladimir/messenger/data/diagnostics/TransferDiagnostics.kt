@@ -205,7 +205,7 @@ object TransferDiagnostics {
             append(
                 DiagnosticsLevel.INFO,
                 "msg",
-                "исходящее ожидает условий ($total-я попытка): нужны связь и доступные ключи; доставка не подтверждена",
+                "исходящее ожидает условий ($total-я постановка в очередь): нужны связь и доступные ключи; доставка не подтверждена",
             )
         }
     }
@@ -618,6 +618,7 @@ object TransferDiagnostics {
             androidRelease = Build.VERSION.RELEASE ?: "?",
             androidSdk = Build.VERSION.SDK_INT,
             device = "${Build.MANUFACTURER.take(40)} ${Build.MODEL.take(40)}".trim(),
+            ownerLabel = OwnerIdentity.label(context),
             abis = Build.SUPPORTED_ABIS.take(3).joinToString(","),
             locale = Locale.getDefault().toString(),
             memoryUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / MEBIBYTE,

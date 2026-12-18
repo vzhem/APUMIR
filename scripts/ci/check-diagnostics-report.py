@@ -367,7 +367,8 @@ class DiagnosticsContractsTest(unittest.TestCase):
         # поэтому контракт заголовков смотрит и на него.
         report = (source(DIAG / "DiagnosticsReport.kt") + source(DIAG / "UpdateDiagnosticsReport.kt")
                   + source(DIAG / "CoreDiagnosticStage.kt") + source(DIAG / "PushDiagnosticsReport.kt")
-                  + source(DIAG / "PresenceReportStrings.kt") + source(DIAG / "BrokerSummaryLine.kt"))
+                  + source(DIAG / "PresenceReportStrings.kt") + source(DIAG / "BrokerSummaryLine.kt")
+                  + source(DIAG / "EnvironmentReport.kt"))
         for section in (
             "[сводка]",
             "[push]",
@@ -1000,7 +1001,7 @@ class DiagnosticsContractsTest(unittest.TestCase):
             "уровни в ограниченной выборке logcat:",
             "лимит на получателя был исчерпан",
             "смена ключа у собеседника (раз)=",
-            "отложено (ожидает связь/ключи; число попыток)=",
+            "отложено (ожидает связь/ключи; сколько раз отправка осталась в очереди)=",
             "не ушло (узел отказал или нет сети)=",
             "личность собеседника вне приложения перед обновлением QR",
         ):

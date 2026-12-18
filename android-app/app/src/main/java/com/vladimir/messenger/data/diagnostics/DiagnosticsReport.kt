@@ -3,7 +3,6 @@ package com.vladimir.messenger.data.diagnostics
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 import com.vladimir.messenger.data.file.FileTransferRetention
 
 // =============================================================================
@@ -103,6 +102,8 @@ data class DiagnosticsFacts(
     val androidRelease: String,
     val androidSdk: Int,
     val device: String,
+    /** Ярлык владельца («@server3 · Анна … · позывной …»): сразу видно, чей лог. */
+    val ownerLabel: String? = null,
     val abis: String,
     val locale: String,
     val memoryUsedMb: Long,
@@ -682,7 +683,7 @@ object DiagnosticsReport {
         journal: List<DiagnosticsJournalEntry>,
         logcat: List<String>,
     ): String = buildString {
-        appendLine("APU · Логи программы ($SCHEMA)")
+        appendLine("APU · Логи программы ($SCHEMA) — это ${facts.ownerLabel ?: facts.device}")
         appendLine("Создан: ${stamp(facts.createdAtMs)}")
         appendLine(
             "Сессия программы: с ${clock(facts.sessionStartedAtMs)} " +
@@ -695,7 +696,7 @@ object DiagnosticsReport {
         appendLine()
 
         appendSummary(facts)
-        appendEnvironment(facts)
+        append(EnvironmentReport.render(facts))
         appendNetwork(facts)
         appendUpdateDiagnostics(facts)
         appendCore(facts)
@@ -913,7 +914,7 @@ object DiagnosticsReport {
             }
         }
         val notes = buildString {
-            if (queued > 0L) append(" · отложено до сети $queued (возможно, ждёт и ключей; это попытки)")
+            if (queued > 0L) append(" · отложено до сети $queued (возможно, ждёт и ключей; это постановки в очередь, не попытки доставки)")
             if (failed > 0L) append(" · не ушло $failed")
             if (ackUnknown > 0L) append(" · ACK без локальной строки $ackUnknown")
             if (ackNotMine > 0L) append(" · ACK по чужой строке $ackNotMine")
@@ -960,7 +961,10 @@ object DiagnosticsReport {
                 "переписки в этой сессии ещё не было" + queueNotes,
             )
             else -> DiagnosticsLine(
-                DiagnosticsLevel.OK,
+                // «принято 9, отправлено 0» с зелёным ✔ читалось как «всё в
+                // порядке», хотя 16 сообщений ждали условий (HONOR ALI-NX1,
+                // 2026-12-18). Непустая очередь при нуле отправленных — предупреждение.
+                if (sent == 0L && queued > 0L) DiagnosticsLevel.WARN else DiagnosticsLevel.OK,
                 "Сообщения",
                 "принято $saved, отправлено $sent, подтверждено $acked" +
                     ageSuffix(facts, facts.lastIncomingAtMs, "последнее входящее") + notes,
@@ -984,21 +988,6 @@ object DiagnosticsReport {
         summaryLines(facts).forEach { line ->
             appendLine("${marker(line.level)} ${line.title}: ${line.value}")
         }
-        appendLine()
-    }
-
-    private fun StringBuilder.appendEnvironment(facts: DiagnosticsFacts) {
-        appendLine("[окружение]")
-        appendLine("app=${facts.appVersion}")
-        appendLine("android=${facts.androidRelease} (SDK ${facts.androidSdk})")
-        appendLine("device=${facts.device}")
-        appendLine("abi=${facts.abis}")
-        appendLine("locale=${facts.locale} · tz=${TimeZone.getDefault().id}")
-        appendLine("memory=${facts.memoryUsedMb}/${facts.memoryLimitMb} МиБ (куча приложения: занято/лимит)")
-        appendLine("storage_free=${formatBytes(facts.storageFreeMb * 1024L * 1024L)}")
-        appendLine(
-            "session_uptime=${formatDuration((facts.createdAtMs - facts.sessionStartedAtMs).coerceAtLeast(0L))}",
-        )
         appendLine()
     }
 
@@ -1060,9 +1049,14 @@ object DiagnosticsReport {
             appendLine("connected=${parsed.connected}")
             appendLine("conn_ack_ago=${parsed.connAckAgoSec?.let { "$it с" } ?: "не было"}")
             appendLine("last_error_ago=${parsed.errorAgoSec?.let { "$it с" } ?: "нет"}")
-            if (parsed.errorText.isNotBlank()) {
-                appendLine("last_error=${MqttLinkText.humanError(parsed.errorText)} (${parsed.errorText.take(120)})")
-            }
+            if (parsed.errorText.isNotBlank()) appendLine(MqttLinkText.errorLine(parsed.errorText))
+            // Общий брокер — relay: без него телефон на публичном TCP не
+            // обменяется кадрами с телефоном на relay (разные брокеры).
+            appendLine(
+                "secondary=${parsed.secondary ?: "нет данных"}" +
+                    (parsed.secondaryReason?.let { " · причина: ${MqttLinkText.humanSecondaryReason(it)}" } ?: ""),
+            )
+            appendLine(MqttLinkText.commonBrokerLine(facts.mqttLine) ?: "общий брокер: нет данных")
             appendLine("raw=${facts.mqttLine}")
         }
         appendLine()
@@ -1113,7 +1107,8 @@ object DiagnosticsReport {
         appendLine("ACK по уже завершённой/неподходящей строке=${c[Counters.MSG_ACK_TARGET_TERMINAL] ?: 0L}")
         appendLine("ACK на служебный кадр (без строки по устройству)=${c[Counters.MSG_ACK_TARGET_SERVICE] ?: 0L}")
         appendLine("ACK на чужой служебный кадр (пересылали, не наше)=${c[Counters.MSG_ACK_TARGET_FOREIGN_SERVICE] ?: 0L}")
-        appendLine("отложено (ожидает связь/ключи; число попыток)=${c[Counters.MSG_QUEUED_OFFLINE] ?: 0L}")
+        // «число попыток» было неверно: попытки считаются отдельно (`message_attempts`), а это постановки в очередь.
+        appendLine("отложено (ожидает связь/ключи; сколько раз отправка осталась в очереди)=${c[Counters.MSG_QUEUED_OFFLINE] ?: 0L}")
         appendLine("не ушло (узел отказал или нет сети)=${c[Counters.MSG_SEND_FAILED] ?: 0L}")
         appendLine("последнее входящее=${lastSeenText(facts, facts.lastIncomingAtMs)}")
         appendLine("последнее исходящее=${lastSeenText(facts, facts.lastOutgoingAtMs)}")

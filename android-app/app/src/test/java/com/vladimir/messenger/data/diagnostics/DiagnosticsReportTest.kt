@@ -4,6 +4,7 @@ import com.vladimir.messenger.service.resolveUpdateCheckOutcome
 import com.vladimir.messenger.service.shouldTryRelayFallback
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -374,7 +375,7 @@ class DiagnosticsReportTest {
             "входящих показано=4",
             "исходящих отправлено=7",
             "подтверждений доставки=6",
-            "отложено (ожидает связь/ключи; число попыток)=0",
+            "отложено (ожидает связь/ключи; сколько раз отправка осталась в очереди)=0",
             "не ушло (узел отказал или нет сети)=0",
             "последнее входящее=",
             "не вскрылось (попытки; адресат/причина не подтверждены)=2",
@@ -693,6 +694,25 @@ class DiagnosticsReportTest {
         ).first { it.title == "Сообщения" }
         assertEquals(DiagnosticsLevel.INFO, message.level)
         assertTrue(message.value.contains("отложено до сети/ключей 4"))
+    }
+
+    @Test
+    fun nothingSentWithANonEmptyQueueIsNotAGreenTick() {
+        // Отчёт HONOR ALI-NX1 (2026-12-18): сводка показывала «✔ Сообщения:
+        // принято 9, отправлено 0» рядом с 16 отложенными — читалось как «всё
+        // в порядке», хотя с телефона не ушло ничего.
+        val message = DiagnosticsReport.summaryLines(
+            facts(counters = mapOf(Counters.MSG_IN to 9L, Counters.MSG_QUEUED_OFFLINE to 16L)),
+        ).first { it.title == "Сообщения" }
+        assertEquals(DiagnosticsLevel.WARN, message.level)
+        assertTrue(message.value.contains("принято 9, отправлено 0, подтверждено 0"))
+        assertTrue(message.value.contains("отложено до сети 16"))
+
+        // Чтение без ответа (очередь пуста) — по-прежнему зелёное.
+        val quiet = DiagnosticsReport.summaryLines(
+            facts(counters = mapOf(Counters.MSG_IN to 9L)),
+        ).first { it.title == "Сообщения" }
+        assertEquals(DiagnosticsLevel.OK, quiet.level)
     }
 
     /** Сбой отправки обязан быть назван, а не спрятан в «всё хорошо». */
@@ -1161,6 +1181,59 @@ class DiagnosticsReportTest {
             facts(mqttLine = "MQTT: tcp broker.example:1883, ConnAck 10 с назад"),
         )
         assertEquals(DiagnosticsLevel.OK, calm.first { it.title == "Брокер" }.level)
+    }
+
+    @Test
+    fun anUnknownMqttErrorIsNotPrintedTwice() {
+        // Отчёт HONOR ALI-NX1 (2026-12-18): `last_error=Mqtt state: Last pingreq
+        // isn't acked (Mqtt state: Last pingreq isn't acked)` — перевод совпадал с
+        // сырым текстом, и фраза читалась как две разные ошибки подряд.
+        val report = DiagnosticsReport.render(
+            facts = facts(
+                mqttLine = "MQTT: wss relay, ConnAck 1064 с назад, ошибка 1071 с назад: " +
+                    "Mqtt state: Last pingreq isn't acked · mqtt_secondary=wss/same_as_primary",
+            ),
+            journal = emptyList(),
+            logcat = emptyList(),
+        )
+        assertTrue(report.contains("last_error=Mqtt state: Last pingreq isn't acked"))
+        assertFalse(report.contains("last_error=Mqtt state: Last pingreq isn't acked ("))
+        // Хвост резерва по-прежнему разбирается отдельно, а не как часть ошибки.
+        assertTrue(report.contains("secondary=wss/same_as_primary"))
+        assertFalse(report.contains("· mqtt_secondary=wss/same_as_primary (Mqtt state"))
+    }
+
+    @Test
+    fun theLastRecoveryTimeIsReadInsteadOfAlwaysSayingNever() {
+        // Отчёт HONOR ALI-NX1 (2026-12-18): `восстановление_маршрута=46 раз ·
+        // последнее=запуск приложения (не было)`. Время писалось, но ключ не был в
+        // KEY_IS_NUMBER, читался как строка и всегда превращалось в 0.
+        val snapshot = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 7,
+            phase = PushPhase.REGISTERED,
+            lastRegisterAtMs = 1_700_000_000_000L,
+            signalsReceived = 150,
+            signalsRejected = 0,
+            lastSignalAtMs = 1_700_000_000_000L,
+            wakeAttempts = 777,
+            wakeNetworkAttempts = 12,
+            lastWake = PushWakeOutcome.ACCEPTED,
+            lastWakeAtMs = 1_700_000_000_000L,
+            recoveryTriggers = 46,
+            lastRecovery = "start",
+            lastRecoveryAtMs = 1_700_000_000_000L - 7_000L,
+            inboxPending = "пусто",
+            endpointReachable = true,
+            lastError = "-",
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
+        assertTrue(report.contains("восстановление_маршрута=46 раз"))
+        assertTrue(report.contains("последнее=запуск приложения (7 с назад)"))
+        assertFalse(report.contains("последнее=запуск приложения (не было)"))
     }
 
     @Test
@@ -1638,6 +1711,39 @@ class DiagnosticsReportTest {
         )
     }
 
+    @Test fun wakeAttemptsAreSplitIntoRealServiceCallsAndBudgetedOnes() {
+        // Отчёты server7/server10 (2026-12-18): `исходящие_попытки_пробуждения=
+        // 30722` при 16 принятых. Одно число читалось как поток запросов, хотя
+        // большая часть погашена бюджетом и до службы не дошла. Теперь рядом
+        // стоит, сколько реально ушло.
+        val snapshot = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 13,
+            phase = PushPhase.REGISTERED,
+            lastRegisterAtMs = 1_700_000_000_000L,
+            signalsReceived = 136,
+            signalsRejected = 0,
+            lastSignalAtMs = 1_700_000_000_000L,
+            wakeAttempts = 30_722,
+            wakeNetworkAttempts = 16,
+            lastWake = PushWakeOutcome.WITHIN_BUDGET,
+            lastWakeAtMs = 1_700_000_000_000L,
+            inboxPending = "пусто",
+            endpointReachable = true,
+            lastError = "-",
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
+        assertTrue(
+            report,
+            report.contains(
+                "исходящие_попытки_пробуждения=30722 · из них в службу=16 (с момента обновления)",
+            ),
+        )
+    }
+
     @Test fun theEpochExchangeSaysWhichHalfIsMissing() {
         // «эпох_собеседников=0» на обеих сторонах читается одинаково, хотя
         // причины разные: свой анонс не ушёл, ушёл и не дошёл, дошёл и был
@@ -1789,6 +1895,79 @@ class DiagnosticsReportTest {
         )
         val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
         assertFalse(report.contains("причина="))
+    }
+
+    @Test fun aStorageFailureNamesWhatExactlyRefused() {
+        // «локальное хранилище регистрации отказало» — это три разные поломки
+        // под одной строкой: кончилось место, отозван ключ защиты, база не
+        // открывается. Разбираются они по-разному, поэтому причина обязана быть
+        // видна. Отчёт server21 (2026-12-18) показывал только общую фразу.
+        val snapshot = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 0,
+            phase = PushPhase.FAILED,
+            lastRegisterAtMs = 1_700_000_000_000L,
+            signalsReceived = 0,
+            signalsRejected = 0,
+            lastSignalAtMs = 0L,
+            wakeAttempts = 0,
+            lastWake = PushWakeOutcome.NONE,
+            lastWakeAtMs = 0L,
+            registrationReason = PushRegisterReason.STORAGE_UNAVAILABLE,
+            storageReason = "keystore",
+            inboxPending = "0",
+            endpointReachable = true,
+            lastError = "-",
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
+        assertTrue(report.contains("причина=storage_unavailable"))
+        assertTrue(report.contains("причина_хранилища=keystore (ключ защиты недоступен или отозван)"))
+        // Ни пути файла, ни текста исключения в отчёт не уезжают.
+        assertFalse(report.contains(".sqlite"))
+    }
+
+    @Test fun aStorageReasonFromAnOldFailureDoesNotAccompanyALaterSuccess() {
+        // Код писался один раз на отказе, а `причина` перезаписывается каждым
+        // проходом. Старый код не должен всплывать рядом с уже удачной
+        // регистрацией: это снова читалось бы как текущая поломка.
+        val snapshot = PushSnapshot(
+            gateOpen = true,
+            receiveEnabled = true,
+            tokenRecorded = true,
+            endpointConfigured = true,
+            registeredRoutes = 1,
+            phase = PushPhase.REGISTERED,
+            lastRegisterAtMs = 1_700_000_000_000L,
+            signalsReceived = 0,
+            signalsRejected = 0,
+            lastSignalAtMs = 0L,
+            wakeAttempts = 0,
+            lastWake = PushWakeOutcome.NONE,
+            lastWakeAtMs = 0L,
+            registrationReason = PushRegisterReason.REGISTERED,
+            storageReason = "sqlite_full",
+            inboxPending = "0",
+            endpointReachable = true,
+            lastError = "-",
+        )
+        val report = DiagnosticsReport.render(facts().copy(push = snapshot), emptyList(), emptyList())
+        assertFalse(report.contains("причина_хранилища="))
+    }
+
+    @Test fun everyStorageReasonCodeHasAHumanPhrase() {
+        // Новая причина обязана получить фразу: иначе в отчёте появится код без
+        // пояснения, то есть тот же пустой отчёт, только длиннее.
+        for (code in listOf(
+            "sqlite_full", "sqlite_locked", "sqlite_cant_open", "sqlite_io", "sqlite",
+            "keystore", "cipher", "io", "state", "storage",
+        )) {
+            assertFalse(storageReasonView(code).isBlank())
+            assertNotEquals("причина не записана", storageReasonView(code))
+        }
+        assertEquals("причина не записана", storageReasonView("something_new"))
     }
 
     @Test fun aLiveEngineNudgeIsReportedSeparatelyFromTheWorker() {

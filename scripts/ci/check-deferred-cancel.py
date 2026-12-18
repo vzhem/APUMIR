@@ -66,7 +66,7 @@ class DeferredCancelWiringTest(unittest.TestCase):
         # Проводка репозитория: от неё зависит, доедет ли отмена отложенного
         # сообщения (транзакция входящего теперь использует ту же Room-базу).
         self.assertIn(
-            "ChatRepository(context, chatDao, messageDao, groupDao, storyVideos, referralAttribution, contactDao, db)",
+            "ChatRepository(context, chatDao, messageDao, groupDao, storyVideos, referralAttribution, contactDao, db, groupInviteInbox)",
             source("di/AppModule.kt"),
         )
         self.assertIn("isDeferredCancelled(authorId, localId)", source("data/group/GroupRepository.kt"))

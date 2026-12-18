@@ -161,6 +161,7 @@ EXPECTED = {"com.vladimir.messenger.ui.screens.feedback.FeedbackScreenInstrument
     "delayedRegistrationResponseCannotConfirmANewerAttempt",
     "revocationAndRotationSurviveRestartWithoutLosingTheOldSequence",
     "corruptionOrMissingKeystoreKeyNeverSilentlyResetsState",
+    "aStorageFailureReportsTheFixedReasonCode",
     "routeIndexIsEncryptedAndRemovedAsSoonAsRevocationBegins",
     "collidingRouteNeverEvictsAnotherRegistrationOrConfirmsTheWrongPeer",
     "damagedRouteIndexCannotBeUsedOrSilentlyReplaced",
