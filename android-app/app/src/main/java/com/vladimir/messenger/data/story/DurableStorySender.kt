@@ -43,7 +43,8 @@ internal object DurableStorySender {
             queue = StoryDeliveryQueue((0 until array.length()).map { index ->
                 val row = array.getJSONObject(index)
                 StoryDeliveryEntry(row.getString("story"), row.getString("owner"), row.getString("peer"),
-                    row.getLong("created"), row.optBoolean("revoke"), row.optInt("part"), row.optLong("due"))
+                    row.getLong("created"), row.optBoolean("revoke"), row.optInt("part"), row.optLong("due"),
+                    row.optLong("attempts"))
             })
         }.onFailure {
             val target = file!!.baseFile
@@ -56,7 +57,8 @@ internal object DurableStorySender {
         return try {
             val array = JSONArray()
             queue.snapshot().forEach { row -> array.put(JSONObject().put("story", row.storyId).put("owner", row.owner)
-                .put("peer", row.peer).put("created", row.createdAtMs).put("revoke", row.revoke).put("part", row.nextPart).put("due", row.nextAttemptAtMs)) }
+                .put("peer", row.peer).put("created", row.createdAtMs).put("revoke", row.revoke).put("part", row.nextPart).put("due", row.nextAttemptAtMs)
+                .put("attempts", row.failedAttempts)) }
             val bytes = array.toString().toByteArray(Charsets.UTF_8)
             check(bytes.size <= 262144)
             stream = target.startWrite(); stream.write(bytes); target.finishWrite(stream)
@@ -172,6 +174,6 @@ internal object DurableStorySender {
         val rows = queue.snapshot()
         val oldest = rows.minOfOrNull { it.createdAtMs }?.let { (System.currentTimeMillis() - it).coerceAtLeast(0) }
         "[доставка историй]\nstory_outbox=$status · pending_recipient_jobs=${rows.size} · max_jobs=256 · oldest_age_ms=${oldest ?: -1}\n" +
-            "TTL=24ч; до 16 пакетов за цикл; retry=60с; толчок при появлении получателя; очередь переживает рестарт отправителя. Транспортный успех не подтверждает показ/сохранение у друга.\n"
+            "TTL=24ч; до 16 пакетов за цикл; retry=60с; потолок прямых повторов на часть и получателя, возврат по появлению получателя; очередь переживает рестарт отправителя. Транспортный успех не подтверждает показ/сохранение у друга.\n"
     }
 }

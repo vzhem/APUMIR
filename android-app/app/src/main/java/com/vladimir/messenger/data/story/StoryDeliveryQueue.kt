@@ -75,12 +75,19 @@ internal class StoryDeliveryQueue(entries: List<StoryDeliveryEntry> = emptyList(
         val index = rows.indexOf(entry)
         if (index < 0) return // A revoke replaced this generation while send was in flight.
         rows.removeAt(index)
-        if (accepted && entry.nextPart + 1 >= packetCount) return
-        if (!accepted && entry.failedAttempts + 1L >= MAX_ATTEMPTS) return
-        rows.add(
-            if (accepted) entry.copy(nextPart = entry.nextPart + 1, nextAttemptAtMs = now, failedAttempts = 0L)
-            else entry.copy(nextAttemptAtMs = now + 60_000, failedAttempts = entry.failedAttempts + 1L),
-        )
+        if (accepted) {
+            if (entry.nextPart + 1 >= packetCount) return
+            rows.add(entry.copy(nextPart = entry.nextPart + 1, nextAttemptAtMs = now, failedAttempts = 0L))
+            return
+        }
+        val attempts = entry.failedAttempts + 1L
+        if (attempts > MAX_ATTEMPTS) return
+        // На потолке запись остаётся в очереди, но прямой повтор для неё
+        // закрыт: due() её не отдаёт, пока собеседник не появится в сети.
+        rows.add(entry.copy(
+            nextAttemptAtMs = now + 60_000,
+            failedAttempts = attempts,
+        ))
     }
     fun remove(entry: StoryDeliveryEntry) { rows.remove(entry) }
     companion object {
