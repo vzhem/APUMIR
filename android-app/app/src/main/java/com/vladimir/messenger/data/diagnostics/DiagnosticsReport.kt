@@ -961,7 +961,10 @@ object DiagnosticsReport {
                 "переписки в этой сессии ещё не было" + queueNotes,
             )
             else -> DiagnosticsLine(
-                DiagnosticsLevel.OK,
+                // «принято 9, отправлено 0» с зелёным ✔ читалось как «всё в
+                // порядке», хотя 16 сообщений ждали условий (HONOR ALI-NX1,
+                // 2026-12-18). Непустая очередь при нуле отправленных — предупреждение.
+                if (sent == 0L && queued > 0L) DiagnosticsLevel.WARN else DiagnosticsLevel.OK,
                 "Сообщения",
                 "принято $saved, отправлено $sent, подтверждено $acked" +
                     ageSuffix(facts, facts.lastIncomingAtMs, "последнее входящее") + notes,

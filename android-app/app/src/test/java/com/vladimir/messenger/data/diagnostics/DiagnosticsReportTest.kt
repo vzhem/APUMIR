@@ -695,6 +695,25 @@ class DiagnosticsReportTest {
         assertTrue(message.value.contains("отложено до сети/ключей 4"))
     }
 
+    @Test
+    fun nothingSentWithANonEmptyQueueIsNotAGreenTick() {
+        // Отчёт HONOR ALI-NX1 (2026-12-18): сводка показывала «✔ Сообщения:
+        // принято 9, отправлено 0» рядом с 16 отложенными — читалось как «всё
+        // в порядке», хотя с телефона не ушло ничего.
+        val message = DiagnosticsReport.summaryLines(
+            facts(counters = mapOf(Counters.MSG_IN to 9L, Counters.MSG_QUEUED_OFFLINE to 16L)),
+        ).first { it.title == "Сообщения" }
+        assertEquals(DiagnosticsLevel.WARN, message.level)
+        assertTrue(message.value.contains("принято 9, отправлено 0, подтверждено 0"))
+        assertTrue(message.value.contains("отложено до сети 16"))
+
+        // Чтение без ответа (очередь пуста) — по-прежнему зелёное.
+        val quiet = DiagnosticsReport.summaryLines(
+            facts(counters = mapOf(Counters.MSG_IN to 9L)),
+        ).first { it.title == "Сообщения" }
+        assertEquals(DiagnosticsLevel.OK, quiet.level)
+    }
+
     /** Сбой отправки обязан быть назван, а не спрятан в «всё хорошо». */
     @Test
     fun refusedSendIsNamedInTheSummary() {
