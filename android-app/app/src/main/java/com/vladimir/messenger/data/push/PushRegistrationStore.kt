@@ -3,7 +3,6 @@ package com.vladimir.messenger.data.push
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteCantOpenDatabaseException
-import android.database.sqlite.SQLiteCorruptException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteDiskIOException
@@ -19,6 +18,7 @@ import java.io.IOException
 import java.security.InvalidAlgorithmParameterException
 import java.security.InvalidKeyException
 import java.security.KeyStore
+import java.security.KeyStoreException
 import java.security.NoSuchAlgorithmException
 import java.security.SecureRandom
 import java.security.UnrecoverableKeyException
@@ -388,7 +388,7 @@ internal class PushRegistrationStore(
         error is SQLiteFullException -> "sqlite_full"
         error is SQLiteDatabaseLockedException -> "sqlite_locked"
         error is SQLiteCantOpenDatabaseException -> "sqlite_cant_open"
-        error is SQLiteDiskIOException || error is SQLiteCorruptException -> "sqlite_io"
+        error is SQLiteDiskIOException -> "sqlite_io"
         error is SQLiteException -> "sqlite"
         error is KeyStoreException || error is UnrecoverableKeyException ||
             error is KeyPermanentlyInvalidatedException -> "keystore"
