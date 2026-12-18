@@ -617,10 +617,8 @@ object TransferDiagnostics {
             appVersion = appVersion(context),
             androidRelease = Build.VERSION.RELEASE ?: "?",
             androidSdk = Build.VERSION.SDK_INT,
-            device = OwnerIdentity.attachToDevice(
-                context,
-                "${Build.MANUFACTURER.take(40)} ${Build.MODEL.take(40)}".trim(),
-            ),
+            device = "${Build.MANUFACTURER.take(40)} ${Build.MODEL.take(40)}".trim(),
+            ownerLabel = OwnerIdentity.label(context),
             abis = Build.SUPPORTED_ABIS.take(3).joinToString(","),
             locale = Locale.getDefault().toString(),
             memoryUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / MEBIBYTE,

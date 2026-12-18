@@ -3,7 +3,6 @@ package com.vladimir.messenger.data.diagnostics
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 import com.vladimir.messenger.data.file.FileTransferRetention
 
 // =============================================================================
@@ -103,6 +102,8 @@ data class DiagnosticsFacts(
     val androidRelease: String,
     val androidSdk: Int,
     val device: String,
+    /** Ярлык владельца («@server3 · Анна … · позывной …»): сразу видно, чей лог. */
+    val ownerLabel: String? = null,
     val abis: String,
     val locale: String,
     val memoryUsedMb: Long,
@@ -682,7 +683,7 @@ object DiagnosticsReport {
         journal: List<DiagnosticsJournalEntry>,
         logcat: List<String>,
     ): String = buildString {
-        appendLine("APU · Логи программы ($SCHEMA) — это ${facts.device}")
+        appendLine("APU · Логи программы ($SCHEMA) — это ${facts.ownerLabel ?: facts.device}")
         appendLine("Создан: ${stamp(facts.createdAtMs)}")
         appendLine(
             "Сессия программы: с ${clock(facts.sessionStartedAtMs)} " +
@@ -695,7 +696,7 @@ object DiagnosticsReport {
         appendLine()
 
         appendSummary(facts)
-        appendEnvironment(facts)
+        append(EnvironmentReport.render(facts))
         appendNetwork(facts)
         appendUpdateDiagnostics(facts)
         appendCore(facts)
@@ -984,21 +985,6 @@ object DiagnosticsReport {
         summaryLines(facts).forEach { line ->
             appendLine("${marker(line.level)} ${line.title}: ${line.value}")
         }
-        appendLine()
-    }
-
-    private fun StringBuilder.appendEnvironment(facts: DiagnosticsFacts) {
-        appendLine("[окружение]")
-        appendLine("app=${facts.appVersion}")
-        appendLine("android=${facts.androidRelease} (SDK ${facts.androidSdk})")
-        appendLine("device=${facts.device}")
-        appendLine("abi=${facts.abis}")
-        appendLine("locale=${facts.locale} · tz=${TimeZone.getDefault().id}")
-        appendLine("memory=${facts.memoryUsedMb}/${facts.memoryLimitMb} МиБ (куча приложения: занято/лимит)")
-        appendLine("storage_free=${formatBytes(facts.storageFreeMb * 1024L * 1024L)}")
-        appendLine(
-            "session_uptime=${formatDuration((facts.createdAtMs - facts.sessionStartedAtMs).coerceAtLeast(0L))}",
-        )
         appendLine()
     }
 

@@ -40,18 +40,6 @@ object OwnerIdentity {
     }
 
     /**
-     * Дописывает ярлык к строке устройства: `CUBOT KINGKONG X · владелец
-     * server7 (@server7) · позывной APU-482-915`. Так метка видна и в шапке
-     * отчёта, и в разделе `[окружение]`, не добавляя ни одной строки в
-     * god-файл `DiagnosticsReport.kt`.
-     */
-    fun attachToDevice(context: Context, device: String): String {
-        val model = device.trim()
-        val owner = label(context) ?: return model
-        return if (model.isEmpty()) "владелец $owner" else "$model · владелец $owner"
-    }
-
-    /**
      * Чистая сборка ярлыка — без Android, поэтому проверяется JVM-тестом.
      * Порядок фиксирован: ник, имя, позывной; пустые части пропускаются.
      * Ник первым — именно по нему владелец различает телефоны («server7»,

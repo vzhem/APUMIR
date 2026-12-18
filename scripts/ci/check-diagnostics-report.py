@@ -367,7 +367,8 @@ class DiagnosticsContractsTest(unittest.TestCase):
         # поэтому контракт заголовков смотрит и на него.
         report = (source(DIAG / "DiagnosticsReport.kt") + source(DIAG / "UpdateDiagnosticsReport.kt")
                   + source(DIAG / "CoreDiagnosticStage.kt") + source(DIAG / "PushDiagnosticsReport.kt")
-                  + source(DIAG / "PresenceReportStrings.kt") + source(DIAG / "BrokerSummaryLine.kt"))
+                  + source(DIAG / "PresenceReportStrings.kt") + source(DIAG / "BrokerSummaryLine.kt")
+                  + source(DIAG / "EnvironmentReport.kt"))
         for section in (
             "[сводка]",
             "[push]",
