@@ -93,6 +93,10 @@ pub(crate) fn reason_channel() {
     set_reason(REASON_CHANNEL);
 }
 
+fn set(state: u8) {
+    STATE.store(state, Ordering::Release);
+}
+
 fn set_reason(reason: u8) {
     REASON.store(reason, Ordering::Release);
 }
