@@ -50,7 +50,7 @@ internal class GroupModes(
     suspend fun remainingMs(groupId: String, me: String): Long {
         val group = groupDao.getGroupById(groupId) ?: return 0L
         val member = groupDao.getMember(groupId, me) ?: return 0L
-        if (GroupRole.isAdminOrOwner(member.role)) return 0L
+        if (GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member.role, member.isBanned)) return 0L
         return remainingMs(group, me, clock())
     }
 
@@ -65,9 +65,11 @@ internal class GroupModes(
         val me = nodeId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupPermissions.canChangeInfo(member.role, member.permissions, memberMask(group))) {
+        if (!GroupAuthority.canChangeInfo(group.ownerId, me, member.role, member.permissions,
+                memberMask(group), member.isBanned)) {
             return Result.failure(SecurityException("Менять настройки группы вправе администратор"))
         }
         val safe = seconds.coerceIn(0, GroupWire.SLOW_MODE_MAX_SECONDS)
@@ -102,9 +104,11 @@ internal class GroupModes(
         val me = nodeId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupPermissions.canChangeInfo(member.role, member.permissions, memberMask(group))) {
+        if (!GroupAuthority.canChangeInfo(group.ownerId, me, member.role, member.permissions,
+                memberMask(group), member.isBanned)) {
             return Result.failure(SecurityException("Менять настройки группы вправе администратор"))
         }
         val safeCount = GroupSos.clampCount(count)
@@ -145,16 +149,25 @@ internal class GroupModes(
         val me = nodeId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         if (group.isChannel) {
             return Result.failure(IllegalStateException("В канале кнопки SOS нет"))
         }
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (member.isBanned) return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, member.role, member.isBanned)) {
+            return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        }
         if (!group.sosEnabled) {
             return Result.failure(IllegalStateException("Кнопка SOS скрыта настройками группы"))
         }
-        if (!GroupSos.canPress(member.role, group.sosPressRole, member.isBanned)) {
+        if (!GroupSos.canPress(
+                groupOwnerId = group.ownerId,
+                actorId = me,
+                actorRole = member.role,
+                pressRole = group.sosPressRole,
+                isBanned = member.isBanned,
+            )) {
             return Result.failure(SecurityException("Нажимать SOS в этой группе вам не разрешено"))
         }
         val now = clock()
@@ -187,9 +200,11 @@ internal class GroupModes(
         val me = nodeId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupPermissions.canChangeInfo(member.role, member.permissions, memberMask(group))) {
+        if (!GroupAuthority.canChangeInfo(group.ownerId, me, member.role, member.permissions,
+                memberMask(group), member.isBanned)) {
             return Result.failure(SecurityException("Менять настройки группы вправе администратор"))
         }
         val safe = text.trim().take(GroupSos.MAX_TEXT_CHARS)
@@ -216,14 +231,7 @@ internal class GroupModes(
         val me = nodeId().orEmpty()
         if (me.isBlank()) return
         val group = groupDao.getGroupById(packet.groupId) ?: return
-        if (groupDao.getMember(packet.groupId, me) == null) return
-        // Верим владельцу и администраторам с правом менять информацию -
-        // ровно тем, кто вправе режим включать.
-        if (senderId != group.ownerId) {
-            val sender = groupDao.getMember(packet.groupId, senderId) ?: return
-            if (!GroupRole.isAdminOrOwner(sender.role)) return
-            if (!GroupPermissions.canChangeInfo(sender.role, sender.permissions, memberMask(group))) return
-        }
+        if (!mayApplySettings(group, me, senderId)) return
         if (packet.seconds == group.slowModeSeconds) return
         groupDao.setSlowMode(packet.groupId, packet.seconds)
         Log.i(TAG, "slow mode applied group=${packet.groupId} seconds=${packet.seconds} from=$senderId")
@@ -233,14 +241,7 @@ internal class GroupModes(
         val me = nodeId().orEmpty()
         if (me.isBlank()) return
         val group = groupDao.getGroupById(packet.groupId) ?: return
-        if (groupDao.getMember(packet.groupId, me) == null) return
-        // Верим владельцу и администраторам с правом менять информацию -
-        // ровно тем, кто вправе кнопку настраивать.
-        if (senderId != group.ownerId) {
-            val sender = groupDao.getMember(packet.groupId, senderId) ?: return
-            if (!GroupRole.isAdminOrOwner(sender.role)) return
-            if (!GroupPermissions.canChangeInfo(sender.role, sender.permissions, memberMask(group))) return
-        }
+        if (!mayApplySettings(group, me, senderId)) return
         if (packet.enabled == group.sosEnabled &&
             packet.count == GroupSos.clampCount(group.sosMessageCount) &&
             packet.pressRole == GroupSos.normalizePressRole(group.sosPressRole)
@@ -259,17 +260,26 @@ internal class GroupModes(
         val me = nodeId().orEmpty()
         if (me.isBlank()) return
         val group = groupDao.getGroupById(packet.groupId) ?: return
-        if (groupDao.getMember(packet.groupId, me) == null) return
-        // Верим владельцу и администраторам с правом менять информацию -
-        // ровно тем, кто вправе текст тревоги менять.
-        if (senderId != group.ownerId) {
-            val sender = groupDao.getMember(packet.groupId, senderId) ?: return
-            if (!GroupRole.isAdminOrOwner(sender.role)) return
-            if (!GroupPermissions.canChangeInfo(sender.role, sender.permissions, memberMask(group))) return
-        }
+        if (!mayApplySettings(group, me, senderId)) return
         if (packet.text == group.sosText) return
         groupDao.setSosText(packet.groupId, packet.text)
         Log.i(TAG, "sos text applied group=${packet.groupId} chars=${packet.text.length} from=$senderId")
+    }
+
+    /** Incoming settings require an active local copy and a non-banned authority. */
+    private suspend fun mayApplySettings(group: GroupEntity, localId: String, senderId: String): Boolean {
+        if (group.isLeft) return false
+        val local = groupDao.getMember(group.id, localId) ?: return false
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, localId, local.role, local.isBanned)) return false
+        val sender = groupDao.getMember(group.id, senderId)
+        return GroupAuthority.canChangeInfo(
+            groupOwnerId = group.ownerId,
+            actorId = senderId,
+            actorRole = sender?.role,
+            adminMask = sender?.permissions ?: 0L,
+            memberMask = memberMask(group),
+            isBanned = sender?.isBanned == true,
+        )
     }
 
     private companion object {

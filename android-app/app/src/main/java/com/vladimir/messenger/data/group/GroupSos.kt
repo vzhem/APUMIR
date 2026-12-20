@@ -48,7 +48,29 @@ object GroupSos {
 
     fun clampCount(count: Int): Int = count.coerceIn(MIN_COUNT, MAX_COUNT)
 
-    /** Вправе ли участник с ролью [role] нажать SOS при настройке [pressRole]. */
+    /**
+     * Вправе ли активный участник нажать SOS. OWNER определяется по текущему
+     * ownerId, а не по сохранённой OWNER-метке; неизвестные/неактивные роли
+     * не считаются участниками даже при настройке PRESS_ALL.
+     */
+    fun canPress(
+        groupOwnerId: String,
+        actorId: String?,
+        actorRole: String?,
+        pressRole: String?,
+        isBanned: Boolean,
+    ): Boolean {
+        if (actorId.isNullOrBlank() || isBanned) return false
+        val activeRole = when {
+            actorId == groupOwnerId -> GroupRole.OWNER
+            actorRole == GroupRole.ADMIN -> GroupRole.ADMIN
+            actorRole == GroupRole.MEMBER -> GroupRole.MEMBER
+            else -> return false
+        }
+        return canPress(activeRole, pressRole, isBanned = false)
+    }
+
+    /** Pure SOS policy for a role already resolved from current identity/roster state. */
     fun canPress(role: String?, pressRole: String?, isBanned: Boolean): Boolean {
         if (isBanned) return false
         return when (normalizePressRole(pressRole)) {

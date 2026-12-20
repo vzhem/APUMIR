@@ -6,12 +6,17 @@ import org.junit.Test
 class GroupWallpaperTest {
     private val now = 1_792_150_000_000L
     private val revision = "$now-${"a".repeat(32)}"
-    @Test fun onlyAuthorizedAdministratorsCanSetSharedBackground() {
-        assertTrue(GroupWallpaper.canChange(GroupRole.OWNER, 0, 0, false))
-        assertTrue(GroupWallpaper.canChange(GroupRole.ADMIN, GroupPermissions.Admin.CHANGE_INFO, 0, false))
-        assertFalse(GroupWallpaper.canChange(GroupRole.ADMIN, 0, 0, false))
-        assertFalse(GroupWallpaper.canChange(GroupRole.ADMIN, GroupPermissions.Admin.ALL, 0, true))
-        assertFalse(GroupWallpaper.canChange(GroupRole.MEMBER, GroupPermissions.Admin.ALL, GroupPermissions.Member.ALL, false))
+    @Test fun onlyCurrentOwnerOrAuthorizedAdminCanSetSharedBackground() {
+        assertTrue(GroupWallpaper.canChange("owner", "owner", null, 0, false))
+        assertTrue(GroupWallpaper.canChange("owner", "admin", GroupRole.ADMIN,
+            GroupPermissions.Admin.CHANGE_INFO, false))
+        assertFalse(GroupWallpaper.canChange("owner", "admin", GroupRole.ADMIN, 0, false))
+        assertFalse(GroupWallpaper.canChange("owner", "owner", GroupRole.OWNER,
+            GroupPermissions.Admin.ALL, true))
+        assertFalse(GroupWallpaper.canChange("owner", "stale", GroupRole.OWNER,
+            GroupPermissions.Admin.ALL, false))
+        assertFalse(GroupWallpaper.canChange("owner", "member", GroupRole.MEMBER,
+            GroupPermissions.Admin.ALL, false))
     }
     @Test fun personalOverrideWinsUntilRemoved() {
         assertEquals("preset:mint", GroupWallpaper.resolve("preset:mint", "preset:sky"))

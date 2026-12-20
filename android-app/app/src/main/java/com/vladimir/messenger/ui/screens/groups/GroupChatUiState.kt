@@ -28,7 +28,7 @@ data class GroupChatUiState(
     val me: MemberSummary? = null,
     val canPin: Boolean = false,
     val canManageTopics: Boolean = false,
-    /** Может ли этот пользователь модерировать чужие сообщения и участников (владелец или админ). */
+    /** Может ли этот пользователь модерировать сообщения в группе. */
     val canModerate: Boolean = false,
     /** Счётчики анти-рейтинга по узлам (`nodeId -> count`). */
     val antiRatings: Map<String, Int> = emptyMap(),

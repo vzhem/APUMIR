@@ -46,6 +46,9 @@ object GroupPermissions {
          */
         val DEFAULT: Long = CHANGE_INFO or INVITE_USERS or PIN_MESSAGES or MANAGE_TOPICS
 
+        /** Drop unknown bits before crossing the admin-mask trust boundary. */
+        fun visibleMask(mask: Long): Long = mask and ALL
+
         val entries: List<Entry> = listOf(
             Entry(CHANGE_INFO, "Изменять информацию", "Название, описание и ссылку группы"),
             Entry(DELETE_MESSAGES, "Удалять сообщения", "Удаление любых сообщений участников"),
@@ -156,16 +159,37 @@ object GroupPermissions {
         !isBanned && has(memberMask, Member.SEND_MESSAGES)
 
     /**
-     * Модерация сообщений и участников в группе/канале (удаление сообщения,
-     * удаление всех сообщений автора, жалоба в анти-рейтинг, блокировка и ограничение прав).
+     * Модерация сообщений в группе/канале: удаление чужих сообщений и
+     * действия анти-спама. Блокировка и индивидуальное ограничение участников
+     * проверяются отдельно по явному праву BAN_USERS.
      * Доступно владельцу и администраторам (в том числе синхронизированным по составу
      * с маской по умолчанию).
      */
     fun canModerateMessages(role: String, adminMask: Long): Boolean = when (role) {
         GroupRole.OWNER -> true
-        GroupRole.ADMIN -> adminMask == 0L || adminMask == Admin.DEFAULT ||
-            has(adminMask, Admin.DELETE_MESSAGES) || has(adminMask, Admin.BAN_USERS)
+        GroupRole.ADMIN -> adminMask != ADMIN_EXPLICIT_ZERO_MASK_FLAG &&
+            (adminMask == 0L || Admin.visibleMask(adminMask) == Admin.DEFAULT ||
+                has(adminMask, Admin.DELETE_MESSAGES) || has(adminMask, Admin.BAN_USERS))
         else -> false
+    }
+
+    /**
+     * `0` was the legacy/default admin mask. Keep that interpretation for old
+     * roster rows, but tag a newly assigned explicit zero so it cannot inherit
+     * legacy moderation rights after role-mask synchronization.
+     */
+    const val ADMIN_EXPLICIT_ZERO_MASK_FLAG = 1L shl 29
+
+    /** Accept known admin bits, legacy zero, or the exact explicit-zero marker. */
+    fun validatedAdminAuthorityMask(mask: Long): Long? = when {
+        mask == ADMIN_EXPLICIT_ZERO_MASK_FLAG -> mask
+        Admin.visibleMask(mask) == mask -> mask
+        else -> null
+    }
+
+    fun storedAdminMask(mask: Long): Long {
+        val visible = Admin.visibleMask(mask)
+        return if (visible == 0L) ADMIN_EXPLICIT_ZERO_MASK_FLAG else visible
     }
 
     /** Признак того, что у участника задана индивидуальная маска ограничений в группе/канале. */

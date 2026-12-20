@@ -41,6 +41,8 @@ data class GroupSummary(
     val mutedUntilMs: Long = 0L,
     val wallpaper: String = "",
     val wallpaperRevision: String = "",
+    /** Local membership state; used to suppress actions on a retained left-group card. */
+    val isLeft: Boolean = false,
 )
 
 data class TopicSummary(

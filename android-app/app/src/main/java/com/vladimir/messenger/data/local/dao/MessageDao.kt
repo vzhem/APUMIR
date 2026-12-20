@@ -526,9 +526,16 @@ interface MessageDao {
     @Query(
         "UPDATE messages SET replyToId = :replyToId, replyAuthor = :replyAuthor, replyText = :replyText " +
             "WHERE id = :messageId AND chatId = :groupId AND senderId = :senderId " +
-            "AND EXISTS (SELECT 1 FROM groups g WHERE g.id = messages.chatId AND g.isLeft = 0) " +
+            "AND EXISTS (SELECT 1 FROM groups g WHERE g.id = messages.chatId AND g.isLeft = 0 " +
+            "AND ((g.ownerId = :senderId AND NOT EXISTS (SELECT 1 FROM group_members ownerMember " +
+            "WHERE ownerMember.groupId = g.id AND ownerMember.nodeId = :senderId AND ownerMember.isBanned = 1)) " +
+            "OR EXISTS (SELECT 1 FROM group_members senderMember WHERE senderMember.groupId = g.id " +
+            "AND senderMember.nodeId = :senderId AND senderMember.isBanned = 0 " +
+            "AND senderMember.role IN ('ADMIN','MEMBER')))) " +
             "AND EXISTS (SELECT 1 FROM group_members gm WHERE gm.groupId = messages.chatId " +
-            "AND gm.nodeId = :ownerId AND gm.isBanned = 0) " +
+            "AND gm.nodeId = :ownerId AND gm.isBanned = 0 " +
+            "AND (gm.nodeId = (SELECT ownerId FROM groups WHERE id = messages.chatId) " +
+            "OR gm.role IN ('ADMIN','MEMBER'))) " +
             "AND (replyToId IS NULL OR replyToId = '' OR " +
             "(replyToId = :replyToId AND replyAuthor = :replyAuthor AND replyText = :replyText))"
     )

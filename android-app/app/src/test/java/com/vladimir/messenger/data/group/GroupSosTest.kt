@@ -48,6 +48,18 @@ class GroupSosTest {
     }
 
     @Test
+    fun identityAwarePressPolicyDoesNotTrustStaleOwnerRoles() {
+        assertTrue(GroupSos.canPress("owner", "owner", GroupRole.MEMBER, GroupSos.PRESS_OWNER, false))
+        assertFalse(GroupSos.canPress("owner", "former", GroupRole.OWNER, GroupSos.PRESS_OWNER, false))
+        assertFalse(GroupSos.canPress("owner", "former", GroupRole.OWNER, GroupSos.PRESS_ADMINS, false))
+        assertTrue(GroupSos.canPress("owner", "admin", GroupRole.ADMIN, GroupSos.PRESS_ADMINS, false))
+        assertFalse(GroupSos.canPress("owner", "admin", GroupRole.ADMIN, GroupSos.PRESS_OWNER, false))
+        assertFalse(GroupSos.canPress("owner", "owner", GroupRole.OWNER, GroupSos.PRESS_ALL, true))
+        assertFalse(GroupSos.canPress("owner", "unknown", "FUTURE_ROLE", GroupSos.PRESS_ALL, false))
+        assertFalse(GroupSos.canPress("owner", null, GroupRole.MEMBER, GroupSos.PRESS_ALL, false))
+    }
+
+    @Test
     fun countIsClampedToThreeToFive() {
         assertEquals(3, GroupSos.clampCount(0))
         assertEquals(3, GroupSos.clampCount(2))

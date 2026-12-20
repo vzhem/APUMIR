@@ -5,10 +5,10 @@ import com.vladimir.messenger.data.local.dao.MessageDao
 
 /**
  * Keep early group replies separate by local identity, group and claimed sender.
- * The database update must check active local membership, compare the sender with
- * the stored parent author and reject conflicting quotes. This is only a scope check:
- * it does not authenticate the sender, serialize identity replacement, or make
- * the in-memory buffer durable.
+ * The database update must check active local and remote membership, compare the
+ * sender with the stored parent author and reject conflicting quotes. Transport
+ * authentication is provided by GroupRouter; this class does not serialize local
+ * identity replacement or make the in-memory buffer durable.
  */
 internal class GroupReplyIngress(
     private val localId: () -> String?,
@@ -18,6 +18,8 @@ internal class GroupReplyIngress(
     capacity: Int,
     ttlMs: Long,
     clock: () -> Long,
+    /** Recheck sender membership as well as the local buffer owner. */
+    private val isActiveSender: suspend (String, String) -> Boolean = { _, _ -> true },
 ) {
     private data class Pending(val sender: String, val packet: GroupWire.Packet.Reply)
     private val pending = GroupReplyBuffer<Pending>(capacity, ttlMs, clock)
@@ -25,13 +27,16 @@ internal class GroupReplyIngress(
     suspend fun receive(sender: String, packet: GroupWire.Packet.Reply) {
         val owner = localId()?.takeIf { it.isNotBlank() } ?: return
         if (sender.isBlank() || !isMember(packet.groupId, owner) || localId() != owner) return
+        if (!isActiveSender(packet.groupId, sender) || localId() != owner) return
         val parent = parentGroup(packet.messageId)
-        if (localId() != owner) return
+        if (localId() != owner || !isActiveSender(packet.groupId, sender)) return
         if (parent != packet.groupId) {
             pending.put(owner, packet.groupId, packet.messageId, sender, Pending(sender, packet))
             // A parent can be inserted and drain the buffer between our first
             // lookup and put. Recheck so that ordering does not strand a reply.
-            if (localId() == owner && parentGroup(packet.messageId) == packet.groupId) {
+            if (localId() == owner && isMember(packet.groupId, owner) &&
+                isActiveSender(packet.groupId, sender) && parentGroup(packet.messageId) == packet.groupId
+            ) {
                 drain(owner, packet.groupId, packet.messageId)
             }
         } else {
@@ -48,6 +53,7 @@ internal class GroupReplyIngress(
         if (localId() != owner || !isMember(groupId, owner) || localId() != owner) return
         for (entry in pending.take(owner, groupId, messageId)) {
             if (localId() != owner) return
+            if (!isActiveSender(groupId, entry.sender) || localId() != owner) continue
             apply(owner, entry.sender, entry.packet)
         }
     }
@@ -63,7 +69,18 @@ internal fun roomGroupReplyIngress(
 ): GroupReplyIngress = GroupReplyIngress(
     localId = myId,
     isMember = { groupId, owner ->
-        groupDao.getGroupById(groupId)?.isLeft == false && groupDao.getMember(groupId, owner)?.isBanned == false
+        val group = groupDao.getGroupById(groupId)
+        val member = groupDao.getMember(groupId, owner)
+        group != null && !group.isLeft && GroupAuthority.isActiveParticipant(
+            group.ownerId, owner, member?.role, member?.isBanned == true,
+        )
+    },
+    isActiveSender = { groupId, sender ->
+        val group = groupDao.getGroupById(groupId)
+        val member = groupDao.getMember(groupId, sender)
+        group != null && !group.isLeft && GroupAuthority.isActiveParticipant(
+            group.ownerId, sender, member?.role, member?.isBanned == true,
+        )
     },
     parentGroup = { id -> messageDao.getMessageById(id)?.chatId },
     apply = { owner, sender, packet ->
