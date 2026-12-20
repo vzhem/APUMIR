@@ -521,7 +521,7 @@ class GroupFileSwarm @Inject constructor(
      * сида - чужой пакет ничего не меняет.
      */
     suspend fun onFileNone(senderId: String, packet: GroupWire.Packet.FileNone) {
-        if (!membership.canUse(packet.groupId, myId() ?: return, senderId)) return
+        val me = myId()?.takeIf { membership.canUse(packet.groupId, it, senderId) } ?: return
         restoreIfNeeded()
         val key = GroupFileMarker.key(packet.groupId, packet.sha256)
         val now = System.currentTimeMillis()
