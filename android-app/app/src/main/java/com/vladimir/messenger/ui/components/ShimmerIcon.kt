@@ -23,7 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -67,7 +68,7 @@ fun ShimmerIcon(
 ) {
     // Покой: металлический градиент и блик на месте, но значок не
     // перерисовывается каждый кадр, пока меню просто открыто.
-    val shift = com.vladimir.messenger.ui.motion.decorativePhase(0.35f, durationMs)
+    val shift = com.vladimir.messenger.ui.motion.decorativePhaseState(0.35f, durationMs)
     val glare = 0.5f
 
     Icon(
@@ -80,40 +81,28 @@ fun ShimmerIcon(
             .size(size)
             // Отдельный слой: без него SrcIn закрасил бы всё вокруг значка.
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-
+            .drawWithCache {
                 val side = this.size.minDimension
-                // Полоса вдвое шире значка и ездит на свою ширину: значок всё
-                // время накрыт её серединой, поэтому краёв градиента не видно.
                 val span = side * 2f
-                val start = -span + shift * span
-
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = ShimmerColors,
-                        start = Offset(start, 0f),
-                        end = Offset(start + span, side),
-                    ),
-                    blendMode = BlendMode.SrcIn,
+                val stripe = Brush.linearGradient(
+                    colors = ShimmerColors,
+                    start = Offset.Zero,
+                    end = Offset(span, side),
                 )
-
                 val glarePos = glare * side
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = 0.75f),
-                            Color.Transparent,
-                        ),
-                        start = Offset(glarePos - side * 0.35f, 0f),
-                        end = Offset(glarePos + side * 0.35f, side),
-                    ),
-                    // SrcAtop, а НЕ SrcIn: второй SrcIn заменил бы уже
-                    // положенный градиент прозрачностью и значок мигал бы.
-                    // SrcAtop подмешивает блик поверх, не трогая силуэт.
-                    blendMode = BlendMode.SrcAtop,
+                val highlight = Brush.linearGradient(
+                    colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.75f), Color.Transparent),
+                    start = Offset(glarePos - side * 0.35f, 0f),
+                    end = Offset(glarePos + side * 0.35f, side),
                 )
+                onDrawWithContent {
+                    drawContent()
+                    val x = -span + shift.value * span
+                    translate(left = x) {
+                        drawRect(stripe, topLeft = Offset(-x, 0f), size = this.size, blendMode = BlendMode.SrcIn)
+                    }
+                    drawRect(highlight, blendMode = BlendMode.SrcAtop)
+                }
             },
     )
 }

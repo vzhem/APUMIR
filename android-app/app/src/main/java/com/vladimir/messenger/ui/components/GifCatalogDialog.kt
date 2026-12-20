@@ -418,13 +418,15 @@ fun GifCatalogBody(
 @Composable
 private fun NetDot(modifier: Modifier = Modifier) {
     // Статичная метка «уже в нашей сети»: каталог может быть открыт долго.
-    val glow = 0.85f + 0.15f * kotlin.math.sin(com.vladimir.messenger.ui.motion.decorativePhase(0f, 3000) * 2f * kotlin.math.PI.toFloat())
+    val phase = com.vladimir.messenger.ui.motion.decorativePhaseState(0f, 3000)
     val tint = Color(0xFF5B9DF2)
     Box(
         modifier = modifier
             .padding(4.dp)
             .size(12.dp)
-            .graphicsLayer { alpha = glow }
+            .graphicsLayer {
+                alpha = 0.85f + 0.15f * kotlin.math.sin(phase.value * 2f * kotlin.math.PI.toFloat())
+            }
             .background(tint, CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape),
     )

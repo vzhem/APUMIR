@@ -166,9 +166,11 @@ class DeliveryCadenceContractTest(unittest.TestCase):
         self.assertIn("val decorations: Boolean = false", motion)
         self.assertIn("if (!enabled || !resumed) return remember(rest) { mutableStateOf(rest) }", motion)
         self.assertIn("Lifecycle.State.RESUMED", motion)
-        for name in ("AnimatedTopicIcon.kt", "RankMedal.kt", "ApuVipRing.kt", "ShinyEmoji.kt", "ShimmerIcon.kt", "ApuSkeleton.kt"):
-            hook = "decorativePhaseState(" if name == "AnimatedTopicIcon.kt" else "decorativePhase("
-            self.assertIn(hook, read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/components" / name), name)
+        for name in ("AnimatedTopicIcon.kt", "RankMedal.kt", "ApuVipRing.kt", "ShinyEmoji.kt", "ShimmerIcon.kt", "ApuSkeleton.kt",
+                     "GifCatalogDialog.kt", "MessageReactions.kt"):
+            component = read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/components" / name)
+            self.assertIn("decorativePhaseState(", component, name)
+            self.assertNotIn("decorativePhase(", component, name)
 
     def test_first_retry_is_seconds_not_a_minute(self):
         self.assertIn("FOREGROUND_LADDER_MS = longArrayOf(5_000L, 10_000L, 30_000L, 60_000L)", self.cadence)

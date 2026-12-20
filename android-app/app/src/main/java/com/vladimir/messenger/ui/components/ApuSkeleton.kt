@@ -1,6 +1,7 @@
 package com.vladimir.messenger.ui.components
 
-import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,16 +30,21 @@ import androidx.compose.ui.unit.dp
 fun Modifier.apuSkeleton(): Modifier = composed {
     // Заглушка загрузки статична: если сеть долгая, она не должна крутить
     // бесконечный перелив и греть телефон.
-    val shift = com.vladimir.messenger.ui.motion.decorativePhase(0.35f, 1800)
+    val shift = com.vladimir.messenger.ui.motion.decorativePhaseState(0.35f, 1800)
     val base = Color(0xFFE6ECF3)
     val glow = Color.White.copy(alpha = 0.85f)
-    background(
-        Brush.linearGradient(
+    drawWithCache {
+        val stripe = Brush.linearGradient(
             colors = listOf(base, glow, base),
-            start = Offset(shift * 400f, 0f),
-            end = Offset(shift * 400f + 300f, 0f),
-        ),
-    )
+            start = Offset.Zero,
+            end = Offset(300f, 0f),
+        )
+        onDrawBehind {
+            val x = shift.value * 400f
+            // Движется только кисть, границы прямоугольника остаются на месте.
+            translate(left = x) { drawRect(stripe, topLeft = Offset(-x, 0f), size = size) }
+        }
+    }
 }
 
 /** Заглушка одной строки сообщения: аватар и две полосы текста. */

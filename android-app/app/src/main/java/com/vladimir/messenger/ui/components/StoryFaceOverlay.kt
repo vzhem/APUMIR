@@ -61,13 +61,13 @@ private fun AnimatedStoryFaceOverlay(
             frame,
             filter,
             transform,
-            timeMs,
+            timeMs.longValue,
         )
     }
 }
 
 @Composable
-private fun rememberFaceClockMs(): Long {
+private fun rememberFaceClockMs(): androidx.compose.runtime.LongState {
     val time = remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         val start = withFrameMillis { it }
@@ -75,7 +75,7 @@ private fun rememberFaceClockMs(): Long {
             withFrameMillis { time.longValue = it - start }
         }
     }
-    return time.longValue
+    return time
 }
 
 private class ComposeStoryFaceCanvas(
