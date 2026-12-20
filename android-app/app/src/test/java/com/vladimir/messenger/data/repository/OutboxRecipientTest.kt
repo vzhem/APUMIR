@@ -25,4 +25,18 @@ class OutboxRecipientTest {
         assertEquals("", OutboxRecipient.forMessage(row("node=pk_original\u0000suffix"), "pk_current"))
         assertEquals("", OutboxRecipient.forMessage(row(""), "pk_current\u0000suffix"))
     }
+
+    @Test fun refreshReturnsEarlyAckButNeverAnotherChatOrAStorageFailure() = kotlinx.coroutines.runBlocking {
+        val pending = row("pk_original")
+        val ack = pending.copy(status = "DELIVERED")
+        assertEquals(ack, pending.afterSend { ack })
+        assertEquals(pending, pending.afterSend { ack.copy(chatId = "other") })
+        assertEquals(pending, pending.afterSend { null })
+        assertEquals(pending, pending.afterSend { error("read failed") })
+    }
+
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun refreshPreservesCancellation() {
+        kotlinx.coroutines.runBlocking { row("pk_original").afterSend { throw kotlinx.coroutines.CancellationException() } }
+    }
 }

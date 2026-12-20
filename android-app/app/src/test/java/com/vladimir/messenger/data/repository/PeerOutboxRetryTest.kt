@@ -286,4 +286,22 @@ class PeerOutboxRetryTest {
         assertEquals(1, extra.await())
         jobs.drop(1).forEach { assertEquals(1, it.await()) }
     }
+
+    @Test fun discoveryChecksLiveBodyBeforePersonalRetry() = runBlocking {
+        val live = listOf(
+            row("group").copy(channel = "GROUP"), row("topic").copy(topicId = "topic"),
+            row("deferred_123"), row("ack").copy(content = "ack|old"),
+            row("story").copy(content = "APUSTORY1|item"), row("ok"),
+        )
+        val calls = mutableListOf<String>()
+        val retry = PeerOutboxRetry(
+            loadPending = { _, _, _ -> live.map { row(it.id) } },
+            loadRecent = { _, _, _ -> emptyList() },
+            loadCurrent = { id -> live.first { it.id == id } }, chatContact = { "pk_peer" },
+            send = { id, _, _, _ -> calls += id; true }, markSent = {},
+            recordFailure = { error("unexpected failure") },
+        )
+        assertEquals(1, retry.retry("pk_peer"))
+        assertEquals(listOf("ok"), calls)
+    }
 }

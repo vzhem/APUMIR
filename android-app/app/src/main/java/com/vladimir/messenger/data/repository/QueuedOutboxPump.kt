@@ -39,14 +39,14 @@ internal class QueuedOutboxPump(
                 // Pages can wait behind slow sends; an ACK, clear, or edit may
                 // have changed this row since it was selected.
                 val row = messages.getMessageById(snapshot.id)
-                if (row == null || !row.isFromMe ||
+                if (row == null || !row.isPersonalRetryBody() ||
                     row.status !in setOf(MessageStatus.PENDING.name, MessageStatus.QUEUED_OFFLINE.name)
                 ) {
                     null
                 } else {
                     val peer = OutboxRecipient.forMessage(row, chats.getChatById(row.chatId)?.contactId)
                     if (!peer.startsWith("pk_")) {
-                        false
+                        null
                     } else {
                         // Ask the other phone to come online before the retry: the
                         // transport accepts a publish nobody is subscribed to, so

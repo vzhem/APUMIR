@@ -58,7 +58,7 @@ object ReferralRankStore {
                 .getInt(TEST_OVERRIDE, -1).takeIf { it >= 0 }
         } else null
         return debugOverride?.coerceAtMost(MAX_SUPPORTED_COUNT) ?: run {
-            val earned = qualifiedDirectCountIn(context, REAL_PREFS)
+            val earned = earnedDirectCount(context)
             val promo = PromoCodes.bonus(context)
             val heartScore = runCatching {
                 HeartGameStore.ownId()?.let { HeartGameStore.score(app, it) }
@@ -69,22 +69,28 @@ object ReferralRankStore {
 
     /** Только настоящие приглашения, без промо-бонуса - для честной статистики. */
     fun earnedDirectCount(context: Context): Int =
-        qualifiedDirectCountIn(context, REAL_PREFS)
+        ReferralAttributionStore.totalIn(
+            context, ReferralAttributionStore.PREFS_NAME, qualifiedDirectCountIn(context, REAL_PREFS),
+        )
 
-    /**
-     * Единственный production-писатель настоящего счётчика.
-     *
-     * До раунда 49 ключ `qualified_direct_count_v1` не писал никто: ранг
-     * читался из него повсюду, но приглашения его не поднимали вовсе, и
-     * единственным источником числа был debug-override. Вызывается из
-     * [ReferralAttributionRouter] и только после того, как идемпотентная
-     * отметка [ReferralAttributionStore.markCredited] вернула true.
-     *
-     * @return новое значение счётчика (с прежним ограничением сверху).
-     */
+    /** v1 остаётся зеркалом для диагностики; его отставание не теряет приглашение. */
     @Synchronized
-    internal fun creditQualifiedDirect(context: Context, by: Int = 1): Int =
-        creditQualifiedDirectIn(context, REAL_PREFS, by)
+    internal fun creditInvitee(context: Context, invitee: String): Int? =
+        creditInviteeIn(context, REAL_PREFS, ReferralAttributionStore.PREFS_NAME, invitee)
+
+    /** Test callers use separate preference files; production always uses the real pair above. */
+    @Synchronized
+    internal fun creditInviteeIn(context: Context, rankPrefs: String, attributionPrefs: String, invitee: String): Int? {
+        requireAllowedStore(rankPrefs)
+        val legacy = qualifiedDirectCountIn(context, rankPrefs)
+        if (!ReferralAttributionStore.markCreditedIn(context, attributionPrefs, invitee, legacy)) return null
+        val total = ReferralAttributionStore.totalIn(context, attributionPrefs, legacy)
+        val mirrored = context.applicationContext.getSharedPreferences(rankPrefs, Context.MODE_PRIVATE)
+            .edit().putInt(REAL_COUNT, total).commit()
+        if (!mirrored) android.util.Log.w("ReferralRankStore", "Legacy referral count mirror was not saved")
+        notifyChanged()
+        return total
+    }
 
     @Synchronized
     internal fun creditQualifiedDirectIn(context: Context, prefsName: String, by: Int): Int {
@@ -92,7 +98,7 @@ object ReferralRankStore {
         if (by <= 0) return qualifiedDirectCountIn(context, prefsName)
         val prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         val current = prefs.getInt(REAL_COUNT, 0).coerceIn(0, MAX_SUPPORTED_COUNT)
-        val next = (current + by).coerceIn(0, MAX_SUPPORTED_COUNT)
+        val next = current + by.coerceAtMost(MAX_SUPPORTED_COUNT - current)
         if (next == current) return current
         prefs.edit().putInt(REAL_COUNT, next).commit()
         notifyChanged()

@@ -26,8 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -108,7 +107,10 @@ private fun ReactionChip(
 
     Row(
         modifier = Modifier
-            .scale(bounce.value)
+            .graphicsLayer {
+                scaleX = bounce.value
+                scaleY = scaleX
+            }
             .onGloballyPositioned { coords ->
                 val at = coords.positionInWindow()
                 spot = toScreenSpot(
@@ -240,16 +242,18 @@ private fun PickerEmoji(
 
     // Свой значок выделен размером и золотой рамкой, но не дышит постоянно:
     // открытая палитра реакций не должна греть телефон в простое.
-    val phase = if (isMine) com.vladimir.messenger.ui.motion.decorativePhase(0f, 4000) else 0f
-    val pulseScale = if (isMine) 1.12f + 0.05f * kotlin.math.sin(phase * 2f * kotlin.math.PI.toFloat()) else 1f
-    val tilt = 0f
+    val phase = if (isMine) com.vladimir.messenger.ui.motion.decorativePhaseState(0f, 4000) else null
 
     Text(
         emoji,
         fontSize = 26.sp,
         modifier = Modifier
-            .scale(appear.value * pulseScale)
-            .rotate(tilt)
+            .graphicsLayer {
+                val pulse = if (phase == null) 1f else
+                    1.12f + 0.05f * kotlin.math.sin(phase.value * 2f * kotlin.math.PI.toFloat())
+                scaleX = appear.value * pulse
+                scaleY = scaleX
+            }
             .clip(RoundedCornerShape(12.dp))
             .border(
                 width = if (isMine) 1.5.dp else 0.dp,

@@ -43,11 +43,11 @@ fun RankMedal(
 ) {
     // Медаль висит в шапке постоянно, поэтому в простое она неподвижна:
     // объём и блик остаются, бесконечные кадры - нет.
-    val phase = com.vladimir.messenger.ui.motion.decorativePhase(0f, 6500)
-    val swing = kotlin.math.sin(phase * 2f * kotlin.math.PI.toFloat()) * 4f
-    val shine = 0.32f + kotlin.math.sin(phase * 2f * kotlin.math.PI.toFloat()) * 0.25f
-
+    val phase = com.vladimir.messenger.ui.motion.decorativePhaseState(0f, 6500)
     Canvas(modifier = modifier.size(size)) {
+        val wave = kotlin.math.sin(phase.value * 2f * kotlin.math.PI.toFloat())
+        val swing = wave * 4f
+        val shine = 0.32f + wave * 0.25f
         val w = this.size.width
         val h = this.size.height
         // Лента занимает верхнюю треть, диск - остальное. У VIP диск поднят чуть

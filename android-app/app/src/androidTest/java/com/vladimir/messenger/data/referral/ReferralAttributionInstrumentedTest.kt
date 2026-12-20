@@ -40,6 +40,73 @@ class ReferralAttributionInstrumentedTest {
     }
 
     @Test
+    fun interruptedLegacyCreditAndStaleMirrorAreRecoveredOnce() {
+        reset()
+        try {
+            val prefs = context.getSharedPreferences(attributionPrefs, Context.MODE_PRIVATE)
+            assertTrue(prefs.edit().putStringSet("credited_invitees_v1", setOf(invitee)).commit())
+            assertEquals(1, ReferralAttributionStore.totalIn(context, attributionPrefs, 0))
+            assertEquals(1, ReferralAttributionStore.totalIn(context, attributionPrefs, 1))
+            assertFalse(ReferralAttributionStore.markCreditedIn(context, attributionPrefs, invitee))
+            assertTrue(ReferralAttributionStore.markCreditedIn(context, attributionPrefs, inviter))
+            assertEquals(2, ReferralAttributionStore.totalIn(context, attributionPrefs, 0))
+            assertFalse(ReferralAttributionStore.markCreditedIn(context, attributionPrefs, inviter))
+            assertEquals(2, ReferralAttributionStore.totalIn(context, attributionPrefs, 2))
+        } finally { reset() }
+    }
+
+    @Test
+    fun preservesHigherLegacyTotalAndCapsNewCredits() {
+        reset()
+        try {
+            val cap = ReferralRankStore.MAX_SUPPORTED_COUNT
+            assertTrue(ReferralAttributionStore.markCreditedIn(context, attributionPrefs, invitee, cap - 1))
+            assertEquals(cap, ReferralAttributionStore.totalIn(context, attributionPrefs, 0))
+            assertTrue(ReferralAttributionStore.markCreditedIn(context, attributionPrefs, inviter))
+            assertEquals(cap, ReferralAttributionStore.totalIn(context, attributionPrefs, 0))
+        } finally { reset() }
+    }
+
+    @Test
+    fun creditUsesLegacyBaselineAndUpdatesBothStoresOnce() {
+        reset()
+        try {
+            assertTrue(context.getSharedPreferences(rankPrefs, Context.MODE_PRIVATE).edit()
+                .putInt("qualified_direct_count_v1", 5).commit())
+            assertEquals(6, ReferralRankStore.creditInviteeIn(context, rankPrefs, attributionPrefs, invitee) ?: -1)
+            assertNull(ReferralRankStore.creditInviteeIn(context, rankPrefs, attributionPrefs, invitee))
+            assertEquals(6, ReferralRankStore.qualifiedDirectCountIn(context, rankPrefs))
+            assertEquals(6, ReferralAttributionStore.totalIn(context, attributionPrefs, 0))
+            assertEquals(setOf(invitee), ReferralAttributionStore.creditedInviteesIn(context, attributionPrefs))
+        } finally { reset() }
+    }
+
+    @Test
+    fun concurrentDuplicateCreditsIncrementOnce() {
+        reset()
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(8)
+        try {
+            val ready = java.util.concurrent.CountDownLatch(8)
+            val start = java.util.concurrent.CountDownLatch(1)
+            val calls = (1..8).map {
+                executor.submit<Boolean> {
+                    ready.countDown()
+                    check(start.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    ReferralAttributionStore.markCreditedIn(context, attributionPrefs, invitee)
+                }
+            }
+            assertTrue(ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            start.countDown()
+            assertEquals(1, calls.count { it.get(10, java.util.concurrent.TimeUnit.SECONDS) })
+            assertEquals(1, ReferralAttributionStore.totalIn(context, attributionPrefs, 0))
+            assertEquals(setOf(invitee), ReferralAttributionStore.creditedInviteesIn(context, attributionPrefs))
+        } finally {
+            executor.shutdownNow()
+            reset()
+        }
+    }
+
+    @Test
     fun invitedContactRemembersTheInviterUntilAttributionIsSent() {
         reset()
         try {

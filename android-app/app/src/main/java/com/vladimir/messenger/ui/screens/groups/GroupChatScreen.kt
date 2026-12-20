@@ -526,6 +526,7 @@ fun GroupChatScreen(
         )
     }
     if (showGifCatalog) {
+        androidx.compose.runtime.DisposableEffect(viewModel) { onDispose { viewModel.closeGifCatalog() } }
         // Раунд 138: единая панель ввода - Эмодзи / Гиф / Стикеры в одном
         // пузыре, сверху лента пузырей разделов, следящая за прокруткой.
         val stickerEntries by viewModel.stickerEntries.collectAsStateWithLifecycle()
@@ -541,7 +542,7 @@ fun GroupChatScreen(
             error = uiState.gifError,
             notice = uiState.gifNotice,
             onSearch = { viewModel.searchGifs(it) },
-            onMore = { viewModel.searchGifs("", more = true) },
+            onMore = { viewModel.searchGifs(more = true) },
             onAttach = { item ->
                 showGifCatalog = false
                 viewModel.attachGif(item) { }
@@ -575,7 +576,6 @@ fun GroupChatScreen(
             onOpened = { viewModel.refreshStickers() },
             onDismiss = {
                 showGifCatalog = false
-                viewModel.closeGifCatalog()
             },
         )
     }
@@ -623,6 +623,18 @@ fun GroupChatScreen(
     // и прежде, закрывает экран.
     BackHandler(enabled = hasTopics && showFeed) { showFeed = false }
     // Подложка на весь экран, в том числе под верхней панелью.
+            val shownMessages = remember(uiState.messages, searchQuery, textColorRevision) {
+                val colourVisible = uiState.messages.filter { message ->
+                    com.vladimir.messenger.data.textcolor.TextColorSettingsStore
+                        .allowsMessage(textColorContext, message.textColor)
+                }
+                if (searchQuery.isBlank()) colourVisible
+                else colourVisible.filter { m ->
+                    com.vladimir.messenger.util.ForwardMarker.stripHeader(m.content)
+                        .contains(searchQuery.trim(), ignoreCase = true)
+                }
+            }
+            val headerRows = if (isChannel && uiState.moreComments > 0) 1 else 0
             val feedListState = androidx.compose.foundation.lazy.rememberLazyListState()
             val feedScope = rememberCoroutineScope()
             val feedJump by viewModel.feedJump.collectAsState()
@@ -656,11 +668,10 @@ fun GroupChatScreen(
                     feedListState.scrollToItemWithMotion(offset + uiState.messages.size - 1)
                 }
             }
-            val feedRemaining by remember(uiState.messages.size, uiState.moreComments) {
+            val feedRemaining by remember(feedListState) {
                 derivedStateOf {
-                    val last = feedListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                    (uiState.messages.size + (if (uiState.moreComments > 0) 1 else 0) - 1 - last)
-                        .coerceAtLeast(0)
+                    val layout = feedListState.layoutInfo
+                    FeedPositions.remaining(layout.totalItemsCount, layout.visibleItemsInfo.lastOrNull()?.index)
                 }
             }
             // р250: тап по цитате - лента прыгает к исходному сообщению.
@@ -669,17 +680,16 @@ fun GroupChatScreen(
             // а не молча ничего не делаем.
             val quoteCtx = androidx.compose.ui.platform.LocalContext.current
             fun scrollToMessage(messageId: String) {
-                val index = uiState.messages.indexOfFirst { it.id == messageId }
+                val index = FeedPositions.target(shownMessages, messageId, headerRows) { it.id }
                 if (index < 0) {
                     android.widget.Toast.makeText(
                         quoteCtx,
-                        quoteCtx.getString(R.string.grp_not_loaded),
+                        quoteCtx.getString(if (uiState.messages.any { it.id == messageId }) R.string.grp_filtered_target else R.string.grp_not_loaded),
                         android.widget.Toast.LENGTH_SHORT,
                     ).show()
                     return
                 }
-                val offset = if (uiState.moreComments > 0) 1 else 0
-                feedScope.launch { feedListState.scrollToItemWithMotion(offset + index) }
+                feedScope.launch { feedListState.scrollToItemWithMotion(index) }
             }
     // Владелец 2026-11-18: низ экрана выглядел срезанным - поле ввода и
     // золотая «Отправить» уходили под системную панель, а лента держала
@@ -987,16 +997,7 @@ fun GroupChatScreen(
                             uiState.pinned.forEach { m ->
                                 // Раунд 172: тап по закрепу - лента прыгает к
                                 // самому сообщению (просьба владельца).
-                                val pinnedIndex = uiState.messages.indexOfFirst { it.id == m.id }
-                                val rowModifier = if (pinnedIndex >= 0) {
-                                    Modifier.fillMaxWidth().clickable {
-                                        feedScope.launch {
-                                            feedListState.scrollToItemWithMotion(pinnedIndex)
-                                        }
-                                    }
-                                } else {
-                                    Modifier.fillMaxWidth()
-                                }
+                                val rowModifier = Modifier.fillMaxWidth().clickable { scrollToMessage(m.id) }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = rowModifier,
@@ -1048,17 +1049,7 @@ fun GroupChatScreen(
             // (или внизу, если всё прочитано), ниже - остальные непрочитанные.
             // Строка поиска над лентой: фильтрует сообщения по тексту.
             val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(uiState.groupId to uiState.selectedTopicId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, uiState.selectedTopicId != null && uiState.loadedMessagesTopicId == uiState.selectedTopicId)
-            val dateRevision = com.vladimir.messenger.ui.components.rememberChatDateRevision(); val shownMessages = remember(uiState.messages, searchQuery, textColorRevision) {
-                val colourVisible = uiState.messages.filter { message ->
-                    com.vladimir.messenger.data.textcolor.TextColorSettingsStore
-                        .allowsMessage(textColorContext, message.textColor)
-                }
-                if (searchQuery.isBlank()) colourVisible
-                else colourVisible.filter { m ->
-                    com.vladimir.messenger.util.ForwardMarker.stripHeader(m.content)
-                        .contains(searchQuery.trim(), ignoreCase = true)
-                }
-            }
+            val dateRevision = com.vladimir.messenger.ui.components.rememberChatDateRevision()
             if (searchOpen && !showTopicsList) {
                 ApuFormTextField(
                     value = searchQuery,
@@ -1102,7 +1093,7 @@ fun GroupChatScreen(
                 }
                 // Большой канал: комментарии приходят от владельца по запросу,
                 // и здесь может быть не вся ветка. Кнопка тянет более ранние.
-                if (isChannel && uiState.moreComments > 0) {
+                if (headerRows > 0) {
                     item(key = "more-comments") {
                         ApuTextAction(
                             label = stringResource(R.string.show_more_n, uiState.moreComments),
@@ -1280,7 +1271,6 @@ fun GroupChatScreen(
     ) {
             // Раунд 144: сколько сообщений осталось ниже - тап прокручивает вниз.
             if (feedRemaining > 0) {
-                val lastIndex = (if (uiState.moreComments > 0) 1 else 0) + uiState.messages.size - 1
                 Row(
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
@@ -1290,7 +1280,8 @@ fun GroupChatScreen(
                         .apuPremiumThread(shape = RoundedCornerShape(16.dp), inset = 14.dp)
                         .clickable {
                             feedScope.launch {
-                                feedListState.scrollToItemWithMotion(lastIndex.coerceAtLeast(0))
+                                val end = feedListState.layoutInfo.totalItemsCount - 1
+                                if (end >= 0) feedListState.scrollToItemWithMotion(end)
                             }
                         }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -1484,9 +1475,6 @@ fun GroupChatScreen(
                                     if (uiState.canAttach) {
                                         showGifCatalog = true
                                         viewModel.onGifCatalogOpened()
-                                        if (uiState.gifItems.isEmpty() && !uiState.gifLoading) {
-                                            viewModel.searchGifs("")
-                                        }
                                     } else {
                                         viewModel.onAttachLocked()
                                     }

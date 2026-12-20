@@ -581,6 +581,7 @@ fun SavedScreen(
     }
 
     if (showGifCatalog) {
+        androidx.compose.runtime.DisposableEffect(viewModel) { onDispose { viewModel.closeGifCatalog() } }
         com.vladimir.messenger.ui.components.GifCatalogDialog(
             tab = uiState.gifTab,
             onTab = { viewModel.setGifTab(it) },
@@ -593,7 +594,7 @@ fun SavedScreen(
             error = uiState.gifError,
             notice = uiState.gifNotice,
             onSearch = { viewModel.searchGifs(it) },
-            onMore = { viewModel.searchGifs("", more = true) },
+            onMore = { viewModel.searchGifs(more = true) },
             onAttach = { item ->
                 showGifCatalog = false
                 viewModel.addCatalogGif(item)
@@ -606,7 +607,6 @@ fun SavedScreen(
             onAddOwnGif = { uri -> viewModel.addOwnGif(uri) },
             onDismiss = {
                 showGifCatalog = false
-                viewModel.closeGifCatalog()
             },
         )
     }

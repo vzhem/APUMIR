@@ -1066,6 +1066,7 @@
     <string name="invite_to_group_text">Invitation to the group “%1$s”:\n%2$s</string>
     <!-- Пакет 23: групповой чат (вынесено из экрана) -->
     <string name="grp_node">Node</string>
+    <string name="grp_filtered_target">Message hidden by a filter. Check search and the color filter.</string>
     <string name="grp_not_loaded">This message is not in the loaded part of the thread</string>
     <string name="grp_pinned">Pinned</string>
     <string name="grp_you">You</string>
@@ -1182,6 +1183,7 @@
     <string name="cd_pin_failed">Couldn’t change the pin</string>
     <string name="cd_msg_not_found">Message not found</string>
     <string name="cd_send_error">Send error: %1$s</string>
+    <string name="cd_recipient_missing">Could not determine the recipient</string>
     <string name="cd_share_chooser">Share</string>
     <string name="cd_share_failed">Couldn’t share</string>
     <string name="cd_file_not_sent2">File not sent: %1$s</string>

@@ -21,6 +21,9 @@ package com.vladimir.messenger.ui.components
 // =============================================================================
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -74,63 +77,49 @@ private val GoldEdge = Color(0xFFFFF6D5)
 fun VipRing(modifier: Modifier = Modifier) {
     // Кольцо металлическое и в покое: фаза за пределами волны блеска,
     // поэтому список VIP-аватарок не запрашивает кадры без действия человека.
-    val lap = com.vladimir.messenger.ui.motion.decorativePhase(2f, 9000) * 3.6f
-
-    Canvas(modifier) {
+    val phase = com.vladimir.messenger.ui.motion.decorativePhaseState(2f, 9000)
+    // После прохода блика (2,5 с) следующие 6,5 с рисунок не меняется.
+    val lap by remember(phase) {
+        derivedStateOf(structuralEqualityPolicy()) { (phase.value * 3.6f).coerceAtMost(1f) }
+    }
+    androidx.compose.foundation.layout.Spacer(modifier.drawWithCache {
         val stroke = VipRingWidth.toPx()
-        if (size.minDimension <= stroke * 2f) return@Canvas
+        if (size.minDimension <= stroke * 2f) return@drawWithCache onDrawBehind { }
         val center = Offset(size.width / 2f, size.height / 2f)
         val radius = (size.minDimension - stroke) / 2f
-
-        // Золотая лента: перелив по кругу читается как металл, а не как обводка.
-        drawCircle(
-            brush = Brush.sweepGradient(
-                0.00f to GoldLight,
-                0.12f to GoldMid,
-                0.26f to GoldDeep,
-                0.40f to GoldLight,
-                0.55f to GoldMid,
-                0.70f to GoldLight,
-                0.84f to GoldDeep,
-                1.00f to GoldLight,
-                center = center,
-            ),
-            radius = radius,
-            style = Stroke(width = stroke),
+        val gold = Brush.sweepGradient(
+            0.00f to GoldLight, 0.12f to GoldMid, 0.26f to GoldDeep, 0.40f to GoldLight,
+            0.55f to GoldMid, 0.70f to GoldLight, 0.84f to GoldDeep, 1.00f to GoldLight,
+            center = center,
         )
-        // Внешний светлый кант и внутренняя тень: кольцо становится выпуклым.
+        val glint = Brush.sweepGradient(
+            listOf(Color.Transparent, Color.White, Color.Transparent), center = center,
+        )
         val edge = 1.dp.toPx()
-        drawCircle(
-            color = GoldEdge.copy(alpha = 0.95f),
-            radius = radius + stroke / 2f - edge / 2f,
-            style = Stroke(width = edge),
-        )
-        drawCircle(
-            color = GoldShadow.copy(alpha = 0.55f),
-            radius = radius - stroke / 2f + edge / 2f,
-            style = Stroke(width = edge),
-        )
-
-        // Волна блеска: узкая светлая дуга, обегающая кольцо.
-        if (lap < 1f) {
-            val fade = sin(PI * lap).toFloat()
-            rotate(degrees = -90f + 360f * lap, pivot = center) {
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        listOf(Color.Transparent, Color.White, Color.Transparent),
-                        center = center,
-                    ),
-                    startAngle = -42f,
-                    sweepAngle = 84f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - radius, center.y - radius),
-                    size = Size(radius * 2f, radius * 2f),
-                    alpha = fade,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round),
-                )
+        val band = Stroke(width = stroke)
+        val rim = Stroke(width = edge)
+        val arc = Stroke(width = stroke, cap = StrokeCap.Round)
+        onDrawBehind {
+            drawCircle(gold, radius, style = band)
+            drawCircle(GoldEdge.copy(alpha = 0.95f), radius + stroke / 2f - edge / 2f, style = rim)
+            drawCircle(GoldShadow.copy(alpha = 0.55f), radius - stroke / 2f + edge / 2f, style = rim)
+            val t = lap
+            if (t < 1f) {
+                rotate(degrees = -90f + 360f * t, pivot = center) {
+                    drawArc(
+                        brush = glint,
+                        startAngle = -42f,
+                        sweepAngle = 84f,
+                        useCenter = false,
+                        topLeft = Offset(center.x - radius, center.y - radius),
+                        size = Size(radius * 2f, radius * 2f),
+                        alpha = sin(PI * t).toFloat(),
+                        style = arc,
+                    )
+                }
             }
         }
-    }
+    })
 }
 
 /**

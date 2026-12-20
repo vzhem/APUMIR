@@ -169,16 +169,13 @@ fun GifCatalogBody(
         )
     }
     var query by remember { mutableStateOf("") }
-    // Раунд 129: живой поиск - начинается с первой буквы (пауза 450 мс).
-    LaunchedEffect(query) {
-        if (query.isNotBlank()) {
-            kotlinx.coroutines.delay(450)
-            onSearch(query)
-        }
-    }
-    // Открыли каталог - он сразу не пустой: тренды внешнего каталога.
-    LaunchedEffect(Unit) {
-        if (items.isEmpty() && error == null && !loading) onSearch("")
+    var submitted by remember { mutableStateOf<String?>(null) }
+    val term = query.trim()
+    LaunchedEffect(term, submitted) {
+        if (term == submitted) return@LaunchedEffect
+        if (term.isNotEmpty()) kotlinx.coroutines.delay(450)
+        submitted = term
+        onSearch(term)
     }
     Column {
         Row(
@@ -191,7 +188,7 @@ fun GifCatalogBody(
                 placeholder = stringResource(R.string.gif_search_placeholder),
                 modifier = Modifier.weight(1f),
                 trailing = {
-                    IconButton(onClick = { onSearch(query) }) {
+                    IconButton(onClick = { submitted = term; onSearch(term) }) {
                         Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.gif_find_cd))
                     }
                 },
@@ -381,7 +378,7 @@ fun GifCatalogBody(
                 ) {
                     ApuPremiumSpinner(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                 }
-            } else if (next.isNotBlank()) {
+            } else if (next.isNotBlank() && term == submitted) {
                 Spacer(Modifier.height(4.dp))
                 ApuTextAction(
                     label = stringResource(R.string.chat_more),
@@ -421,13 +418,15 @@ fun GifCatalogBody(
 @Composable
 private fun NetDot(modifier: Modifier = Modifier) {
     // Статичная метка «уже в нашей сети»: каталог может быть открыт долго.
-    val glow = 0.85f + 0.15f * kotlin.math.sin(com.vladimir.messenger.ui.motion.decorativePhase(0f, 3000) * 2f * kotlin.math.PI.toFloat())
+    val phase = com.vladimir.messenger.ui.motion.decorativePhaseState(0f, 3000)
     val tint = Color(0xFF5B9DF2)
     Box(
         modifier = modifier
             .padding(4.dp)
             .size(12.dp)
-            .graphicsLayer { alpha = glow }
+            .graphicsLayer {
+                alpha = 0.85f + 0.15f * kotlin.math.sin(phase.value * 2f * kotlin.math.PI.toFloat())
+            }
             .background(tint, CircleShape)
             .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape),
     )

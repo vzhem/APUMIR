@@ -1159,6 +1159,7 @@
     <string name="invite_to_group_text">Приглашение в группу «%1$s»:\n%2$s</string>
     <!-- Пакет 23: групповой чат (вынесено из экрана) -->
     <string name="grp_node">Узел</string>
+    <string name="grp_filtered_target">Сообщение скрыто фильтром. Проверьте поиск и фильтр цвета.</string>
     <string name="grp_not_loaded">Сообщения нет в загруженной части ветки</string>
     <string name="grp_pinned">Закреплённые</string>
     <string name="grp_you">Вы</string>
@@ -1275,6 +1276,7 @@
     <string name="cd_pin_failed">Не удалось изменить закреп</string>
     <string name="cd_msg_not_found">Сообщение не найдено</string>
     <string name="cd_send_error">Ошибка отправки: %1$s</string>
+    <string name="cd_recipient_missing">Не удалось определить получателя</string>
     <string name="cd_share_chooser">Поделиться</string>
     <string name="cd_share_failed">Не удалось поделиться</string>
     <string name="cd_file_not_sent2">Файл не отправлен: %1$s</string>

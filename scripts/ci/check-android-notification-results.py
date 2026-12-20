@@ -42,7 +42,19 @@ EXPECTED_NOTIFICATION = {
     "backupMergeRollsBackEveryTableWhenAnInsertFails",
     "stagedBackupSanitizerReadsWalAndLeavesTheOriginalUntouched",
 }
-EXPECTED = {"com.vladimir.messenger.ui.screens.feedback.FeedbackScreenInstrumentedTest": {
+EXPECTED = {"com.vladimir.messenger.data.referral.ReferralAttributionInstrumentedTest": {
+    "interruptedLegacyCreditAndStaleMirrorAreRecoveredOnce",
+    "preservesHigherLegacyTotalAndCapsNewCredits",
+    "creditUsesLegacyBaselineAndUpdatesBothStoresOnce",
+    "concurrentDuplicateCreditsIncrementOnce",
+    "invitedContactRemembersTheInviterUntilAttributionIsSent",
+    "contactAddedWithoutALinkHasNoAttribution",
+    "lastRejectionIsKeptForDiagnostics",
+    "theSameInviteeIsCreditedOnlyOnce",
+    "theCounterGrowsOnlyOnFreshCreditsAndStopsAtTheCap",
+}, "com.vladimir.messenger.data.heartgame.HeartGameScoreInstrumentedTest": {
+    "caughtHeartAndReferralBonusBothSurviveConcurrentWrites",
+}, "com.vladimir.messenger.ui.screens.feedback.FeedbackScreenInstrumentedTest": {
     "screenShowsRecipientAndEnablesDraftAfterComment",
 }, "com.vladimir.messenger.util.FeedbackMailInstrumentedTest": {
     "draftWithTextAndAttachmentsHasRecipientAndReadableUris",
