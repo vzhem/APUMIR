@@ -27,6 +27,19 @@ class GroupAuthorityWireTest {
         assertEquals(0, parsed.memberCount)
     }
 
+    @Test fun largeSnapshotFitsIndependentPacketsWithoutLosingRoles() {
+        val entries = (1..500).map {
+            GroupWire.RosterEntry("node-$it", "Имя".repeat(12), GroupRole.ADMIN, GroupPermissions.storedAdminMask(0L))
+        } + GroupWire.RosterEntry("demoted", "", GroupRole.MEMBER, 0L)
+        val packets = GroupAuthorityWire.buildPackets("g", entries)
+        assertTrue(packets.size > 1)
+        val decoded = packets.flatMap {
+            assertTrue(it.toByteArray().size <= GroupWire.MAX_ENVELOPE_BYTES)
+            (GroupWire.parse(it) as GroupWire.Packet.Roster).entries
+        }
+        assertEquals(entries, decoded)
+    }
+
     @Test fun malformedAuthorityRowsAreRejected() {
         val id = Base64.getUrlEncoder().withoutPadding().encodeToString("a".toByteArray())
         fun packet(row: String) = "${GroupWire.PREFIX}|${GroupAuthorityWire.KIND}|g|$row"

@@ -26,9 +26,11 @@ internal suspend fun publishGroupAuthorityRoster(
     }
     if (roles.isEmpty()) return
 
-    val packet = GroupAuthorityWire.build(groupId, roles)
-    if (adminsChanged) broadcast(groupId, packet)
-    if (!newcomer.isNullOrBlank() && newcomer != currentNodeId) {
-        deliver(groupId, packet, newcomer)
+    if (!adminsChanged && (newcomer.isNullOrBlank() || newcomer == currentNodeId)) return
+    for (packet in GroupAuthorityWire.buildPackets(groupId, roles)) {
+        if (adminsChanged) broadcast(groupId, packet)
+        if (!newcomer.isNullOrBlank() && newcomer != currentNodeId) {
+            deliver(groupId, packet, newcomer)
+        }
     }
 }

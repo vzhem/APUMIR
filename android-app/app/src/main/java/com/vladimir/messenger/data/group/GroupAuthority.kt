@@ -38,12 +38,9 @@ object GroupAuthority {
         adminMask: Long,
         capability: Long,
         isBanned: Boolean,
-    ): Boolean {
-        if (actorId.isNullOrBlank() || isBanned || capability == 0L ||
-            GroupPermissions.Admin.visibleMask(capability) != capability) return false
-        if (actorId == groupOwnerId) return true
-        return actorRole == GroupRole.ADMIN && GroupPermissions.has(adminMask, capability)
-    }
+    ): Boolean = GroupPermissions.hasAdminCapability(
+        groupOwnerId, actorId, actorRole, adminMask, capability, isBanned,
+    )
 
     fun canManageTopics(
         groupOwnerId: String, actorId: String?, actorRole: String?, adminMask: Long, isBanned: Boolean,

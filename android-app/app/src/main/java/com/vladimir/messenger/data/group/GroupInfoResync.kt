@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.vladimir.messenger.data.local.dao.GroupDao
 import com.vladimir.messenger.data.local.entity.GroupEntity
+import com.vladimir.messenger.data.local.entity.GroupMemberEntity
 import kotlinx.coroutines.delay
 
 /**
@@ -55,7 +56,7 @@ internal class GroupInfoResync(
         val autoPassGapMs: Long = 6L * 60 * 60 * 1000,
         /** Сколько участников обходим за один проход. */
         val membersPerPass: Int = 15,
-        /** Пауза между пакетами авто-прохода: один участник — до трёх конвертов. */
+        /** Пауза между пакетами авто-прохода, включая части authority-снимка. */
         val packetGapMs: Long = 180L,
         /** Только что принятому участнику досылка не нужна: он получил всё при вступлении. */
         val justJoinedGraceMs: Long = 60L * 60 * 1000,
@@ -175,6 +176,19 @@ internal class GroupInfoResync(
      * по времени вступления, поэтому новички (их досылает и само вступление)
      * попадают в хвост, а давно молчащие — первыми.
      */
+    private suspend fun publishAuthorityRoster(
+        group: GroupEntity,
+        members: List<GroupMemberEntity>,
+        me: String,
+        recipient: String,
+    ) {
+        var sent = 0
+        publishGroupAuthorityResync(group.id, group.ownerId, members, me, recipient) { id, envelope, target ->
+            if (sent++ > 0) delay(limits.packetGapMs)
+            deliver(id, envelope, listOf(target))
+        }
+    }
+
     private suspend fun sendPass(group: GroupEntity, me: String, now: Long): Int {
         val members = groupDao.getMembers(group.id)
             .filter {
@@ -210,6 +224,7 @@ internal class GroupInfoResync(
                 deliver(group.id, roster, listOf(member.nodeId))
                 packets++
             }
+            publishAuthorityRoster(group, members, me, member.nodeId)
             sent++
         }
         // Курсор двигаем на всю просмотренную порцию, а не на число

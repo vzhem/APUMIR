@@ -29,7 +29,7 @@ object GroupWallpaper {
         role: String?,
         permissions: Long,
         banned: Boolean,
-    ): Boolean = GroupAuthority.hasAdminCapability(
+    ): Boolean = GroupPermissions.hasAdminCapability(
         groupOwnerId = groupOwnerId,
         actorId = actorId,
         actorRole = role,

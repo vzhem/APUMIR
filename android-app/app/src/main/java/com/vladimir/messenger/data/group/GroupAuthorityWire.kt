@@ -7,19 +7,33 @@ import java.util.Base64
 internal object GroupAuthorityWire {
     const val KIND = "roles2"
 
-    fun build(groupId: String, entries: List<GroupWire.RosterEntry>): String {
+    fun build(groupId: String, entries: List<GroupWire.RosterEntry>): String =
+        buildPackets(groupId, entries).singleOrNull() ?: error("authority roster requires multiple packets")
+
+    fun buildPackets(groupId: String, entries: List<GroupWire.RosterEntry>): List<String> {
         require(groupId.isNotBlank()) { "blank authority group id" }
         require(entries.isNotEmpty()) { "empty authority roster" }
         require(entries.distinctBy { it.nodeId }.size == entries.size) { "duplicate authority roster node" }
-        val rows = entries.joinToString(";") { entry ->
+        val header = "${GroupWire.PREFIX}|$KIND|$groupId|"
+        val capacity = GroupWire.MAX_ENVELOPE_BYTES - header.toByteArray(StandardCharsets.UTF_8).size
+        val packets = mutableListOf<String>()
+        val rows = StringBuilder()
+        for (entry in entries) {
             require(entry.nodeId.isNotBlank()) { "blank authority roster node" }
             val mask = requireNotNull(entry.adminMask) { "missing authority mask" }
             require(isValidEntry(entry.role, mask)) { "invalid authority role or mask" }
-            "${encode(entry.nodeId)},${encode(entry.displayName)},${entry.role},$mask"
+            // Base64url, validated role and decimal mask are ASCII.
+            val row = "${encode(entry.nodeId)},${encode(entry.displayName)},${entry.role},$mask"
+            require(row.length <= capacity) { "authority row too large" }
+            if (rows.isNotEmpty() && rows.length + 1 + row.length > capacity) {
+                packets.add(header + rows)
+                rows.clear()
+            }
+            if (rows.isNotEmpty()) rows.append(';')
+            rows.append(row)
         }
-        val packet = "${GroupWire.PREFIX}|$KIND|$groupId|$rows"
-        require(packet.length <= GroupWire.MAX_ENVELOPE_BYTES) { "authority roster too large" }
-        return packet
+        packets.add(header + rows)
+        return packets
     }
 
     fun parse(groupId: String, csv: String): GroupWire.Packet.Roster? {

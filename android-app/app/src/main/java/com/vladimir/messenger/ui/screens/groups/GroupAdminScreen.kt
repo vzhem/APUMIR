@@ -125,7 +125,9 @@ fun GroupAdminScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val visibleTabs = if (uiState.isAdmin) {
-        AdminTab.entries.toList()
+        AdminTab.entries.filterNot {
+            (it == AdminTab.Requests && !uiState.canManageInvites) || (it == AdminTab.Permissions && !uiState.canChangeInfo)
+        }
     } else {
         listOf(AdminTab.Overview, AdminTab.Members)
     }

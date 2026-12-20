@@ -86,4 +86,20 @@ class GroupModerationPermissionsTest {
         assertTrue(ownerPermissions.canRestrictMembers)
         assertTrue(ownerPermissions.canRestrictAdmins)
     }
+
+    @Test fun missingOrLeftGroupCannotExposeStaleModerationActions() {
+        val actor = member(GroupRole.ADMIN, GroupPermissions.Admin.ALL)
+        for (card in listOf(null, summary(actor.nodeId).copy(isLeft = true))) {
+            val group = GroupChatUiState(group = card, me = actor, canModerate = true)
+            val channel = ChannelUiState(
+                channel = card?.copy(isChannel = true), members = listOf(actor),
+                myId = actor.nodeId, canModerate = true,
+            )
+            for (rights in listOf(group.moderationPermissions(), channel.moderationPermissions())) {
+                assertFalse(rights.canModerate)
+                assertFalse(rights.canRestrictMembers)
+                assertFalse(rights.canRestrictAdmins)
+            }
+        }
+    }
 }

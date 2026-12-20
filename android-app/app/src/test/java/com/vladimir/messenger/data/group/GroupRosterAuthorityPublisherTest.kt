@@ -40,6 +40,45 @@ class GroupRosterAuthorityPublisherTest {
         assertEquals(0L, packet.entries.single { it.nodeId == "m" }.adminMask)
     }
 
+    @Test fun ownerResyncSendsCurrentMasksOnlyToOneRecipient() = runBlocking {
+        val members = listOf(
+            GroupMemberEntity("g", "owner", role = GroupRole.OWNER),
+            GroupMemberEntity("g", "admin", role = GroupRole.ADMIN, permissions = GroupPermissions.Admin.DELETE_MESSAGES),
+            GroupMemberEntity("g", "legacy", role = GroupRole.ADMIN, permissions = 0L),
+            GroupMemberEntity("g", "member", role = GroupRole.MEMBER),
+        )
+        val delivered = mutableListOf<Pair<String, String>>()
+
+        publishGroupAuthorityResync(
+            groupId = "g",
+            groupOwnerId = "owner",
+            members = members,
+            currentNodeId = "owner",
+            recipient = "offline-peer",
+        ) { _, envelope, recipient -> delivered += recipient to envelope }
+
+        assertEquals(listOf("offline-peer"), delivered.map { it.first })
+        val entries = (GroupWire.parse(delivered.single().second) as GroupWire.Packet.Roster).entries
+        assertEquals(setOf("admin", "legacy"), entries.map { it.nodeId }.toSet())
+        assertEquals(GroupPermissions.Admin.DELETE_MESSAGES, entries.single { it.nodeId == "admin" }.adminMask)
+        assertEquals(0L, entries.single { it.nodeId == "legacy" }.adminMask)
+    }
+
+    @Test fun delegateCannotAuthorAnOwnerResyncSnapshot() = runBlocking {
+        val sent = mutableListOf<String>()
+        publishGroupAuthorityResync(
+            groupId = "g",
+            groupOwnerId = "owner",
+            members = listOf(
+                GroupMemberEntity("g", "owner", role = GroupRole.OWNER),
+                GroupMemberEntity("g", "actor", role = GroupRole.ADMIN, permissions = GroupPermissions.Admin.ALL),
+            ),
+            currentNodeId = "actor",
+            recipient = "offline-peer",
+        ) { _, envelope, _ -> sent += envelope }
+        assertTrue(sent.isEmpty())
+    }
+
     @Test fun delegatePublishesOnlyChangedTargetAndDirectNewcomerCopy() = runBlocking {
         val members = listOf(
             GroupMemberEntity("g", "owner", role = GroupRole.OWNER),

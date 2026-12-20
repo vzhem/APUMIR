@@ -25,6 +25,21 @@ object GroupRole {
  */
 object GroupPermissions {
 
+    /** Admin-only capability checks; OWNER role alone is never an identity proof. */
+    fun hasAdminCapability(
+        groupOwnerId: String,
+        actorId: String?,
+        actorRole: String?,
+        adminMask: Long,
+        capability: Long,
+        isBanned: Boolean,
+    ): Boolean {
+        if (actorId.isNullOrBlank() || isBanned || capability == 0L ||
+            Admin.visibleMask(capability) != capability) return false
+        if (actorId == groupOwnerId) return true
+        return actorRole == GroupRole.ADMIN && has(adminMask, capability)
+    }
+
     data class Entry(val flag: Long, val title: String, val hint: String)
 
     object Admin {

@@ -45,12 +45,13 @@ internal fun groupActorCanModerateMessages(ownerId: String?, actor: MemberSummar
 
 /** Resolve the explicit BAN_USERS capability separately from message moderation. */
 internal fun GroupChatUiState.moderationPermissions(): ApuModerationPermissions {
+    if (group?.isLeft != false) return ApuModerationPermissions()
     val actor = me
     val owner = actor != null && !actor.isBanned && group?.ownerId == actor.nodeId
     val canBan = actor != null && !actor.isBanned &&
         actor.role == GroupRole.ADMIN && GroupPermissions.canBan(actor.role, actor.permissions)
     return ApuModerationPermissions(
-        canModerate = canModerate && group?.isLeft != true && GroupAuthority.canModerateMessages(
+        canModerate = canModerate && GroupAuthority.canModerateMessages(
             groupOwnerId = group?.ownerId.orEmpty(),
             actorId = actor?.nodeId,
             actorRole = actor?.role,
@@ -64,12 +65,13 @@ internal fun GroupChatUiState.moderationPermissions(): ApuModerationPermissions 
 
 /** The same explicit moderation policy for channel posts and subscribers. */
 internal fun ChannelUiState.moderationPermissions(): ApuModerationPermissions {
+    if (channel?.isLeft != false) return ApuModerationPermissions()
     val actor = members.firstOrNull { it.nodeId == myId }
     val owner = actor != null && !actor.isBanned && channel?.ownerId == actor.nodeId
     val canBan = actor != null && !actor.isBanned &&
         actor.role == GroupRole.ADMIN && GroupPermissions.canBan(actor.role, actor.permissions)
     return ApuModerationPermissions(
-        canModerate = canModerate && channel?.isLeft != true && GroupAuthority.canModerateMessages(
+        canModerate = canModerate && GroupAuthority.canModerateMessages(
             groupOwnerId = channel?.ownerId.orEmpty(),
             actorId = actor?.nodeId,
             actorRole = actor?.role,

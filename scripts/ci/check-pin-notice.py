@@ -70,7 +70,8 @@ class PinNoticeWiringTest(unittest.TestCase):
         self.assertIn("const val MAX_PINNED_PER_SCOPE = 10", policy)
         repository = source("data/group/GroupRepository.kt")
         action = repository.split("suspend fun setPinned(", 1)[1].split("suspend fun peekTopicUnread", 1)[0]
-        self.assertIn("GroupPermissions.canPinMessages", action)
+        gate = "GroupAuthority.canPinMessages(group.ownerId, me, member.role, member.permissions, member.isBanned)"
+        self.assertLess(action.index(gate), action.index("messageDao.updatePinnedWithinTopicLimit"))
         self.assertIn("messageDao.updatePinnedWithinTopicLimit", action)
         self.assertIn("MessagePinMutation.LIMIT_REACHED", action)
         dao = source("data/local/dao/MessageDao.kt")
