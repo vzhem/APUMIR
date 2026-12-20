@@ -49,10 +49,13 @@ class OutgoingPayloadPolicyTest {
             androidId = "a1b2c3d4e5f60718",
             timestampMs = 1_762_000_001_000L,
         )!!
-        for (signal in listOf(hello, reset, "APULAN1|req", "APULAN1|offer|192.0.2.1|1234", udp, dvaBind, dvaReplace)) {
+        for (signal in listOf(hello, reset, "APULAN1|req", "APULAN1|offer|192.0.2.1|1234", udp, dvaReplace)) {
             assertTrue(OutgoingPayloadPolicy.isPublicControl(signal))
             assertEquals(signal, OutgoingPayloadPolicy.prepare(peer, signal) { error("must not seal bootstrap") })
         }
+        assertFalse("a self-signed TOFU bind must not travel unauthenticated", OutgoingPayloadPolicy.isPublicControl(dvaBind))
+        assertEquals(envelope, OutgoingPayloadPolicy.prepare(peer, dvaBind) { envelope })
+        assertNull(OutgoingPayloadPolicy.prepare(peer, dvaBind) { null })
         for (private in listOf("Привет", "apu-file1|encoded", "ack|known-id", "APUEDIT1|target|replacement", "APUDEL1|target", "APUGRP1|post|body", "APUGRP1|dir1|broken", "APUGRP1|dva1|bn|forged", "apu-file-hello1|!!!", "APULAN1|private", "APUUDP1|private")) {
             assertFalse(OutgoingPayloadPolicy.isPublicControl(private))
             assertNull(OutgoingPayloadPolicy.prepare(peer, private) { null })

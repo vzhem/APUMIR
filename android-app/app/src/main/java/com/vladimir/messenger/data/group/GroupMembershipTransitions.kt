@@ -92,7 +92,9 @@ internal object GroupMembershipTransitions {
     ) {
         if (packet.nodeId != senderId) return
         val group = groupDao.getGroupById(packet.groupId) ?: return
-        if (packet.nodeId == group.ownerId || groupDao.getMember(packet.groupId, packet.nodeId) == null) return
+        if (group.isLeft || packet.nodeId == group.ownerId) return
+        val member = groupDao.getMember(packet.groupId, packet.nodeId) ?: return
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, senderId, member.role, member.isBanned)) return
         groupDao.deleteMember(packet.groupId, packet.nodeId)
         groupDao.refreshMemberCount(packet.groupId)
         Log.i(TAG, "member left group=${packet.groupId} node=${packet.nodeId}")

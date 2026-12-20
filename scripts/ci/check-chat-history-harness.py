@@ -109,6 +109,15 @@ def declarations():
 
 
 class HistoryHarnessIsComplete(unittest.TestCase):
+    def test_group_authority_wire_is_compiled_and_run(self):
+        files = kotlinc_files()
+        main = MAIN / "com/vladimir/messenger/data/group"
+        test = ROOT / "android-app/app/src/test/java/com/vladimir/messenger/data/group/GroupAuthorityWireTest.kt"
+        self.assertIn(main / "GroupAuthorityWire.kt", files)
+        self.assertIn(main / "GroupWire.kt", files)
+        self.assertIn(test, files)
+        self.assertIn("com.vladimir.messenger.data.group.GroupAuthorityWireTest", SCRIPT.read_text())
+
     def test_every_referenced_project_type_is_compiled(self):
         files = compiled_files()
         self.assertGreater(len(files), 40, "не удалось разобрать список компиляции")

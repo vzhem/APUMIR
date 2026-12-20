@@ -138,10 +138,14 @@ class DeviceIdentityCoordinator @Inject constructor(
         }
     }
 
-    suspend fun receive(senderId: String, text: String): Boolean {
+    suspend fun receive(senderId: String, text: String, senderAuthenticated: Boolean = false): Boolean {
         val packet = DeviceProfileAnchor.Wire.parseVerified(text)
         if (packet == null) {
             Log.w(TAG, "invalid or forged dva1 packet dropped from $senderId")
+            return true
+        }
+        if (packet is DeviceProfileAnchor.Wire.Packet.Bind && !senderAuthenticated) {
+            Log.w(TAG, "device anchor TOFU bind without verified transport dropped from $senderId")
             return true
         }
         when (packet) {

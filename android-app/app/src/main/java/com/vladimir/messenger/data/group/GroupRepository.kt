@@ -237,6 +237,20 @@ class GroupRepository(
      * просьбы о постах, поэтому оно осталось здесь и передаётся одним объектом.
      * Ленивая, потому что строится из методов этого класса.
      */
+    private val topicIngress: GroupTopicIngress by lazy { GroupTopicIngress(groupDao, clock) }
+
+    private val groupAvatars: GroupAvatarReplication by lazy {
+        GroupAvatarReplication(
+            groupDao = groupDao,
+            avatarDao = avatarDao,
+            nodeId = { myId() },
+            clock = clock,
+            memberMask = ::effectiveMemberMask,
+            recipients = { groupId, me -> allRecipients(groupId, me) },
+            deliver = { groupId, envelope, targets -> delivery.deliver(groupId, envelope, targets) },
+        )
+    }
+
     private val backfill: GroupBackfill by lazy {
         GroupBackfill(
             groupDao = groupDao,
@@ -815,19 +829,6 @@ class GroupRepository(
         }
     }
 
-    /**
-     * Чужая дата рождения от самого владельца.
-     *
-     * Дальше не пересылаем: дата не должна расходиться по сети (в отличие от
-     * @имени и аватара, которые и есть общеизвестные признаки человека).
-     * Свежесть решает `BirthdayBook`: старая метка не затирает новую, отзыв
-     * (нулевые число и месяц) убирает запись.
-     */
-    private fun handleBirthday(packet: GroupWire.Packet.Birthday) {
-        if (packet.ownerId == myId()) return // свой из сети не храним
-        onPeerBirthday(packet.ownerId, packet.day, packet.month, packet.updatedAtMs)
-    }
-
     /** Пора ли повторять фоновую рассылку. */
     private fun dueNow(lastMs: Long, minIntervalMs: Long): Boolean =
         lastMs == 0L || clock() - lastMs >= minIntervalMs
@@ -839,6 +840,7 @@ class GroupRepository(
     }
 
     private suspend fun handleAvatar(packet: GroupWire.Packet.Avatar, senderId: String) {
+        if (groupAvatars.receive(packet, senderId)) return
         if (packet.ownerId == myId()) return // свой из сети не храним
         if (packet.dataB64.length > 40_000) return // защита от мусора
         val older = avatarDao.byOwner(packet.ownerId)
@@ -867,29 +869,11 @@ class GroupRepository(
         }
     }
 
-    /**
-     * Аватар группы/канала: хранится в том же роевом реестре avatars, ключ -
-     * «g:» + id группы. Админ сохранил - участники получают пакетом avat и
-     * показывают картинку в списке и в шапке группы (раунд 42).
-     */
-    suspend fun saveGroupAvatar(groupId: String, dataB64: String) {
-        val key = GROUP_AVATAR_PREFIX + groupId
-        avatarDao.upsert(AvatarEntity(ownerId = key, dataB64 = dataB64, updatedAtMs = clock()))
-        AvatarStore.put(key, dataB64)
-    }
+    suspend fun saveGroupAvatar(groupId: String, dataB64: String): Result<Unit> =
+        groupAvatars.save(groupId, dataB64)
 
-    suspend fun publishGroupAvatar(groupId: String, dataB64: String) {
-        val ids = contactIds()
-        if (ids.isEmpty()) return
-        val envelope = GroupWire.buildAvatar(
-            ownerId = GROUP_AVATAR_PREFIX + groupId,
-            dataB64 = dataB64,
-            updatedAtMs = clock(),
-            hops = 0,
-        )
-        runCatching { delivery.deliver("avatars", envelope, ids) }
-            .onFailure { Log.w(TAG, "group avatar publish failed: ${it.message}") }
-    }
+    suspend fun publishGroupAvatar(groupId: String, dataB64: String): Result<Unit> =
+        groupAvatars.publish(groupId, dataB64)
 
     /** Room protects the current install; Keystore protects the next login after logout. */
     private suspend fun isNicknameSuppressed(ownerId: String, normalizedName: String): Boolean =
@@ -1015,8 +999,15 @@ class GroupRepository(
             unreadCount = g.unreadCount,
             lastMessagePreview = g.lastMessagePreview,
             lastMessageAtMs = g.lastMessageAtMs,
-            myRole = mine?.role ?: GroupRole.MEMBER,
-            pendingRequests = if (GroupRole.isAdminOrOwner(mine?.role ?: "")) {
+            myRole = when {
+                mine == null || mine.isBanned -> GroupRole.MEMBER
+                mine.nodeId == g.ownerId -> GroupRole.OWNER
+                mine.role == GroupRole.ADMIN -> GroupRole.ADMIN
+                else -> GroupRole.MEMBER
+            },
+            pendingRequests = if (!g.isLeft && GroupAuthority.isActiveOwnerOrAdmin(
+                    g.ownerId, mine?.nodeId, mine?.role, mine?.isBanned == true,
+                )) {
                 groupDao.countPendingRequests(g.id)
             } else {
                 0
@@ -1033,6 +1024,7 @@ class GroupRepository(
             wallpaper = g.wallpaper,
             wallpaperRevision = g.wallpaperRevision,
             mutedUntilMs = g.mutedUntilMs,
+            isLeft = g.isLeft,
         )
     }
 
@@ -1073,9 +1065,12 @@ class GroupRepository(
             return Result.failure(IllegalArgumentException("Название темы длиннее $MAX_TOPIC_CHARS символов"))
         }
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
+        val group = groupDao.getGroupById(groupId)
+            ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupPermissions.canManageTopics(member.role, member.permissions)) {
+        if (!GroupAuthority.canManageTopics(group.ownerId, me, member.role, member.permissions, member.isBanned)) {
             return Result.failure(SecurityException("Нет права управлять темами"))
         }
 
@@ -1145,9 +1140,12 @@ class GroupRepository(
         val topic = groupDao.getTopicById(topicId)
             ?: return Result.failure(IllegalStateException("Тема не найдена"))
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
+        val group = groupDao.getGroupById(topic.groupId)
+            ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(topic.groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupPermissions.canManageTopics(member.role, member.permissions)) {
+        if (!GroupAuthority.canManageTopics(group.ownerId, me, member.role, member.permissions, member.isBanned)) {
             return Result.failure(SecurityException("Нет права управлять темами"))
         }
         return block()
@@ -1190,27 +1188,33 @@ class GroupRepository(
         check(canAcceptDeferred(groupId, topicId, me, text)) { "Нет права отправлять в эту тему" }
         val group = groupDao.getGroupById(groupId) ?: error("Группа не найдена")
         val member = groupDao.getMember(groupId, me) ?: error("Вы не участник")
-        if (!GroupRole.isAdminOrOwner(member.role)) {
+        if (group.isLeft) error("Вы не состоите в этой группе")
+        if (!GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member.role, member.isBanned)) {
             check(slowModeWaitMs(group, me, clock()) <= 0) { "Медленный режим" }
         }
         val topic = resolveTopic(group, topicId) ?: error("Тема не найдена")
-        return DeferredGroupPlan(topic.id, myDisplayName().take(160),
-            groupDao.getMembers(groupId).filter { !it.isBanned && it.nodeId != me }.map { it.nodeId }.distinct())
+        return DeferredGroupPlan(topic.id, myDisplayName().take(160), allRecipients(groupId, me))
     }
 
     /** Validate both before durable pre-delivery and again at reveal (membership may change). */
     suspend fun canAcceptDeferred(groupId: String, topicId: String, sender: String, text: String, localNodeId: String = myId().orEmpty()): Boolean {
         if (text.isBlank() || text.length > MAX_MESSAGE_CHARS) return false
         val group = groupDao.getGroupById(groupId) ?: return false
-        if (localNodeId.isBlank()) return false
+        if (group.isLeft || localNodeId.isBlank()) return false
         val local = groupDao.getMember(groupId, localNodeId) ?: return false
-        val author = groupDao.getMember(groupId, sender) ?: return false
-        if (local.isBanned || author.isBanned) return false
+        val author = groupDao.getMember(groupId, sender)
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, localNodeId, local.role, local.isBanned) ||
+            (author == null && sender != group.ownerId) || (author != null && !GroupAuthority.isActiveParticipant(
+                group.ownerId, sender, author.role, author.isBanned,
+            ))
+        ) return false
         val topic = resolveTopic(group, topicId) ?: return false
         if (topic.groupId != groupId) return false
-        val admin = GroupRole.isAdminOrOwner(author.role)
+        val admin = GroupAuthority.isActiveOwnerOrAdmin(
+            group.ownerId, sender, author?.role, author?.isBanned == true,
+        )
         if (!admin && GroupQuietSchedule.decode(group.quietHours)?.blocks(clock()) == true) return false
-        val mask = GroupPermissions.effectiveMemberPermissions(author.permissions, effectiveMemberMask(group))
+        val mask = GroupPermissions.effectiveMemberPermissions(author?.permissions ?: 0L, effectiveMemberMask(group))
         return (admin || GroupPermissions.has(mask, GroupPermissions.Member.SEND_MESSAGES)) && (!topic.isClosed || admin)
     }
 
@@ -1246,12 +1250,7 @@ class GroupRepository(
         reply: ReplyTarget? = null,
         /** р250: опрос, приклеенный к сообщению или посту канала. */
         poll: PollDraft? = null,
-        /**
-         * Тревожное сообщение SOS (см. [sendSos]): не подчиняется тихому
-         * времени, медленному режиму, закрытой теме и запрету обычных
-         * сообщений и уходит напрямую всем участникам, без роевой волны, -
-         * сигнал должен дойти как можно быстрее и до каждого.
-         */
+        /** Внутренний признак SOS; формат и право проверяются по настройкам группы. */
         sos: Boolean = false,
         /** Optional explicit scope colour; null resolves the local group/topic setting. */
         textColorOverride: String? = null,
@@ -1263,6 +1262,7 @@ class GroupRepository(
         // ставим в конец тела, после пометок о продолжении и фотографиях.
         val fileCard = com.vladimir.messenger.util.GroupFileMarker.line(text)
         val words = InlineImage.stripImage(text)
+        if (!GroupContentPermissionPolicy.sosModeMatches(words, sos)) return Result.failure(SecurityException("Недопустимый формат SOS-сообщения"))
         if (words.isEmpty() && attached.isEmpty() && fileCard == null) {
             return Result.failure(IllegalArgumentException("Пустое сообщение"))
         }
@@ -1291,19 +1291,22 @@ class GroupRepository(
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (member.isBanned) return Result.failure(SecurityException("Вы ограничены в этой группе"))
-
-        val isAdmin = GroupRole.isAdminOrOwner(member.role)
+        if (member == null && me != group.ownerId) return Result.failure(IllegalStateException("Вы не участник этой группы"))
+        if (!GroupPeerAccessPolicy.localActive(group, me, member)) {
+            return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        }
+        val senderName = member?.displayName?.takeIf { it.isNotBlank() } ?: myDisplayName()
+        val isAdmin = GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member?.role, member?.isBanned == true)
+        if (sos && !GroupContentPermissionPolicy.sosAllowed(group, me, member)) return Result.failure(SecurityException("Нажимать SOS в этой группе вам не разрешено"))
         val schedule = GroupQuietSchedule.decode(group.quietHours)
         if (!sos && !isAdmin && schedule?.blocks(clock()) == true) {
             return Result.failure(SecurityException(schedule.notice()))
         }
-        val memberMask = GroupPermissions.effectiveMemberPermissions(member.permissions, effectiveMemberMask(group))
-        if (!sos && !isAdmin && !GroupPermissions.has(memberMask, GroupPermissions.Member.SEND_MESSAGES)) {
-            return Result.failure(SecurityException("Отправка сообщений в этой группе запрещена"))
-        }
+        val memberMask = GroupPermissions.effectiveMemberPermissions(member?.permissions ?: 0L, effectiveMemberMask(group))
+        GroupContentPermissionPolicy.denial(memberMask, isAdmin, sos, attached.isNotEmpty(), fileCard, words)
+            ?.let { return Result.failure(SecurityException(it)) }
 
         val topic = resolveTopic(group, topicId)
             ?: return Result.failure(IllegalStateException("Тема не найдена"))
@@ -1453,7 +1456,7 @@ class GroupRepository(
                         topicId = topic.id,
                         text = body,
                         messageId = messageId,
-                        senderName = member.displayName,
+                        senderName = senderName,
                         textColor = effectiveTextColor,
                         senderNameColor = effectiveNameColor,
                     ),
@@ -1469,7 +1472,6 @@ class GroupRepository(
         // должен их обрывать, когда человек уйдёт с экрана). Голова текста
         // поставлена на отправку отдельно от частей.
         if (partRows.isNotEmpty()) {
-            val senderName = member.displayName
             backgroundScope.launch {
                 for (row in partRows) {
                     runCatching {
@@ -1610,8 +1612,9 @@ class GroupRepository(
         require(GroupWallpaper.valid(value)) { "Некорректный фон" }
         val me = myId() ?: error("Идентичность узла ещё не готова")
         val group = groupDao.getGroupById(groupId) ?: error("Группа не найдена")
+        check(!group.isLeft) { "Вы не состоите в этой группе" }
         val actor = groupDao.getMember(groupId, me) ?: error("Вы не участник")
-        check(GroupWallpaper.canChange(actor.role, actor.permissions, effectiveMemberMask(group), actor.isBanned)) { "Нет права менять общий фон" }
+        check(GroupWallpaper.canChange(group.ownerId, me, actor.role, actor.permissions, actor.isBanned)) { "Нет права менять общий фон" }
         val timestamp = maxOf(clock(), (group.wallpaperRevision.substringBefore('-').toLongOrNull() ?: 0) + 1)
         val revision = "$timestamp-${UUID.randomUUID().toString().replace("-", "")}"
         check(GroupWallpaper.validRevision(revision, clock()))
@@ -1626,11 +1629,14 @@ class GroupRepository(
     suspend fun requestWallpaper(groupId: String) {
         val me = myId() ?: return
         val group = groupDao.getGroupById(groupId) ?: return
+        if (group.isLeft) return
         val member = groupDao.getMember(groupId, me) ?: return
-        if (member.isBanned) return
-        val targets = (listOf(group.ownerId) + groupDao.getMembers(groupId).filter {
-            !it.isBanned && GroupRole.isAdminOrOwner(it.role)
-        }.map { it.nodeId }).distinct().filter { it != me }.take(4)
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, member.role, member.isBanned)) return
+        val ownerBanned = groupDao.getMember(groupId, group.ownerId)?.isBanned == true
+        val targets = ((if (ownerBanned) emptyList() else listOf(group.ownerId)) +
+            groupDao.getMembers(groupId).filter {
+                GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, it.nodeId, it.role, it.isBanned)
+            }.map { it.nodeId }).distinct().filter { it != me }.take(4)
         delivery.deliver(groupId, GroupWire.buildWallpaperRequest(groupId), targets)
     }
 
@@ -1644,9 +1650,12 @@ class GroupRepository(
     suspend fun setMemberListVisible(groupId: String, visible: Boolean): Result<Unit> = runCatching {
         val me = myId() ?: error("Идентичность узла ещё не готова")
         val group = groupDao.getGroupById(groupId) ?: error("Группа не найдена")
+        check(!group.isLeft) { "Вы не состоите в этой группе" }
         val actor = groupDao.getMember(groupId, me) ?: error("Вы не участник")
-        check(!actor.isBanned && GroupRole.isAdminOrOwner(actor.role) &&
-            GroupPermissions.canChangeInfo(actor.role, actor.permissions, effectiveMemberMask(group))) {
+        check(GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, actor.role, actor.isBanned) &&
+            GroupAuthority.canChangeInfo(
+                group.ownerId, me, actor.role, actor.permissions, effectiveMemberMask(group), actor.isBanned,
+            )) {
             "Нет права менять настройки группы"
         }
         groupDao.setMemberListVisible(groupId, visible)
@@ -1661,9 +1670,12 @@ class GroupRepository(
         require(schedule.isEmpty() || GroupQuietSchedule.decode(schedule) != null) { "Некорректное расписание" }
         val me = myId() ?: error("Идентичность узла ещё не готова")
         val group = groupDao.getGroupById(groupId) ?: error("Группа не найдена")
+        check(!group.isLeft) { "Вы не состоите в этой группе" }
         val member = groupDao.getMember(groupId, me) ?: error("Вы не участник")
-        check(GroupRole.isAdminOrOwner(member.role) &&
-            GroupPermissions.canChangeInfo(member.role, member.permissions, effectiveMemberMask(group))) {
+        check(GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member.role, member.isBanned) &&
+            GroupAuthority.canChangeInfo(
+                group.ownerId, me, member.role, member.permissions, effectiveMemberMask(group), member.isBanned,
+            )) {
             "Менять расписание вправе администратор"
         }
         groupDao.setQuietHours(groupId, schedule)
@@ -1818,10 +1830,9 @@ class GroupRepository(
         comments.applyCommentCounts(senderId, packet)
 
 
-    /** Все участники канала, кроме меня и забаненных. */
+    /** Current active fanout targets; fail closed when local membership is stale or left. */
     private suspend fun allRecipients(groupId: String, me: String): List<String> =
-        groupDao.getMembers(groupId).asSequence().filter { !it.isBanned }.map { it.nodeId }
-            .filter { it != me }.toList()
+        activeGroupFanoutRecipients(groupDao, groupId, me, excludeLocal = true).orEmpty()
 
     /**
      * Разбить подписчиков на первую волну и «только манифест».
@@ -1848,10 +1859,15 @@ class GroupRepository(
     // ── Удаление сообщения и модерация (раунд 135+) ──────────────────────────
 
     private suspend fun canMemberModerate(group: GroupEntity, nodeId: String): Boolean {
-        if (group.ownerId == nodeId) return true
-        val member = groupDao.getMember(group.id, nodeId) ?: return false
-        if (member.isBanned) return false
-        return GroupPermissions.canModerateMessages(member.role, member.permissions)
+        if (group.isLeft) return false
+        val member = groupDao.getMember(group.id, nodeId)
+        return GroupAuthority.canModerateMessages(
+            groupOwnerId = group.ownerId,
+            actorId = nodeId,
+            actorRole = member?.role,
+            adminMask = member?.permissions ?: 0L,
+            isBanned = member?.isBanned == true,
+        )
     }
 
     private suspend fun refreshGroupLastPreview(groupId: String) {
@@ -1900,9 +1916,12 @@ class GroupRepository(
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (member.isBanned) return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, member.role, member.isBanned)) {
+            return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        }
         val message = messageDao.getMessageById(messageId)
             ?: return Result.failure(IllegalStateException("Сообщение не найдено"))
         if (message.chatId != groupId) {
@@ -1929,6 +1948,7 @@ class GroupRepository(
                 lastTryMs = clock(),
                 attempts = 1,
                 tried = emptyList(),
+                targetAuthorId = message.senderId,
             ),
         )
         return Result.success(Unit)
@@ -1946,9 +1966,12 @@ class GroupRepository(
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (member.isBanned) return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, member.role, member.isBanned)) {
+            return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        }
         if (authorId.isBlank()) return Result.failure(IllegalArgumentException("Не указан автор"))
         if (authorId != me && !canMemberModerate(group, me)) {
             return Result.failure(SecurityException("Удалять все сообщения автора может владелец или администратор"))
@@ -1981,6 +2004,7 @@ class GroupRepository(
                 lastTryMs = clock(),
                 attempts = 1,
                 tried = emptyList(),
+                targetAuthorId = authorId,
             ),
         )
         // Для обратной совместимости с прошлыми версиями досылаем и точечные удаления.
@@ -2004,9 +2028,12 @@ class GroupRepository(
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (member.isBanned) return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, member.role, member.isBanned)) {
+            return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        }
         if (!canMemberModerate(group, me)) {
             return Result.failure(SecurityException("Очистить все сообщения может только владелец или администратор"))
         }
@@ -2114,15 +2141,32 @@ class GroupRepository(
                 outbox.remove(entry.kind, entry.chatId, entry.targetId)
                 continue
             }
-            if (groupDao.getMember(entry.chatId, myId().orEmpty()) == null) {
-                // Нас выгнали/вышли - дальше эту команду везём не мы.
+            val me = myId().orEmpty()
+            val actor = groupDao.getMember(entry.chatId, me)
+            val targetAuthorId = when {
+                entry.targetId == GroupWire.DELETE_ALL_MARKER -> null
+                entry.targetId.startsWith(GroupWire.DELETE_BY_AUTHOR_PREFIX) ->
+                    entry.targetId.removePrefix(GroupWire.DELETE_BY_AUTHOR_PREFIX).takeIf { it.isNotBlank() }
+                else -> entry.targetAuthorId.takeIf { it.isNotBlank() }
+            }
+            if (group.isLeft || entry.deleterId != me || !GroupAuthority.canDeleteMessages(
+                    groupOwnerId = group.ownerId,
+                    actorId = me,
+                    actorRole = actor?.role,
+                    adminMask = actor?.permissions ?: 0L,
+                    isBanned = actor?.isBanned == true,
+                    targetAuthorId = targetAuthorId,
+                )) {
+                // Revalidate the current moderator grant (or the sender's own
+                // author identity) before any stale durable command is replayed.
+                // Old single-delete rows lack author metadata and therefore
+                // fail closed unless the sender still has moderation rights.
                 outbox.remove(entry.kind, entry.chatId, entry.targetId)
                 continue
             }
-            val me = myId().orEmpty()
-            val candidates = groupDao.getMembers(entry.chatId)
-                .filter { !it.isBanned && it.nodeId != me && it.nodeId !in entry.tried }
-                .map { it.nodeId }
+            val candidates = activeGroupFanoutRecipients(groupDao, entry.chatId, me, excludeLocal = true)
+                .orEmpty()
+                .filter { it !in entry.tried }
             if (candidates.isEmpty()) {
                 outbox.remove(entry.kind, entry.chatId, entry.targetId)
                 continue
@@ -2136,13 +2180,20 @@ class GroupRepository(
 
     /**
      * Ретрансляция «удалить у всех» (раунд 137): применить - мало, надо ещё
-     * ПОНЕСТИ дальше, через тех, кто в сети. Каждый телефон ретранслирует
-     * одно удаление один раз за час (память [deletionRelayedAt]) и только
-     * трём соседям - эпидемия без шторма. Команда одновременно кладётся в
-     * свою очередь: если соседи сейчас офлайн, помпа донесёт позже.
+     * ПОНЕСТИ дальше. Неаутентифицированный `deleterId` не доказывает исходного
+     * автора, поэтому новые ретрансляторы только владельцы/администраторы с
+     * правом модерации, и каждый подписывает операцию своей транспортной
+     * идентичностью. Один раз в час и не больше трёх соседей; команда также
+     * кладётся в очередь для досылки офлайн-узлам.
      */
-    private suspend fun relayMessageDelete(groupId: String, messageId: String, deleterId: String, fromId: String) {
+    private suspend fun relayMessageDelete(groupId: String, messageId: String, fromId: String) {
         val outbox = deletionOutbox ?: return
+        val group = groupDao.getGroupById(groupId) ?: return
+        val me = myId().orEmpty()
+        // A relay is a fresh action by this device, not proof of the claimed
+        // deleter in the incoming packet. Only a current moderator may relay,
+        // and every hop names that authenticated moderator as its actor.
+        if (!canMemberModerate(group, me)) return
         val now = clock()
         val key = "$groupId|$messageId"
         val last = deletionRelayedAt[key] ?: 0L
@@ -2152,14 +2203,13 @@ class GroupRepository(
             val oldest = deletionRelayedAt.entries.minByOrNull { it.value } ?: return
             deletionRelayedAt.remove(oldest.key)
         }
-        val me = myId().orEmpty()
-        val candidates = groupDao.getMembers(groupId)
-            .filter { !it.isBanned && it.nodeId != me && it.nodeId != fromId }
-            .map { it.nodeId }
+        val candidates = activeGroupFanoutRecipients(groupDao, groupId, me, excludeLocal = true)
+            .orEmpty()
+            .filter { it != fromId }
         val targets = runCatching { orderPeers(candidates) }.getOrDefault(candidates)
             .shuffled().take(DELETION_RELAY_FANOUT)
         if (targets.isEmpty()) return
-        val envelope = GroupWire.buildMessageDelete(groupId, messageId, deleterId)
+        val envelope = GroupWire.buildMessageDelete(groupId, messageId, me)
         runCatching { delivery.deliver(groupId, envelope, targets) }
         outbox.add(
             com.vladimir.messenger.data.repository.DeletionOutbox.Entry(
@@ -2167,7 +2217,7 @@ class GroupRepository(
                 kind = com.vladimir.messenger.data.repository.DeletionOutbox.KIND_GROUP,
                 chatId = groupId,
                 peerId = "",
-                deleterId = deleterId,
+                deleterId = me,
                 atMs = now,
                 lastTryMs = now,
                 attempts = 1,
@@ -2197,10 +2247,15 @@ class GroupRepository(
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
         val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (member.isBanned) return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        if (group.isLeft || (member == null && me != group.ownerId)) {
+            return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
+        }
+        if (!GroupPeerAccessPolicy.localActive(group, me, member)) {
+            return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        }
         val schedule = GroupQuietSchedule.decode(group.quietHours)
-        if (!GroupRole.isAdminOrOwner(member.role) && schedule?.blocks(clock()) == true) {
+        if (!GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member?.role, member?.isBanned == true) &&
+            schedule?.blocks(clock()) == true) {
             return Result.failure(SecurityException(schedule.notice()))
         }
         val message = messageDao.getMessageById(messageId)
@@ -2208,9 +2263,10 @@ class GroupRepository(
         if (message.chatId != groupId) {
             return Result.failure(IllegalArgumentException("Сообщение из другой группы"))
         }
-        if (message.senderId != me && group.ownerId != me) {
-            return Result.failure(SecurityException("Править может только автор или владелец"))
-        }
+        if (!GroupAuthority.canEditMessage(
+                group.ownerId, me, member?.role, member?.isBanned == true, message.senderId,
+            )
+        ) return Result.failure(SecurityException("Править может только автор или владелец"))
         val words = InlineImage.stripImage(newText)
         if (words.length > MAX_MESSAGE_CHARS) {
             return Result.failure(IllegalArgumentException("Сообщение длиннее $MAX_MESSAGE_CHARS символов"))
@@ -2230,6 +2286,9 @@ class GroupRepository(
         val wireText = InlineImage.headContent(chunks.first(), rev, textTail.size, 0)
         val content = InlineImage.replaceText(message.content, wireText)
         if (content.isBlank()) return Result.failure(IllegalArgumentException("Пустое сообщение"))
+        if (!GroupContentPermissionPolicy.canSend(group, me, member, content)) {
+            return Result.failure(SecurityException("Текущие права не позволяют изменить это сообщение"))
+        }
         val topicIdValue = message.topicId.orEmpty()
         // Куски прежней редакции больше не нужны - ни в ленте, ни в манифесте.
         val stale = messageDao.getByContentPattern(groupId, InlineImage.textPartPattern(messageId))
@@ -2261,7 +2320,7 @@ class GroupRepository(
             groupId, editEnvelope, broadcast(groupId, editEnvelope, excludeSelf = true).notAccepted, now,
         )
         if (partRows.isNotEmpty()) {
-            val senderName = member.displayName
+            val senderName = member?.displayName?.takeIf { it.isNotBlank() } ?: myDisplayName()
             backgroundScope.launch {
                 for (row in partRows) {
                     runCatching {
@@ -2430,11 +2489,21 @@ class GroupRepository(
         val dao = manifestDao ?: return
         val me = myId().orEmpty()
         val group = groupDao.getGroupById(manifest.groupId) ?: return
+        if (group.isLeft) return
+        val localMember = groupDao.getMember(manifest.groupId, me) ?: return
+        if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, me, localMember.role, localMember.isBanned,
+            )) return
+        val relayMember = groupDao.getMember(group.id, senderId)
+        val publicSeed = group.isChannel && group.isPublic && relayMember == null
+        if (senderId != group.ownerId && !publicSeed &&
+            !GroupAuthority.isActiveParticipant(
+                group.ownerId, senderId, relayMember?.role, relayMember?.isBanned == true,
+            )) return
         // Канал - всегда; обычная группа - только большая (этап 5): в
         // маленькой сообщения ходят всем напрямую, и манифест там лишний.
         val swarmGroup = !group.isChannel && groupSwarm(group)
         if (!group.isChannel && !swarmGroup) return
-        if (groupDao.getMember(manifest.groupId, me) == null) return
         // Кто прислал манифест - у того пост есть (сид раздаёт манифест, только
         // собрав пост): запоминаем, у кого просить полосы. Повторный манифест
         // от другого сида - ещё один адрес, где пост точно есть.
@@ -2461,7 +2530,9 @@ class GroupRepository(
                 Log.w(TAG, "manifest from banned author dropped post=${manifest.messageId}")
                 return
             }
-            if (!swarmGroup && !GroupRole.isAdminOrOwner(author.role)) {
+            if (!swarmGroup && !GroupAuthority.isActiveOwnerOrAdmin(
+                    group.ownerId, manifest.authorId, author.role, author.isBanned,
+                )) {
                 Log.w(TAG, "manifest from non-admin author dropped post=${manifest.messageId}")
                 return
             }
@@ -2476,12 +2547,9 @@ class GroupRepository(
             // Ключи знают владелец и сам автор: спрашиваем обоих, но не чаще
             // раза за запуск на пару «канал|автор». В группе просьба называет
             // автора: владелец отвечает его ключом, если тот ему предъявлялся.
-            if (pkeysAsked.add(manifest.groupId + '|' + manifest.authorId)) {
-                delivery.deliver(
-                    manifest.groupId,
-                    GroupWire.buildPostKeysRequest(manifest.groupId, if (swarmGroup) manifest.authorId else ""),
-                    listOf(group.ownerId, manifest.authorId).distinct(),
-                )
+            val keyTargets = activeGroupPeerTargets(groupDao, group.id, me, listOf(group.ownerId, manifest.authorId)).orEmpty()
+            if (keyTargets.isNotEmpty() && pkeysAsked.add(manifest.groupId + '|' + manifest.authorId)) {
+                delivery.deliver(group.id, GroupWire.buildPostKeysRequest(group.id, if (swarmGroup) manifest.authorId else ""), keyTargets)
             }
             Log.i(TAG, "manifest buffered until signer key post=${manifest.messageId}")
             return
@@ -2549,18 +2617,19 @@ class GroupRepository(
      */
     private suspend fun announceKey(group: GroupEntity) {
         val me = myId() ?: return
-        if (group.ownerId == me) return
-        if (!group.isChannel && !groupSwarm(group)) return
-        if (!keyAnnounced.add(group.id)) return
+        val current = groupDao.getGroupById(group.id) ?: return
+        if (current.ownerId == me || current.isLeft || (!current.isChannel && !groupSwarm(current))) return
+        val actor = groupDao.getMember(current.id, me)
+        val candidates = listOf(current.ownerId) + GroupPostKeyPolicy.activeAdminIds(
+            current.ownerId, me, groupDao.getMembers(current.id),
+        )
+        val targets = candidates.distinct().filter { target ->
+            GroupPostKeyPolicy.mayExchange(current, me, actor, target, groupDao.getMember(current.id, target))
+        }
+        if (targets.isEmpty() || !keyAnnounced.add(current.id)) return
         val mine = myPostKey() ?: return
-        // Владельцу и администраторам: посты пишут они, и делить подписчиков
-        // на первую волну и остальных - тоже им. В большой группе (этап 5)
-        // пишут все, и авторы узнают умеющих рой по манифестам и `pkeys`
-        // соседей; владелец и администраторы - справочная: у них спрашивают
-        // ключ автора, чей манифест пришёл раньше его ключа.
-        val targets = (listOf(group.ownerId) + groupDao.getAdmins(group.id).map { it.nodeId })
-            .filter { it != me }.distinct()
-        delivery.deliver(group.id, GroupWire.buildPostKeys(group.id, listOf(me to mine)), targets)
+        // Владельцу и действующим администраторам сообщаем, что телефон умеет рой.
+        delivery.deliver(current.id, GroupWire.buildPostKeys(current.id, listOf(me to mine)), targets)
     }
 
     /** Все ли части поста (текст и куски) уже в базе. */
@@ -2668,7 +2737,7 @@ class GroupRepository(
                 pool.add(group.ownerId)
             }
             pool.remove(me)
-            val seeds = pool.toList().take(stripes)
+            val seeds = activeGroupPeerTargets(groupDao, group.id, me, pool.toList().take(stripes)) ?: return
             if (seeds.isEmpty()) return
             // Пост канала просим по теме (`pwant`), сообщение группы - по его
             // id (`mwant`): в теме группы сообщений много.
@@ -2722,8 +2791,9 @@ class GroupRepository(
         val top = orderPeers(known).take(RELAY_FANOUT * 2).shuffled().take(RELAY_FANOUT / 2)
         val moreKnown = known.filter { it !in top }.shuffled().take(RELAY_FANOUT - top.size)
         val rest = unknown.shuffled().take(RELAY_FANOUT - top.size - moreKnown.size)
-        val targets = top + moreKnown + rest
+        var targets = top + moreKnown + rest
         kotlinx.coroutines.delay((1_000L..5_000L).random())
+        targets = activeGroupPeerTargets(groupDao, group.id, me, targets) ?: return
         delivery.deliver(group.id, GroupWire.buildPostManifest(manifest), targets)
         // Вслед за манифестом - сам текст (голова, один пакет): получатель
         // видит сообщение сразу и не тратит круг «полоса - ответ» на то, что
@@ -2764,15 +2834,21 @@ class GroupRepository(
         val group = groupDao.getGroupById(packet.groupId) ?: return
         // Пост канала просят по теме (`pwant`), сообщение группы - по id
         // (`mwant`, этап 5); перепутанный вид - не отвечаем.
-        if (group.isChannel != packet.messageId.isBlank()) return
+        if (group.isLeft || group.isChannel != packet.messageId.isBlank()) return
         if (!group.isChannel && !groupSwarm(group)) return
-        if (groupDao.getMember(packet.groupId, me) == null) return
+        val localMember = groupDao.getMember(packet.groupId, me) ?: return
+        if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, me, localMember.role, localMember.isBanned,
+            )) return
         // Закрытый канал - только известным участникам; открытый - любому
         // (на большом канале список участников до всех не доходит, а вступить
         // в открытый канал и так может каждый). Забаненным - никогда.
         val requester = groupDao.getMember(packet.groupId, senderId)
-        if (requester?.isBanned == true) return
-        if (requester == null && !group.isPublic) return
+        if (requester == null) {
+            if (!group.isPublic) return
+        } else if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, senderId, requester.role, requester.isBanned,
+            )) return
         val row = if (group.isChannel) dao.getByTopic(packet.topicId) else dao.get(packet.messageId)
         val manifest = row?.let(::toManifest) ?: return
         if (manifest.groupId != group.id || manifest.topicId != packet.topicId) return
@@ -2800,6 +2876,7 @@ class GroupRepository(
                     if (row.chatId != group.id) continue
                     if (!pieceRate.allow(clock())) break
                     if (sent > 0) kotlinx.coroutines.delay(BACKFILL_PACKET_GAP_MS)
+                    if (activeGroupPeerTargets(groupDao, group.id, me, listOf(senderId)).isNullOrEmpty()) return@launch
                     delivery.deliver(
                         group.id,
                         GroupWire.buildMessage(
@@ -2831,18 +2908,29 @@ class GroupRepository(
         signerDao ?: return
         val me = myId().orEmpty()
         val group = groupDao.getGroupById(packet.groupId) ?: return
-        if (groupDao.getMember(packet.groupId, me) == null) return
+        if (group.isLeft) return
+        val localMember = groupDao.getMember(packet.groupId, me) ?: return
+        if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, me, localMember.role, localMember.isBanned,
+            )) return
         val fromOwner = senderId == group.ownerId
+        val sender = groupDao.getMember(packet.groupId, senderId)
+        if (sender?.isBanned == true) return
+        val activeSender = GroupAuthority.isActiveParticipant(
+            group.ownerId, senderId, sender?.role, sender?.isBanned == true,
+        )
         // Чужим ключи не закрепляем: таблица не должна расти от случайных
-        // пакетов. Исключение - открытый канал: там подписчик, которого нет
-        // в моём (неполном на большом канале) списке, предъявляет свой ключ,
-        // чтобы автор считал его умеющим рой.
-        if (!fromOwner && groupDao.getMember(packet.groupId, senderId) == null && !group.isPublic) return
+        // пакетов. Исключение - подписчик открытого канала без полной roster
+        // записи: он может предъявить только собственный ключ, не чужие.
+        if (!activeSender && !(group.isPublic && sender == null && !fromOwner)) return
+        val activeAdmins = if (fromOwner) GroupPostKeyPolicy.activeAdminIds(
+            group.ownerId, "", groupDao.getMembers(group.id),
+        ).toHashSet() else emptySet()
         var senderKeyNew = false
         for ((nodeId, key) in packet.keys) {
             if (nodeId == senderId) {
                 if (pinSigner(nodeId, nodeId, key)) senderKeyNew = true
-            } else if (fromOwner) {
+            } else if (fromOwner && nodeId in activeAdmins) {
                 pinSigner(nodeId, group.ownerId, key)
             }
         }
@@ -2868,13 +2956,17 @@ class GroupRepository(
     private suspend fun sendPostKeys(group: GroupEntity, nodeId: String, about: String = "") {
         val dao = signerDao ?: return
         val me = myId() ?: return
+        val current = groupDao.getGroupById(group.id) ?: return
+        val actor = groupDao.getMember(current.id, me)
+        val recipient = groupDao.getMember(current.id, nodeId)
+        if (!GroupPostKeyPolicy.mayRespond(current, me, actor, nodeId, recipient)) return
         val mine = myPostKey() ?: return
         val keys = ArrayList<Pair<String, ByteArray>>()
         keys.add(me to mine)
-        if (group.ownerId == me) {
-            val adminIds = groupDao.getMembers(group.id)
-                .filter { it.nodeId != me && GroupRole.isAdminOrOwner(it.role) }
-                .map { it.nodeId }
+        if (current.ownerId == me) {
+            val adminIds = GroupPostKeyPolicy.activeAdminIds(
+                current.ownerId, me, groupDao.getMembers(current.id),
+            )
             val wanted = if (about.isNotBlank() && about != me && about !in adminIds) adminIds + about else adminIds
             if (wanted.isNotEmpty()) {
                 dao.selfAttested(wanted).forEach { row ->
@@ -2882,7 +2974,7 @@ class GroupRepository(
                 }
             }
         }
-        delivery.deliver(group.id, GroupWire.buildPostKeys(group.id, keys), listOf(nodeId))
+        delivery.deliver(current.id, GroupWire.buildPostKeys(current.id, keys), listOf(nodeId))
     }
 
     /** Группы|узлы, чей ключ мы уже спрашивали у владельца в этом запуске. */
@@ -2908,8 +3000,12 @@ class GroupRepository(
     private suspend fun replyKey(group: GroupEntity, nodeId: String) {
         val me = myId() ?: return
         if (nodeId == me || nodeId.isBlank()) return
+        val current = groupDao.getGroupById(group.id) ?: return
+        val actor = groupDao.getMember(current.id, me)
+        val recipient = groupDao.getMember(current.id, nodeId)
+        if (!GroupPostKeyPolicy.mayExchange(current, me, actor, nodeId, recipient)) return
         val mine = myPostKey() ?: return
-        delivery.deliver(group.id, GroupWire.buildPostKeys(group.id, listOf(me to mine)), listOf(nodeId))
+        delivery.deliver(current.id, GroupWire.buildPostKeys(current.id, listOf(me to mine)), listOf(nodeId))
     }
 
     /** Закреплён ли за [nodeId] именно этот ключ - им самим или владельцем канала. */
@@ -3018,8 +3114,8 @@ class GroupRepository(
                     )
                 } else packet
                 val group = groupDao.getGroupById(packet.groupId) ?: return
-                val member = groupDao.getMember(packet.groupId, me) ?: return
-                if (member.isBanned) return
+                val member = groupDao.getMember(packet.groupId, me)
+                if (!GroupPeerAccessPolicy.localActive(group, me, member)) return
                 // Сообщение хранится под id отправителя, если он пришёл в
                 // конверте: иначе закреп и ответы не найдут его на этом
                 // телефоне. Для старых конвертов остаётся транспортный id.
@@ -3038,7 +3134,10 @@ class GroupRepository(
                 val isPart = InlineImage.isPart(packet.text)
                 val isComment = group.isChannel && isCommentPacket(group.id, packet, localId, isPart)
                 if (packet.authorId.isNotBlank() && !relayed && isComment) {
-                    val fromAdmin = groupDao.getMember(group.id, senderId)?.let { GroupRole.isAdminOrOwner(it.role) } == true
+                    val relayActor = groupDao.getMember(group.id, senderId)
+                    val fromAdmin = GroupAuthority.isActiveOwnerOrAdmin(
+                        group.ownerId, senderId, relayActor?.role, relayActor?.isBanned == true,
+                    )
                     if (fromAdmin) relayed = true
                 }
                 // Пересылка с автором в конверте (канал - всегда; группа -
@@ -3065,17 +3164,22 @@ class GroupRepository(
                 val authorId = if (relayed) packet.authorId else senderId
                 if (isDeferredCancelled(authorId, localId)) return
                 val authorMember = groupDao.getMember(packet.groupId, authorId)
-                if (authorMember != null) {
-                    if (authorMember.isBanned) return
-                    val authorIsAdmin = GroupRole.isAdminOrOwner(authorMember.role)
-                    val authorMask = GroupPermissions.effectiveMemberPermissions(
-                        authorMember.permissions,
-                        effectiveMemberMask(group),
+                val senderMember = if (senderId == authorId) authorMember else groupDao.getMember(packet.groupId, senderId)
+                val authorMask = GroupPermissions.effectiveMemberPermissions(
+                    authorMember?.permissions ?: 0L,
+                    effectiveMemberMask(group),
+                )
+                if (!GroupContentPermissionPolicy.allowsIncoming(
+                        group = group,
+                        senderId = senderId,
+                        sender = senderMember,
+                        authorId = authorId,
+                        author = authorMember,
+                        memberMask = authorMask,
+                        content = packet.text,
+                        isCommentRelay = relayed && isComment,
                     )
-                    if (!authorIsAdmin && !GroupPermissions.has(authorMask, GroupPermissions.Member.SEND_MESSAGES)) {
-                        return
-                    }
-                }
+                ) return
                 val isMine = authorId == me
                 // Время поста: из подписанного манифеста, если он есть, - сид мог
                 // получить пост «вживую» и хранить его под своим временем приёма.
@@ -3129,7 +3233,9 @@ class GroupRepository(
                 // Я сборщик большого канала, а это живой комментарий (или кусок
                 // длинного комментария) от автора: передаю его тем, кто читает
                 // ветку сейчас (этап 4).
-                if (!relayed && isComment && !isMine && GroupRole.isAdminOrOwner(member.role) && commentsViaHubs(group)) {
+                if (!relayed && isComment && !isMine &&
+                    GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member?.role, member?.isBanned == true) &&
+                    commentsViaHubs(group)) {
                     backgroundScope.launch {
                         runCatching { relayComment(group, packet.copy(messageId = localId), authorId, senderId, sentAt) }
                             .onFailure { Log.w(TAG, "comment relay failed: ${it.message}") }
@@ -3206,14 +3312,28 @@ class GroupRepository(
             // Раунд 135+: автор, владелец или администратор стёр сообщение (или все сообщения автора/группы) у всех.
             is GroupWire.Packet.MessageDelete -> {
                 val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (groupDao.getMember(packet.groupId, me) == null) return
-                // Права проверяются по ТОМУ, КТО удалял (раунд 137): пакет
-                // мог привезти любой участник - ретрансляция через тех, кто
-                // в сети. В пакете старого образца удалявший - отправитель.
-                val deleter = packet.deleterId.ifBlank { senderId }
+                if (group.isLeft) return
+                val localMember = groupDao.getMember(packet.groupId, me) ?: return
+                if (!GroupAuthority.isActiveParticipant(
+                        group.ownerId, me, localMember.role, localMember.isBanned,
+                    )) return
+                val actor = groupDao.getMember(packet.groupId, senderId)
+                val actorRole = actor?.role
+                val actorMask = actor?.permissions ?: 0L
+                val actorIsBanned = actor?.isBanned == true
+                // `deleterId` is an unauthenticated legacy claim. Author and
+                // moderator rights are evaluated only for the verified router sender.
+                fun mayDelete(targetAuthorId: String?): Boolean = GroupAuthority.canDeleteMessages(
+                    groupOwnerId = group.ownerId,
+                    actorId = senderId,
+                    actorRole = actorRole,
+                    adminMask = actorMask,
+                    isBanned = actorIsBanned,
+                    targetAuthorId = targetAuthorId,
+                )
                 when {
                     packet.messageId == GroupWire.DELETE_ALL_MARKER -> {
-                        if (!canMemberModerate(group, deleter)) return
+                        if (!mayDelete(null)) return
                         messageDao.deleteGroupMessages(packet.groupId)
                         if (group.isChannel) {
                             for (topic in groupDao.getTopics(packet.groupId)) {
@@ -3226,13 +3346,12 @@ class GroupRepository(
                         }
                         notificationReads.group(packet.groupId)
                         groupDao.updateGroupLastMessage(packet.groupId, "", 0L)
-                        relayMessageDelete(group.id, packet.messageId, deleter, senderId)
-                        Log.i(TAG, "delete all messages applied group=${group.id} via=$senderId deleter=$deleter")
+                        relayMessageDelete(group.id, packet.messageId, senderId)
+                        Log.i(TAG, "delete all messages applied group=${group.id} actor=$senderId")
                     }
                     packet.messageId.startsWith(GroupWire.DELETE_BY_AUTHOR_PREFIX) -> {
                         val authorId = packet.messageId.removePrefix(GroupWire.DELETE_BY_AUTHOR_PREFIX)
-                        if (authorId.isBlank()) return
-                        if (deleter != authorId && !canMemberModerate(group, deleter)) return
+                        if (authorId.isBlank() || !mayDelete(authorId)) return
                         if (group.isChannel) {
                             for (topic in groupDao.getTopics(packet.groupId)) {
                                 val headId = messageDao.firstTextMessageIdInTopic(packet.groupId, topic.id) ?: continue
@@ -3245,24 +3364,26 @@ class GroupRepository(
                         }
                         messageDao.deleteMessagesBySenderInChat(packet.groupId, authorId)
                         refreshGroupLastPreview(packet.groupId)
-                        relayMessageDelete(group.id, packet.messageId, deleter, senderId)
-                        Log.i(TAG, "delete author messages applied author=$authorId group=${group.id} deleter=$deleter")
+                        relayMessageDelete(group.id, packet.messageId, senderId)
+                        Log.i(TAG, "delete author messages applied author=$authorId group=${group.id} actor=$senderId")
                     }
                     else -> {
                         val message = messageDao.getMessageById(packet.messageId) ?: return
-                        if (message.chatId != packet.groupId) return
-                        if (deleter != message.senderId && !canMemberModerate(group, deleter)) return
+                        if (message.chatId != packet.groupId || !mayDelete(message.senderId)) return
                         deleteMessageForMe(packet.groupId, packet.messageId)
-                        relayMessageDelete(group.id, packet.messageId, deleter, senderId)
-                        Log.i(TAG, "message delete applied id=${packet.messageId} group=${group.id} via=$senderId deleter=$deleter")
+                        relayMessageDelete(group.id, packet.messageId, senderId)
+                        Log.i(TAG, "message delete applied id=${packet.messageId} group=${group.id} actor=$senderId")
                     }
                 }
             }
 
             is GroupWire.Packet.PostsRequest -> {
                 val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (!group.isChannel) return
-                if (groupDao.getMember(packet.groupId, me) == null) return
+                if (group.isLeft || !group.isChannel) return
+                val localMember = groupDao.getMember(packet.groupId, me) ?: return
+                if (!GroupAuthority.isActiveParticipant(
+                        group.ownerId, me, localMember.role, localMember.isBanned,
+                    )) return
                 // Отвечает владелец - и любой участник с манифестами (рой).
                 // Закрытый канал - только известным участникам; открытый -
                 // любому (на большом канале список участников до всех не
@@ -3427,17 +3548,23 @@ class GroupRepository(
                 // отвечает своим ключом сам, а владелец и администраторы -
                 // своими и его, если он им предъявлялся.
                 val group = groupDao.getGroupById(packet.groupId) ?: return
+                if (group.isLeft) return
                 val swarmGroup = !group.isChannel && groupSwarm(group)
                 if (!group.isChannel && !swarmGroup) return
                 val member = groupDao.getMember(packet.groupId, me) ?: return
                 val requester = groupDao.getMember(packet.groupId, senderId) ?: return
-                if (requester.isBanned || member.isBanned) return
+                if (!GroupAuthority.isActiveParticipant(
+                        group.ownerId, me, member.role, member.isBanned,
+                    ) || !GroupAuthority.isActiveParticipant(
+                        group.ownerId, senderId, requester.role, requester.isBanned,
+                    )) return
                 if (packet.nodeId == me) {
                     val mine = myPostKey() ?: return
-                    delivery.deliver(group.id, GroupWire.buildPostKeys(group.id, listOf(me to mine)), listOf(senderId))
+                    val targets = activeGroupPeerTargets(groupDao, group.id, me, listOf(senderId)).orEmpty()
+                    if (targets.isNotEmpty()) delivery.deliver(group.id, GroupWire.buildPostKeys(group.id, listOf(me to mine)), targets)
                     return
                 }
-                if (!GroupRole.isAdminOrOwner(member.role) && group.ownerId != me) return
+                if (!GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member.role, member.isBanned)) return
                 sendPostKeys(group, senderId, packet.nodeId)
             }
 
@@ -3450,44 +3577,23 @@ class GroupRepository(
                 }
             }
 
-            is GroupWire.Packet.TopicCreated -> {
-                if (groupDao.getMember(packet.groupId, me) == null) return
-                if (!canManageGroupTopics(groupDao, packet.groupId, senderId)) return
-                if (groupDao.getTopicById(packet.topicId) != null) return
-                groupDao.insertTopic(
-                    GroupTopicEntity(
-                        id = packet.topicId,
-                        groupId = packet.groupId,
-                        name = packet.name,
-                        ownerId = senderId,
-                        ownerName = groupDao.getMember(packet.groupId, senderId)?.displayName.orEmpty(),
-                        iconEmoji = packet.iconEmoji,
-                        createdAtMs = clock(),
-                    )
-                )
-            }
+            is GroupWire.Packet.TopicCreated -> topicIngress.create(me, senderId, packet)
 
-            // Раунд 260: правка темы принимается только от участника с
-            // правом управлять темами и только для уже известных тем.
-            is GroupWire.Packet.TopicUpdated -> {
-                if (groupDao.getMember(packet.groupId, me) == null) return
-                val sender = groupDao.getMember(packet.groupId, senderId) ?: return
-                if (!GroupPermissions.canManageTopics(sender.role, sender.permissions)) return
-                if (groupDao.getTopicById(packet.topicId) == null) return
-                groupDao.renameTopic(packet.topicId, packet.name.take(MAX_TOPIC_CHARS))
-                groupDao.updateTopicIcon(packet.topicId, packet.iconEmoji.take(16))
-            }
+            is GroupWire.Packet.TopicUpdated -> topicIngress.update(me, senderId, packet)
 
             is GroupWire.Packet.JoinRequest -> {
+                val group = groupDao.getGroupById(packet.groupId) ?: return
+                if (group.isLeft) return
                 val mine = groupDao.getMember(packet.groupId, me) ?: return
-                if (!GroupPermissions.canInvite(mine.role, mine.permissions, 0L)) return
+                if (!GroupAuthority.canInvite(
+                        group.ownerId, me, mine.role, mine.permissions, 0L, mine.isBanned,
+                    )) return
                 val existing = groupDao.getJoinRequest(packet.groupId, senderId)
                 val rejoin = GroupMembershipTransitions.inspectJoinRequest(
                     groupDao, packet.groupId, senderId, existing, packet.requestedAtMs,
                 )
                 if (rejoin.ignore) return
                 val priorMember = rejoin.priorMember
-                val group = groupDao.getGroupById(packet.groupId) ?: return
                 val banned = priorMember?.isBanned == true
                 if (banned) {
                     Log.i(TAG, "join request dropped: node is banned, node=$senderId")
@@ -3537,8 +3643,12 @@ class GroupRepository(
             is GroupWire.Packet.JoinStatusQuery -> {
                 // Отвечаем только самому абоненту и только если сами решали заявку.
                 if (packet.requesterId != senderId) return
+                val group = groupDao.getGroupById(packet.groupId) ?: return
+                if (group.isLeft) return
                 val mine = groupDao.getMember(packet.groupId, me) ?: return
-                if (!GroupPermissions.canInvite(mine.role, mine.permissions, 0L)) return
+                if (!GroupAuthority.canInvite(
+                        group.ownerId, me, mine.role, mine.permissions, 0L, mine.isBanned,
+                    )) return
                 val decided = groupDao.getJoinRequest(packet.groupId, senderId)
                     ?.takeIf { it.status == "APPROVED" || it.status == "REJECTED" } ?: return
                 runCatching {
@@ -3559,17 +3669,30 @@ class GroupRepository(
                     handleForeignDecision(packet, senderId)
                     return
                 }
-                // Решение принимаем только от владельца или админа, которому мы сами писали.
-                // Ретрансляцию от случайного участника не верим: спрашиваем адресатов напрямую.
-                if (!isAddresseeOfMyRequest(packet.groupId, senderId)) {
+                // The saved addressee list is only routing state. Recheck the
+                // sender against the current owner ID/admin mask so a demoted
+                // or banned former inviter cannot approve an old request.
+                val group = groupDao.getGroupById(packet.groupId)
+                if (group == null) {
                     requestJoinStatus(packet.groupId)
                     return
                 }
-                // Владелец ответил: заявка больше не нужна, очередь её не досылает,
-                // а история «Мои заявки» помечает решение (это ведёт GroupJoinRequests).
+                val sender = groupDao.getMember(packet.groupId, senderId)
+                val currentlyAuthorized = GroupAuthority.canManageInvites(
+                    groupOwnerId = group.ownerId,
+                    actorId = senderId,
+                    actorRole = sender?.role,
+                    adminMask = sender?.permissions ?: 0L,
+                    isBanned = sender?.isBanned == true,
+                )
+                if (!currentlyAuthorized || !isAddresseeOfMyRequest(packet.groupId, senderId)) {
+                    requestJoinStatus(packet.groupId)
+                    return
+                }
+                // Current authority and original request recipient both match:
+                // now persist the decision and, on approval, restore membership.
                 joinRequests.acceptMyDecision(packet.groupId, senderId, packet.approved)
                 if (packet.approved) {
-                    val group = groupDao.getGroupById(packet.groupId) ?: return
                     groupDao.updateJoinRequestStatus(packet.groupId, me, "APPROVED", clock(), senderId)
                     if (groupDao.getMember(packet.groupId, me) == null) {
                         groupDao.insertMember(
@@ -3598,10 +3721,16 @@ class GroupRepository(
             }
 
             is GroupWire.Packet.Pin -> {
+                val group = groupDao.getGroupById(packet.groupId) ?: return
+                if (group.isLeft) return
                 val localMember = groupDao.getMember(packet.groupId, me) ?: return
-                if (localMember.isBanned) return
-                val sender = groupDao.getMember(packet.groupId, senderId) ?: return
-                if (sender.isBanned || !GroupPermissions.canPinMessages(sender.role, sender.permissions)) {
+                if (!GroupAuthority.isActiveParticipant(
+                        group.ownerId, me, localMember.role, localMember.isBanned,
+                    )) return
+                val sender = groupDao.getMember(packet.groupId, senderId)
+                if (!GroupAuthority.canPinMessages(
+                        group.ownerId, senderId, sender?.role, sender?.permissions ?: 0L, sender?.isBanned == true,
+                    )) {
                     Log.w(TAG, "unauthorized group pin ignored group=${packet.groupId} sender=$senderId")
                     return
                 }
@@ -3610,8 +3739,7 @@ class GroupRepository(
                     Log.w(TAG, "group pin target mismatch ignored group=${packet.groupId}")
                     return
                 }
-                val group = groupDao.getGroupById(packet.groupId)
-                if (packet.pinned && group?.isChannel == true &&
+                if (packet.pinned && group.isChannel &&
                     messageDao.firstTextMessageIdInTopic(packet.groupId, packet.topicId) == packet.messageId
                 ) {
                     Log.w(TAG, "channel post pin ignored in discussion group=${packet.groupId}")
@@ -3637,20 +3765,25 @@ class GroupRepository(
             is GroupWire.Packet.GroupInfoRequest ->
                 infoResync.respondGroupInfoRequest(packet.groupId, senderId, me)
             is GroupWire.Packet.RosterRequest -> {
-                // Отвечают владелец и администраторы: у них состав полный.
-                // Не рассылать дублирующий полный roster от каждого участника.
+                // Отвечают текущий владелец и активные администраторы: у них состав полный.
+                val group = groupDao.getGroupById(packet.groupId) ?: return
+                if (group.isLeft) return
                 val member = groupDao.getMember(packet.groupId, me) ?: return
-                if (member.isBanned || !GroupRole.isAdminOrOwner(member.role)) return
-                // Обновить состав известным участникам и адресно запросившему.
+                val requester = groupDao.getMember(packet.groupId, senderId) ?: return
+                if (!GroupAuthority.isActiveParticipant(
+                        group.ownerId, senderId, requester.role, requester.isBanned,
+                    ) || !GroupAuthority.isActiveOwnerOrAdmin(
+                        group.ownerId, me, member.role, member.isBanned,
+                    )) return
                 publishRoster(packet.groupId, newcomer = senderId)
                 Log.i(TAG, "roster resent group=${packet.groupId} to=$senderId")
             }
 
             is GroupWire.Packet.GroupDeleted -> {
-                // Стираем копию, только если пакет прислал владелец группы:
-                // иначе любой участник мог бы удалять чужие переписки.
+                // Стираем копию, только если пакет прислал текущий владелец;
+                // заблокированная owner identity не выполняет операций.
                 val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (group.ownerId != senderId) return
+                if (group.ownerId != senderId || groupDao.getMember(group.id, senderId)?.isBanned == true) return
                 deleteGroupLocally(packet.groupId)
             }
 
@@ -3686,6 +3819,10 @@ class GroupRepository(
                         topicsEnabled = packet.topicsEnabled,
                     )
                 }
+                // A delayed owner card is not a rejoin authorization. An
+                // explicit approved JoinDecision clears left-state and restores
+                // membership; until then keep this retained conversation left.
+                if (current?.isLeft == true) return
                 // Карточка и roster могут прийти в любом порядке. Если info
                 // пришёл первым, сразу создаём собственную строку участника;
                 // если группа уже была в базе, но строка была потеряна,
@@ -3723,40 +3860,16 @@ class GroupRepository(
                 GroupMembershipTransitions.applyMemberLeft(groupDao, senderId, packet)
 
             is GroupWire.Packet.Kick -> {
-                if (packet.nodeId != me) return
-                // Исключить мог только владелец или администратор.
-                val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (!canMemberModerate(group, senderId)) return
-                groupDao.deleteMember(packet.groupId, me)
-                groupDao.markLeft(packet.groupId)
-                Log.i(TAG, "kicked from group=${packet.groupId} by=$senderId")
+                if (!applyIncomingGroupKick(groupDao, senderId, packet, me, clock())) return
+                if (packet.nodeId == me) {
+                    Log.i(TAG, "kicked from group=${packet.groupId} by=$senderId")
+                } else {
+                    Log.i(TAG, "member block applied group=${packet.groupId} node=${packet.nodeId} by=$senderId")
+                }
             }
 
             is GroupWire.Packet.MemberRestrict -> {
-                val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (groupDao.getMember(packet.groupId, me) == null) return
-                if (!canMemberModerate(group, senderId)) return
-                if (packet.nodeId == group.ownerId) return
-                val current = groupDao.getMember(packet.groupId, packet.nodeId)
-                if (current == null) {
-                    groupDao.insertMember(
-                        GroupMemberEntity(
-                            groupId = packet.groupId,
-                            nodeId = packet.nodeId,
-                            displayName = "Участник " + packet.nodeId.takeLast(4),
-                            role = GroupRole.MEMBER,
-                            permissions = packet.permissionsMask,
-                            joinedAtMs = clock(),
-                        )
-                    )
-                } else {
-                    groupDao.updateMemberRole(
-                        packet.groupId,
-                        packet.nodeId,
-                        GroupRole.MEMBER,
-                        packet.permissionsMask,
-                    )
-                }
+                if (!applyIncomingGroupRestriction(groupDao, senderId, packet, me)) return
                 Log.i(TAG, "member restrict applied group=${packet.groupId} node=${packet.nodeId} by=$senderId")
             }
 
@@ -3771,10 +3884,15 @@ class GroupRepository(
 
             is GroupWire.Packet.WallpaperRequest -> {
                 val group = groupDao.getGroupById(packet.groupId) ?: return
+                if (group.isLeft) return
                 val actor = groupDao.getMember(group.id, me) ?: return
-                if (actor.isBanned || !GroupRole.isAdminOrOwner(actor.role)) return
+                if (!GroupAuthority.canChangeInfo(
+                        group.ownerId, me, actor.role, actor.permissions, effectiveMemberMask(group), actor.isBanned,
+                    )) return
                 val requester = groupDao.getMember(group.id, senderId) ?: return
-                if (requester.isBanned) return
+                if (!GroupAuthority.isActiveParticipant(
+                        group.ownerId, senderId, requester.role, requester.isBanned,
+                    )) return
                 val key = "${group.id}/$senderId"
                 val now = clock()
                 if (now - (wallpaperRequests[key] ?: 0) < 30_000) return
@@ -3785,12 +3903,15 @@ class GroupRepository(
             }
             is GroupWire.Packet.Wallpaper -> {
                 val group = groupDao.getGroupById(packet.groupId) ?: return
+                if (group.isLeft) return
                 val mine = groupDao.getMember(group.id, me) ?: return
-                if (mine.isBanned || packet.revision <= group.wallpaperRevision) return
-                if (senderId != group.ownerId) {
-                    val actor = groupDao.getMember(group.id, senderId) ?: return
-                    if (!GroupWallpaper.canChange(actor.role, actor.permissions, effectiveMemberMask(group), actor.isBanned)) return
-                }
+                if (!GroupAuthority.isActiveParticipant(
+                        group.ownerId, me, mine.role, mine.isBanned,
+                    ) || packet.revision <= group.wallpaperRevision) return
+                val actor = groupDao.getMember(group.id, senderId)
+                if (!GroupWallpaper.canChange(
+                        group.ownerId, senderId, actor?.role, actor?.permissions ?: 0L, actor?.isBanned == true,
+                    )) return
                 val value = wallpaperParts.receive(group.id, senderId, packet.revision, packet.index,
                     packet.total, packet.data, clock()) ?: return
                 groupDao.setWallpaper(group.id, value, packet.revision)
@@ -3798,36 +3919,46 @@ class GroupRepository(
 
             is GroupWire.Packet.MemberListVisibilityRequest -> {
                 val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (group.ownerId != me) return
+                if (group.isLeft || group.ownerId != me) return
+                val local = groupDao.getMember(group.id, me) ?: return
+                if (!GroupAuthority.isActiveParticipant(group.ownerId, me, local.role, local.isBanned)) return
                 val member = groupDao.getMember(group.id, senderId) ?: return
-                if (member.isBanned) return
+                if (!GroupAuthority.isActiveParticipant(group.ownerId, senderId, member.role, member.isBanned)) return
                 delivery.deliver(group.id, GroupWire.buildMemberListVisibility(group.id, group.memberListVisible), listOf(senderId))
             }
             is GroupWire.Packet.MemberListVisibility -> {
                 val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (senderId != group.ownerId) {
-                    val actor = groupDao.getMember(group.id, senderId) ?: return
-                    if (actor.isBanned || !GroupRole.isAdminOrOwner(actor.role) ||
-                        !GroupPermissions.canChangeInfo(actor.role, actor.permissions, effectiveMemberMask(group))) return
-                }
+                if (group.isLeft) return
+                val local = groupDao.getMember(group.id, me) ?: return
+                if (!GroupAuthority.isActiveParticipant(group.ownerId, me, local.role, local.isBanned)) return
+                val actor = groupDao.getMember(group.id, senderId)
+                if (!GroupAuthority.canChangeInfo(
+                        group.ownerId, senderId, actor?.role, actor?.permissions ?: 0L,
+                        effectiveMemberMask(group), actor?.isBanned == true,
+                    )) return
                 groupDao.setMemberListVisible(group.id, packet.visible)
             }
 
             is GroupWire.Packet.QuietHoursRequest -> {
                 val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (group.ownerId != myId()) return
-                val member = groupDao.getMember(packet.groupId, senderId) ?: return
-                if (member.isBanned) return
+                if (group.isLeft || group.ownerId != me) return
+                val local = groupDao.getMember(group.id, me) ?: return
+                if (!GroupAuthority.isActiveParticipant(group.ownerId, me, local.role, local.isBanned)) return
+                val member = groupDao.getMember(group.id, senderId) ?: return
+                if (!GroupAuthority.isActiveParticipant(group.ownerId, senderId, member.role, member.isBanned)) return
                 delivery.deliver(group.id, GroupWire.buildQuietHours(group.id, group.quietHours), listOf(senderId))
             }
 
             is GroupWire.Packet.QuietHours -> {
                 val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (senderId != group.ownerId) {
-                    val sender = groupDao.getMember(packet.groupId, senderId) ?: return
-                    if (sender.isBanned || !GroupRole.isAdminOrOwner(sender.role) ||
-                        !GroupPermissions.canChangeInfo(sender.role, sender.permissions, effectiveMemberMask(group))) return
-                }
+                if (group.isLeft) return
+                val local = groupDao.getMember(packet.groupId, me) ?: return
+                if (!GroupAuthority.isActiveParticipant(group.ownerId, me, local.role, local.isBanned)) return
+                val sender = groupDao.getMember(packet.groupId, senderId)
+                if (!GroupAuthority.canChangeInfo(
+                        group.ownerId, senderId, sender?.role, sender?.permissions ?: 0L,
+                        effectiveMemberMask(group), sender?.isBanned == true,
+                    )) return
                 groupDao.setQuietHours(packet.groupId, packet.schedule)
             }
 
@@ -3849,7 +3980,7 @@ class GroupRepository(
             }
 
             is GroupWire.Packet.Avatar -> handleAvatar(packet, senderId)
-            is GroupWire.Packet.Birthday -> handleBirthday(packet)
+            is GroupWire.Packet.Birthday -> applyAuthenticatedBirthday(packet, senderId, myId(), onPeerBirthday)
             is GroupWire.Packet.EmojiStatus -> handleEmojiStatus(packet, senderId)
 
             is GroupWire.Packet.Capabilities -> {
@@ -3865,42 +3996,22 @@ class GroupRepository(
                 answerTopicsRequest(groupDao, infoResync, packet, senderId, me, ::effectiveMemberMask)
             }
 
-            is GroupWire.Packet.Topics -> {
-                // Список тем может дослать любой участник: это помогает после
-                // одобрения заявки, если владелец был недоступен для синхронизации.
-                val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (groupDao.getMember(packet.groupId, me) == null) return
-                if (!canManageGroupTopics(groupDao, packet.groupId, senderId)) return
-                val now = clock()
-                packet.entries.forEach { entry ->
-                    if (groupDao.getTopicById(entry.topicId) == null) {
-                        groupDao.insertTopic(
-                            GroupTopicEntity(
-                                id = entry.topicId,
-                                groupId = packet.groupId,
-                                name = entry.name,
-                                ownerId = senderId,
-                                ownerName = groupDao.getMember(packet.groupId, senderId)
-                                    ?.displayName.orEmpty(),
-                                iconEmoji = entry.iconEmoji,
-                                createdAtMs = now,
-                            )
-                        )
-                    }
-                }
-                Log.i(TAG, "topics applied group=${packet.groupId} count=${packet.entries.size}")
-            }
+            is GroupWire.Packet.Topics -> topicIngress.apply(me, senderId, packet)
 
             is GroupWire.Packet.Roster -> applyRoster(senderId, packet, me)
 
             is GroupWire.Packet.Typing -> {
-                // р249: «печатает…» в группе. Состояние мимолётное: в базу не
-                // идёт, живёт в памяти и гаснет само. Чужой пакет от узла,
-                // которого нет в составе, не показываем - иначе любой, кто
-                // знает идентификатор группы, засветил бы индикатором.
+                // Эфемерный индикатор не должен оживлять заблокированного или
+                // вышедшего участника и не опирается на заявленный OWNER role.
                 if (senderId == me) return
-                if (groupDao.getMember(packet.groupId, me) == null) return
-                if (groupDao.getMember(packet.groupId, senderId) == null) return
+                val group = groupDao.getGroupById(packet.groupId) ?: return
+                if (group.isLeft) return
+                val local = groupDao.getMember(packet.groupId, me) ?: return
+                if (!GroupAuthority.isActiveParticipant(group.ownerId, me, local.role, local.isBanned)) return
+                val sender = groupDao.getMember(packet.groupId, senderId)
+                if (!GroupAuthority.isActiveParticipant(
+                        group.ownerId, senderId, sender?.role, sender?.isBanned == true,
+                    )) return
                 com.vladimir.messenger.data.typing.TypingPeer.groupTyping(
                     packet.groupId,
                     packet.topicId,
@@ -3991,12 +4102,15 @@ class GroupRepository(
         pinned: Boolean,
     ): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
+        val group = groupDao.getGroupById(groupId)
+            ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (member.isBanned) {
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, member.role, member.isBanned)) {
             return Result.failure(SecurityException("Вы заблокированы в этой группе"))
         }
-        if (!GroupPermissions.canPinMessages(member.role, member.permissions)) {
+        if (!GroupAuthority.canPinMessages(group.ownerId, me, member.role, member.permissions, member.isBanned)) {
             return Result.failure(SecurityException("Закреплять сообщения могут только администраторы с таким правом"))
         }
         val message = messageDao.getMessageById(messageId)
@@ -4005,7 +4119,7 @@ class GroupRepository(
             return Result.failure(IllegalArgumentException("Сообщение из другой группы"))
         }
         val topicId = message.topicId.orEmpty()
-        if (pinned && groupDao.getGroupById(groupId)?.isChannel == true &&
+        if (pinned && group.isChannel &&
             messageDao.firstTextMessageIdInTopic(groupId, topicId) == messageId
         ) {
             return Result.failure(
@@ -4148,12 +4262,13 @@ class GroupRepository(
         requestApproval: Boolean? = null,
     ): Result<InviteSummary> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
+        val member = groupDao.getMember(groupId, me)
+            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
         val mask = effectiveMemberMask(group)
-        if (!GroupPermissions.canInvite(member.role, member.permissions, mask)) {
+        if (!GroupAuthority.canInvite(group.ownerId, me, member.role, member.permissions, mask, member.isBanned)) {
             return Result.failure(SecurityException("Нет права приглашать участников"))
         }
         val slug = GroupInviteLinks.newSlug()
@@ -4173,14 +4288,14 @@ class GroupRepository(
 
     suspend fun revokeInvite(groupId: String, slug: String): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        // Управление ссылками - только владелец или администратор с правом
-        // приглашать. Право «добавлять участников» у обычных участников такого
-        // разрешения не даёт: иначе любой мог отозвать чужую ссылку.
-        if (!GroupPermissions.canManageInvites(member.role, member.permissions)) {
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
+        val member = groupDao.getMember(groupId, me)
+            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
+        // Управление ссылками - только текущий владелец или администратор с
+        // правом приглашать. Маска OWNER не заменяет ownerId.
+        if (!GroupAuthority.canManageInvites(group.ownerId, me, member.role, member.permissions, member.isBanned)) {
             return Result.failure(SecurityException("Ссылками управляют только администраторы"))
         }
         groupDao.revokeInvite(slug)
@@ -4193,11 +4308,12 @@ class GroupRepository(
      */
     suspend fun deleteInvite(groupId: String, slug: String): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (!GroupPermissions.canManageInvites(member.role, member.permissions)) {
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
+        val member = groupDao.getMember(groupId, me)
+            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
+        if (!GroupAuthority.canManageInvites(group.ownerId, me, member.role, member.permissions, member.isBanned)) {
             return Result.failure(SecurityException("Ссылками управляют только администраторы"))
         }
         groupDao.deleteInvite(slug)
@@ -4344,110 +4460,63 @@ class GroupRepository(
         return rows.map { toMemberSummary(it) }
     }
 
-    suspend fun setAdminRole(groupId: String, nodeId: String, admin: Boolean): Result<Unit> {
-        val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val actor = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupPermissions.canAddAdmins(actor.role, actor.permissions)) {
-            return Result.failure(SecurityException("Нет права назначать администраторов"))
-        }
-        val target = groupDao.getMember(groupId, nodeId)
-            ?: return Result.failure(IllegalStateException("Участник не найден"))
-        if (target.role == GroupRole.OWNER) {
-            return Result.failure(IllegalArgumentException("Владельца нельзя разжаловать"))
-        }
-        groupDao.updateMemberRole(
-            groupId,
-            nodeId,
-            if (admin) GroupRole.ADMIN else GroupRole.MEMBER,
-            if (admin) GroupPermissions.Admin.DEFAULT else 0L,
-        )
-        publishRoster(groupId, adminsChanged = true)
-        return Result.success(Unit)
-    }
+    suspend fun setAdminRole(groupId: String, nodeId: String, admin: Boolean): Result<Unit> =
+        changeAdmin(groupId, nodeId, promote = admin)
 
-    suspend fun setAdminPermissions(groupId: String, nodeId: String, mask: Long): Result<Unit> {
+    suspend fun setAdminPermissions(groupId: String, nodeId: String, mask: Long): Result<Unit> =
+        changeAdmin(groupId, nodeId, permissions = mask)
+
+    suspend fun toggleAdminFlag(groupId: String, nodeId: String, flag: Long, enabled: Boolean): Result<Unit> =
+        changeAdmin(groupId, nodeId, flag = flag, enabled = enabled)
+
+    private suspend fun changeAdmin(groupId: String, nodeId: String, promote: Boolean? = null,
+                                    permissions: Long? = null, flag: Long? = null, enabled: Boolean = false): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val actor = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupPermissions.canAddAdmins(actor.role, actor.permissions)) {
-            return Result.failure(SecurityException("Нет права менять права администраторов"))
+        if (!groupDao.editAdmin(groupId, me, nodeId, promote, permissions, flag, enabled)) {
+            return Result.failure(SecurityException("Недостаточно прав или роль участника изменилась"))
         }
-        val target = groupDao.getMember(groupId, nodeId)
-            ?: return Result.failure(IllegalStateException("Участник не найден"))
-        if (target.role == GroupRole.OWNER) {
-            return Result.failure(IllegalArgumentException("Права владельца не ограничиваются"))
-        }
-        groupDao.updateMemberPermissions(groupId, nodeId, mask and GroupPermissions.Admin.ALL)
-        publishRoster(groupId, adminsChanged = true)
+        publishRoster(groupId, adminsChanged = true, changedId = nodeId)
         return Result.success(Unit)
     }
 
     /** Разрешения для участников — общая политика группы. */
     suspend fun setMemberPermissions(groupId: String, mask: Long): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
+        val group = groupDao.getGroupById(groupId)
+            ?: return Result.failure(IllegalStateException("Группа не найдена"))
         val actor = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
         // Смена разрешений участников — это изменение информации о группе,
-        // поэтому требуется право CHANGE_INFO (владелец имеет его безусловно).
-        if (!GroupPermissions.canChangeInfo(actor.role, actor.permissions, 0L)) {
+        // поэтому требуется право CHANGE_INFO (владелец определяется по ownerId).
+        if (!GroupAuthority.canChangeInfo(
+                group.ownerId, me, actor.role, actor.permissions, 0L, actor.isBanned,
+            )) {
             return Result.failure(SecurityException("Нет права менять разрешения группы"))
         }
         // Только точечный UPDATE. Перезапись строки группы (INSERT OR REPLACE)
         // удаляет её, а внешний ключ с ON DELETE CASCADE стирает участников,
         // темы, ссылки и заявки - именно так группа «теряла» темы и владельца.
-        groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        groupDao.updateGroupMemberPermissions(groupId, mask and GroupPermissions.Member.ALL)
+        if (!groupDao.changeGroupMemberPermissions(groupId, me, mask)) {
+            return Result.failure(SecurityException("Нет права менять разрешения группы"))
+        }
         return Result.success(Unit)
     }
 
     suspend fun setMemberBlocked(groupId: String, nodeId: String, banned: Boolean): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        val actor = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupPermissions.canBan(actor.role, actor.permissions) && !canMemberModerate(group, me)) {
-            return Result.failure(SecurityException("Нет права ограничивать участников"))
+        if (!groupDao.changeBlock(groupId, me, nodeId, banned, clock())) {
+            return Result.failure(SecurityException("Нет права ограничивать участника"))
         }
-        if (nodeId == group.ownerId) {
-            return Result.failure(IllegalArgumentException("Владельца нельзя ограничить"))
-        }
-        val target = groupDao.getMember(groupId, nodeId)
-        if (target?.role == GroupRole.OWNER) {
-            return Result.failure(IllegalArgumentException("Владельца нельзя ограничить"))
-        }
-        if (banned) {
-            if (target == null) {
-                groupDao.insertMember(
-                    GroupMemberEntity(
-                        groupId = groupId,
-                        nodeId = nodeId,
-                        displayName = "Участник " + nodeId.takeLast(4),
-                        role = GroupRole.MEMBER,
-                        joinedAtMs = clock(),
-                        isBanned = true,
-                    )
-                )
-            } else {
-                groupDao.updateMemberBanned(groupId, nodeId, true)
-            }
-        } else {
-            if (target != null) {
-                groupDao.deleteMember(groupId, nodeId)
-            }
-        }
-        groupDao.refreshMemberCount(groupId)
         publishRoster(groupId)
+        if (!banned) return Result.success(Unit)
         // Самому исключённому говорим отдельно: рассылка состава до него уже
         // не доходит как «вас убрали», и группа остаётся у него в списке.
         // Сеть могла отказать - в базе он уже исключён, поэтому падать нельзя.
-        runCatching {
-            delivery.deliver(groupId, GroupWire.buildKick(groupId, nodeId), listOf(nodeId))
-        }.onFailure { e ->
-            Log.w(TAG, "kick notice not delivered to $nodeId: ${e.message}")
-        }
+        val kick = GroupWire.buildKick(groupId, nodeId)
+        runCatching { broadcast(groupId, kick, excludeSelf = true) }
+            .onFailure { e -> Log.w(TAG, "group kick broadcast failed group=$groupId: ${e.message}") }
+        runCatching { delivery.deliver(groupId, kick, listOf(nodeId)) }
+            .onFailure { e -> Log.w(TAG, "kick notice not delivered to $nodeId: ${e.message}") }
         return Result.success(Unit)
     }
 
@@ -4461,29 +4530,9 @@ class GroupRepository(
         allowedMask: Long,
     ): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (!canMemberModerate(group, me)) {
-            return Result.failure(SecurityException("Нет права ограничивать участников"))
-        }
-        if (nodeId.isBlank() || nodeId == group.ownerId) {
-            return Result.failure(IllegalArgumentException("Права владельца не ограничиваются"))
-        }
         val packed = GroupPermissions.packIndividualMemberMask(allowedMask)
-        val target = groupDao.getMember(groupId, nodeId)
-        if (target == null) {
-            groupDao.insertMember(
-                GroupMemberEntity(
-                    groupId = groupId,
-                    nodeId = nodeId,
-                    displayName = "Участник " + nodeId.takeLast(4),
-                    role = GroupRole.MEMBER,
-                    permissions = packed,
-                    joinedAtMs = clock(),
-                )
-            )
-        } else {
-            groupDao.updateMemberRole(groupId, nodeId, GroupRole.MEMBER, packed)
+        if (!groupDao.changeRestriction(groupId, me, nodeId, packed)) {
+            return Result.failure(SecurityException("Нет права ограничивать участника"))
         }
         val envelope = GroupWire.buildMemberRestrict(groupId, nodeId, packed)
         runCatching {
@@ -4527,18 +4576,25 @@ class GroupRepository(
         val me = myId().orEmpty()
         val mine = groupDao.getMember(groupId, me)
         val members = groupDao.getMembers(groupId)
-        val adminsExist = members.any { it.role == GroupRole.ADMIN && !it.isBanned }
-        val myRole = mine?.role ?: GroupRole.MEMBER
-        val required = GroupOwnership.requiredSilenceMs(myRole, adminsExist)
+        val adminsExist = members.any {
+            it.nodeId != group.ownerId && it.role == GroupRole.ADMIN && !it.isBanned
+        }
+        val myRole = GroupOwnership.activeCandidateRole(
+            groupOwnerId = group.ownerId,
+            candidateId = me,
+            storedRole = mine?.role,
+            isBanned = mine?.isBanned != false,
+        )
+        val required = myRole?.let { GroupOwnership.requiredSilenceMs(it, adminsExist) }
         val lastSeen = if (group.ownerId.isBlank() || group.ownerId == me) {
             null
         } else {
             runCatching { peerLastSeenMs(group.ownerId) }.getOrNull()
         }
-        val silence = lastSeen?.let { (clock() - it).coerceAtLeast(0L) }
-        val missing = lastSeen != null && required != null && (clock() - lastSeen) > required
-        val canClaim = mine != null && !mine.isBanned && !GroupRole.isOwner(myRole) &&
-            required != null && lastSeen != null && (clock() - lastSeen) > required
+        val now = clock()
+        val silence = lastSeen?.takeIf { it > 0L }?.let { (now - it).coerceAtLeast(0L) }
+        val missing = myRole?.let { GroupOwnership.canTakeOver(it, adminsExist, lastSeen, now) } == true
+        val canClaim = missing && mine != null && !group.isLeft
         return OwnershipState(
             ownerId = group.ownerId,
             iAmOwner = group.ownerId == me,
@@ -4560,22 +4616,30 @@ class GroupRepository(
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.ownerId != me) {
-            return Result.failure(SecurityException("Передать владение может только владелец"))
+        if (group.isLeft || group.ownerId != me) {
+            return Result.failure(SecurityException("Передать владение может только действующий владелец"))
+        }
+        if (groupDao.getMember(groupId, me)?.isBanned == true) {
+            return Result.failure(SecurityException("Заблокированный владелец не может передать права"))
         }
         if (newOwnerId == me) {
             return Result.failure(IllegalArgumentException("Вы уже владелец"))
         }
         val successor = groupDao.getMember(groupId, newOwnerId)
             ?: return Result.failure(IllegalStateException("Участник не найден"))
-        if (successor.role != GroupRole.ADMIN) {
-            return Result.failure(IllegalArgumentException("Передать владение можно только администратору"))
-        }
-        if (successor.isBanned) {
-            return Result.failure(IllegalArgumentException("Участник ограничен"))
+        val successorRole = GroupOwnership.activeCandidateRole(
+            groupOwnerId = group.ownerId,
+            candidateId = newOwnerId,
+            storedRole = successor.role,
+            isBanned = successor.isBanned,
+        )
+        if (successorRole != GroupRole.ADMIN) {
+            return Result.failure(IllegalArgumentException("Передать владение можно только действующему администратору"))
         }
         val at = clock()
-        applyOwnerChange(groupId, previousOwnerId = me, newOwnerId = newOwnerId, atMs = at)
+        if (!groupDao.commitOwnership(groupId, me, newOwnerId, true, null, at)) {
+            return Result.failure(SecurityException("Передача отменена: состав или владелец изменился"))
+        }
         val envelope = GroupWire.buildOwnerClaim(
             groupId = groupId,
             newOwnerId = newOwnerId,
@@ -4600,6 +4664,7 @@ class GroupRepository(
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         if (group.ownerId == me) {
             return Result.failure(IllegalArgumentException("Вы уже владелец"))
         }
@@ -4608,20 +4673,24 @@ class GroupRepository(
         if (mine.isBanned) {
             return Result.failure(SecurityException("Участник ограничен"))
         }
+        val candidateRole = GroupOwnership.activeCandidateRole(
+            groupOwnerId = group.ownerId,
+            candidateId = me,
+            storedRole = mine.role,
+            isBanned = mine.isBanned,
+        ) ?: return Result.failure(SecurityException("Текущая роль не даёт права забрать владение"))
         val members = groupDao.getMembers(groupId)
-        val adminsExist = members.any { it.role == GroupRole.ADMIN && !it.isBanned }
-        val required = GroupOwnership.requiredSilenceMs(mine.role, adminsExist)
+        val adminsExist = members.any {
+            it.nodeId != group.ownerId && it.role == GroupRole.ADMIN && !it.isBanned
+        }
+        val required = GroupOwnership.requiredSilenceMs(candidateRole, adminsExist)
             ?: return Result.failure(SecurityException("Забрать владение могут администраторы, а без них - участники"))
-        val lastSeen = runCatching { peerLastSeenMs(group.ownerId) }.getOrNull()
-        if (lastSeen == null) {
-            return Result.failure(IllegalStateException("Этот телефон ничего не знает о владельце - захват невозможен"))
-        }
-        if (clock() - lastSeen <= required) {
-            val days = required / DAY_MS
-            return Result.failure(IllegalStateException("Владелец на связи: права можно забрать только после $days дней молчания"))
-        }
+        val lastSeen = ownerLastSeen(group.ownerId)
         val at = clock()
-        applyOwnerChange(groupId, previousOwnerId = group.ownerId, newOwnerId = me, atMs = at)
+        if (!groupDao.commitOwnership(groupId, group.ownerId, me, false, lastSeen, at)) {
+            val days = required / DAY_MS
+            return Result.failure(IllegalStateException("Не подтверждено отсутствие владельца более $days дней или изменился состав"))
+        }
         val envelope = GroupWire.buildOwnerClaim(
             groupId = groupId,
             newOwnerId = me,
@@ -4634,102 +4703,20 @@ class GroupRepository(
         return Result.success(Unit)
     }
 
-    /**
-     * Применить смену владельца локально: строка группы - UPDATE (не
-     * перезапись!), наследник - OWNER, прежний владелец - ADMIN со всеми
-     * правами. Участника-наследника могло не быть в моей (неполной) копии
-     * состава большого канала - тогда он появится здесь же.
-     */
-    private suspend fun applyOwnerChange(groupId: String, previousOwnerId: String, newOwnerId: String, atMs: Long) {
-        val now = clock()
-        val successor = groupDao.getMember(groupId, newOwnerId)
-        if (successor == null) {
-            groupDao.insertMember(
-                GroupMemberEntity(
-                    groupId = groupId,
-                    nodeId = newOwnerId,
-                    displayName = "",
-                    role = GroupRole.OWNER,
-                    joinedAtMs = now,
-                    permissions = GroupPermissions.Admin.ALL,
-                )
-            )
-        } else {
-            groupDao.insertMember(
-                successor.copy(role = GroupRole.OWNER, permissions = GroupPermissions.Admin.ALL)
-            )
-        }
-        val former = groupDao.getMember(groupId, previousOwnerId)
-        if (former != null && previousOwnerId != newOwnerId && former.role == GroupRole.OWNER) {
-            groupDao.insertMember(
-                former.copy(role = GroupOwnership.FORMER_OWNER_ROLE, permissions = GroupPermissions.Admin.ALL)
-            )
-        }
-        groupDao.updateGroupOwner(groupId, newOwnerId)
-        Log.i(TAG, "owner changed group=$groupId from=$previousOwnerId to=$newOwnerId")
-    }
-
-    /**
-     * Приём пакета `own`. Верим только двум людям: прежнему владельцу
-     * (добровольная передача) и самому наследнику (наследование), - и только
-     * если «прежний владелец» в пакете совпадает с владельцем в моей копии
-     * группы. Захват у живого владельца невозможен: проверяю молчание по
-     * СВОИМ часам так же строго, как проверял бы собственную заявку.
-     */
     private suspend fun handleOwnerClaim(senderId: String, packet: GroupWire.Packet.OwnerClaim) {
-        val group = groupDao.getGroupById(packet.groupId) ?: return
-        val me = myId().orEmpty()
-        if (packet.newOwnerId == packet.previousOwnerId) return
-        if (packet.previousOwnerId != group.ownerId) {
-            // Устаревшая или чужая заявка: мой владелец уже другой. Исключение -
-            // спор двух наследников: решает меньший nodeId (детерминированно).
-            val keep = !packet.voluntary &&
-                packet.newOwnerId == senderId &&
-                group.ownerId != me &&
-                GroupOwnership.shouldReplaceClaimer(group.ownerId, packet.newOwnerId) &&
-                run {
-                    val members = groupDao.getMembers(packet.groupId)
-                    val claimer = members.firstOrNull { it.nodeId == senderId }
-                    val adminsExist = members.any {
-                        it.role == GroupRole.ADMIN && it.nodeId != senderId && !it.isBanned
-                    }
-                    claimer != null && !claimer.isBanned && run {
-                        val required = GroupOwnership.requiredSilenceMs(claimer.role, adminsExist)
-                        val lastSeen = ownerLastSeen(group.ownerId)
-                        required != null && lastSeen != null && clock() - lastSeen >= required
-                    }
-                }
-            if (keep) {
-                applyOwnerChange(packet.groupId, previousOwnerId = group.ownerId, newOwnerId = packet.newOwnerId, atMs = packet.atMs)
-            }
-            return
-        }
-        if (packet.voluntary) {
-            // Передача от нынешнего владельца - верим только ему самому.
-            if (senderId != group.ownerId) return
-        } else {
-            // Наследование: говорит наследник своими словами, я проверяю его
-            // роль и молчание владельца по своей копии состава.
-            if (senderId != packet.newOwnerId) return
-            val claimer = groupDao.getMember(packet.groupId, senderId) ?: return
-            if (claimer.isBanned) return
-            val members = groupDao.getMembers(packet.groupId)
-            val adminsExist = members.any { it.role == GroupRole.ADMIN && it.nodeId != senderId && !it.isBanned }
-            val required = GroupOwnership.requiredSilenceMs(claimer.role, adminsExist) ?: return
-            val lastSeen = ownerLastSeen(group.ownerId) ?: return
-            if (clock() - lastSeen < required) {
-                Log.i(TAG, "owner claim rejected: owner active group=${packet.groupId} claimer=$senderId")
-                return
-            }
-        }
-        applyOwnerChange(packet.groupId, previousOwnerId = group.ownerId, newOwnerId = packet.newOwnerId, atMs = packet.atMs)
-        // Передаю заявку дальше: состав у каждого свой, и веер наследника
-        // мог до кого-то не дойти. Гаснет само: телефон, уже принявший смену,
-        // второй раз заявку не применяет и дальше не передаёт.
-        runCatching { broadcast(packet.groupId, GroupWire.buildOwnerClaim(
-            packet.groupId, packet.newOwnerId, packet.previousOwnerId, packet.atMs, packet.voluntary,
-        ), excludeSelf = true) }
-        publishRoster(packet.groupId, adminsChanged = true)
+        handleGroupOwnerClaim(
+            groupDao = groupDao,
+            senderId = senderId,
+            packet = packet,
+            myId = { myId() },
+            ownerLastSeen = ::ownerLastSeen,
+            clock = clock,
+            relayClaim = { groupId, envelope ->
+                broadcast(groupId, envelope, excludeSelf = true)
+                Unit
+            },
+            publishRoster = { groupId -> publishRoster(groupId, adminsChanged = true) },
+        )
     }
 
     private suspend fun ownerLastSeen(nodeId: String): Long? =
@@ -4739,11 +4726,14 @@ class GroupRepository(
 
     suspend fun setPublic(groupId: String, isPublic: Boolean): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (!GroupPermissions.canChangeInfo(member.role, member.permissions, effectiveMemberMask(group))) {
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
+        val member = groupDao.getMember(groupId, me)
+            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
+        if (!GroupAuthority.canChangeInfo(
+                group.ownerId, me, member.role, member.permissions, effectiveMemberMask(group), member.isBanned,
+            )) {
             return Result.failure(SecurityException("Нет права менять тип группы"))
         }
         groupDao.updateGroupVisibility(groupId, isPublic)
@@ -4759,11 +4749,14 @@ class GroupRepository(
      */
     suspend fun enableTopics(groupId: String): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (!GroupPermissions.canChangeInfo(member.role, member.permissions, effectiveMemberMask(group))) {
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
+        val member = groupDao.getMember(groupId, me)
+            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
+        if (!GroupAuthority.canChangeInfo(
+                group.ownerId, me, member.role, member.permissions, effectiveMemberMask(group), member.isBanned,
+            )) {
             return Result.failure(SecurityException("Нет права менять настройки группы"))
         }
         if (group.topicsEnabled) return Result.success(Unit)
@@ -4797,11 +4790,14 @@ class GroupRepository(
         val clean = title.trim()
         if (clean.isEmpty()) return Result.failure(IllegalArgumentException("Пустое название"))
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (!GroupPermissions.canChangeInfo(member.role, member.permissions, effectiveMemberMask(group))) {
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
+        val member = groupDao.getMember(groupId, me)
+            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
+        if (!GroupAuthority.canChangeInfo(
+                group.ownerId, me, member.role, member.permissions, effectiveMemberMask(group), member.isBanned,
+            )) {
             return Result.failure(SecurityException("Нет права менять информацию о группе"))
         }
         val cleanAbout = about.trim().take(MAX_ABOUT_CHARS)
@@ -4827,7 +4823,14 @@ class GroupRepository(
      * владельца короткая ссылка не показывает.
      */
     suspend fun inviteLinkFor(groupId: String): Pair<String, String>? {
+        val me = myId() ?: return null
         val group = groupDao.getGroupById(groupId) ?: return null
+        if (group.isLeft) return null
+        val member = groupDao.getMember(groupId, me) ?: return null
+        if (!GroupAuthority.canInvite(
+                group.ownerId, me, member.role, member.permissions,
+                effectiveMemberMask(group), member.isBanned,
+            )) return null
         val slug = group.inviteSlug
         if (slug.isBlank()) return null
         return group.title to shareLinkFor(
@@ -4972,9 +4975,15 @@ class GroupRepository(
 
     suspend fun leaveGroup(groupId: String): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
+        val group = groupDao.getGroupById(groupId)
+            ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы уже вышли из этой группы"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (member.role == GroupRole.OWNER) {
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, member.role, member.isBanned)) {
+            return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        }
+        if (group.ownerId == me) {
             return Result.failure(IllegalArgumentException("Владелец не может выйти из группы без передачи прав"))
         }
         GroupMembershipTransitions.sendMemberLeft(groupId, me) { envelope ->
@@ -5007,8 +5016,8 @@ class GroupRepository(
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.ownerId != me) {
-            return Result.failure(SecurityException("Удалить группу может только её владелец"))
+        if (group.isLeft || group.ownerId != me || groupDao.getMember(groupId, me)?.isBanned == true) {
+            return Result.failure(SecurityException("Удалить группу может только действующий владелец"))
         }
         // Рассылаем ДО зачистки: список получателей берётся из участников группы.
         broadcast(groupId, GroupWire.buildGroupDeleted(groupId), excludeSelf = true)
@@ -5030,13 +5039,14 @@ class GroupRepository(
 
     suspend fun stats(groupId: String, days: Int = 7): Result<GroupStats> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (member.isBanned || !GroupRole.isAdminOrOwner(member.role)) {
-            return Result.failure(SecurityException("Статистика доступна только администраторам"))
-        }
         val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
+        val member = groupDao.getMember(groupId, me)
+            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
+        if (!GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member.role, member.isBanned)) {
+            return Result.failure(SecurityException("Статистика доступна только владельцу или активным администраторам"))
+        }
         val keys = GroupStatsCalculator.dayKeys(clock(), days.coerceIn(1, 366))
         val dailyRows = groupDao.getGroupStatsInRange(groupId, keys.first(), keys.last())
         val members = groupDao.getMembers(groupId)
@@ -5052,7 +5062,8 @@ class GroupRepository(
             GroupStats(
                 groupId = groupId,
                 memberCount = members.count { !it.isBanned },
-                adminCount = members.count { !it.isBanned && GroupRole.isAdminOrOwner(it.role) },
+                adminCount = members.count { !it.isBanned &&
+                    (it.nodeId == group.ownerId || it.role == GroupRole.ADMIN) },
                 topicCount = topics.size,
                 pendingRequests = groupDao.countPendingRequests(groupId),
                 totalMessages = groupDao.totalTopicMessages(groupId),
@@ -5300,6 +5311,8 @@ class GroupRepository(
         wakeOnUnreachable: Boolean = false,
     ): DeliveryReport {
         val me = myId().orEmpty()
+        val recipients = activeGroupFanoutRecipients(groupDao, groupId, me, excludeSelf)
+            ?: return DeliveryReport(attempted = 0, accepted = 0, notAccepted = emptyList())
         // р229: тень не рассылает (защита от петли) и отдаёт исходящий конверт активному устройству.
         if (com.vladimir.messenger.data.mirror.MirrorHub.isApplyingFrame() &&
             !com.vladimir.messenger.data.mirror.MirrorHub.isActiveDevice()
@@ -5310,8 +5323,6 @@ class GroupRepository(
         }
         // р229: синхронизируем собственный конверт со вторым устройством личности.
         com.vladimir.messenger.data.mirror.MirrorHub.publishEnvelope(me, groupId, "", envelope)
-        val recipients = groupDao.getMembers(groupId)
-            .filter { !it.isBanned }.map { it.nodeId }.filter { !excludeSelf || it != me }
         return delivery.deliver(groupId, envelope, recipients, wakeOnUnreachable = wakeOnUnreachable)
     }
 
@@ -5385,17 +5396,6 @@ class GroupRepository(
         for (pending in queued) applyRoster(pending.senderId, pending.packet, me)
     }
 
-    /**
-     * A roster may be relayed by a known non-banned member. The owner is also
-     * accepted before its row appears locally: this is the normal ordering for
-     * a newly admitted phone, whose `info` and `roster` packets race.
-     */
-    private suspend fun isRosterSourceAllowed(groupId: String, group: GroupEntity, senderId: String): Boolean {
-        if (senderId == group.ownerId) return true
-        val sender = groupDao.getMember(groupId, senderId) ?: return false
-        return !sender.isBanned
-    }
-
     private suspend fun relayRoster(
         groupId: String,
         senderId: String,
@@ -5403,11 +5403,8 @@ class GroupRepository(
         entries: List<GroupWire.RosterEntry>,
         memberCount: Int,
     ) {
-        val targets = groupDao.getMembers(groupId)
-            .asSequence()
-            .filter { !it.isBanned && it.nodeId != me && it.nodeId != senderId }
-            .map { it.nodeId }
-            .toList()
+        val targets = activeGroupFanoutRecipients(groupDao, groupId, me, excludeLocal = true)
+            ?.filter { it != senderId }.orEmpty()
         if (targets.isEmpty()) return
         val envelope = GroupWire.buildRoster(groupId, entries, memberCount)
         runCatching { delivery.deliver(groupId, envelope, targets) }
@@ -5426,69 +5423,53 @@ class GroupRepository(
         me: String,
     ) {
         val group = groupDao.getGroupById(packet.groupId)
-        if (group == null || groupDao.getMember(packet.groupId, me) == null) {
+        if (group == null) {
             queuePendingRoster(senderId, packet)
             return
         }
-        if (!isRosterSourceAllowed(packet.groupId, group, senderId)) {
+        if (group.isLeft) return
+        val localMember = groupDao.getMember(packet.groupId, me)
+        if (localMember == null) {
+            queuePendingRoster(senderId, packet)
+            return
+        }
+        if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, me, localMember.role, localMember.isBanned,
+            ) || !isRosterSourceAllowed(groupDao, packet.groupId, group, senderId)
+        ) {
             Log.w(TAG, "roster ignored from unknown source group=${packet.groupId} sender=$senderId")
             return
         }
 
-        val before = groupDao.getMembers(packet.groupId)
-        val beforeEntries = before.map { GroupWire.RosterEntry(it.nodeId, it.displayName, it.role) }
-        var changed = false
-        val now = clock()
-        for (entry in packet.entries) {
-            val current = groupDao.getMember(packet.groupId, entry.nodeId)
-            if (current == null) {
-                groupDao.insertMember(
-                    GroupMemberEntity(
-                        groupId = packet.groupId,
-                        nodeId = entry.nodeId,
-                        displayName = entry.displayName,
-                        role = entry.role,
-                        joinedAtMs = now,
-                    )
-                )
-                changed = true
-            } else {
-                val displayName = entry.displayName.ifBlank { current.displayName }
-                if (current.displayName != displayName || current.role != entry.role) {
-                    // `copy` preserves permissions, ban state and custom title;
-                    // a roster update must not reset local moderation metadata.
-                    groupDao.insertMember(current.copy(displayName = displayName, role = entry.role))
-                    changed = true
-                }
+        val changed = groupDao.mergeAuthorizedRoster(packet.groupId, senderId, packet.entries, clock())
+        // Ролевые маски не пересылаем: их принимает только авторитетный отправитель.
+        if (packet.entries.firstOrNull()?.adminMask == null) {
+            val mergedEntries = groupDao.getMembers(packet.groupId).map {
+                GroupWire.RosterEntry(it.nodeId, it.displayName, it.role)
             }
-        }
+            val expectedCount = maxOf(packet.memberCount, group.memberCount, mergedEntries.size)
+            if (packet.memberCount > 0) groupDao.updateMemberCount(packet.groupId, expectedCount)
+            groupDao.bumpMemberCount(packet.groupId)
 
-        val mergedEntries = GroupRosterMerger.merge(
-            beforeEntries,
-            packet.entries,
-        )
-        val expectedCount = maxOf(packet.memberCount, group.memberCount, mergedEntries.size)
-        if (packet.memberCount > 0) groupDao.updateMemberCount(packet.groupId, expectedCount)
-        groupDao.bumpMemberCount(packet.groupId)
+            // A newly received row is useful to peers that missed the original
+            // admission fanout. Relay the merged snapshot, not only the one-entry
+            // packet, so convergence proceeds through the existing group graph.
+            if (changed) {
+                relayRoster(
+                    groupId = packet.groupId,
+                    senderId = senderId,
+                    me = me,
+                    entries = mergedEntries,
+                    memberCount = expectedCount,
+                )
+            }
 
-        // A newly received row is useful to peers that missed the original
-        // admission fanout. Relay the merged snapshot, not only the one-entry
-        // packet, so convergence proceeds through the existing group graph.
-        if (changed) {
-            relayRoster(
-                groupId = packet.groupId,
-                senderId = senderId,
-                me = me,
-                entries = mergedEntries,
-                memberCount = expectedCount,
-            )
-        }
-
-        val localCount = groupDao.countMembers(packet.groupId)
-        if (expectedCount > localCount) {
-            backgroundScope.launch {
-                runCatching { requestRoster(packet.groupId) }
-                    .onFailure { Log.w(TAG, "roster repair request failed: ${it.message}") }
+            val localCount = groupDao.countMembers(packet.groupId)
+            if (expectedCount > localCount) {
+                backgroundScope.launch {
+                    runCatching { requestRoster(packet.groupId) }
+                        .onFailure { Log.w(TAG, "roster repair request failed: ${it.message}") }
+                }
             }
         }
 
@@ -5509,8 +5490,26 @@ class GroupRepository(
      * Смена ролей и исключения на большом канале идут отдельными пакетами
      * (роль в конверте `roster` ограниченного размера - только админы).
      */
-    private suspend fun publishRoster(groupId: String, newcomer: String? = null, adminsChanged: Boolean = false) {
-        val members = groupDao.getMembers(groupId)
+    private suspend fun publishRoster(groupId: String, newcomer: String? = null, adminsChanged: Boolean = false, changedId: String? = null) {
+        // A ban is carried by its authenticated `kick` event, not by a roster
+        // row that would accidentally re-admit the blocked member elsewhere.
+        val group = groupDao.getGroupById(groupId) ?: return
+        val members = groupDao.getMembers(groupId).filterNot { it.isBanned }
+        val me = myId()
+        publishGroupAuthorityRoster(
+            groupId = groupId,
+            members = members,
+            owner = group.ownerId == me,
+            currentNodeId = me,
+            newcomer = newcomer,
+            adminsChanged = adminsChanged,
+            changedId = changedId,
+            broadcast = { id, envelope ->
+                broadcast(id, envelope, excludeSelf = true)
+                Unit
+            },
+            deliver = { id, envelope, recipient -> delivery.deliver(id, envelope, listOf(recipient)) },
+        )
         if (members.size <= ROSTER_LIMIT) {
             val entries = members.map { GroupWire.RosterEntry(it.nodeId, it.displayName, it.role) }
             val envelope = GroupWire.buildRoster(groupId, entries, memberCount = members.size)
@@ -5529,7 +5528,9 @@ class GroupRepository(
         // Список администраторов (с именами и ролями) - короткий; по нему
         // подписчики принимают манифесты постов администраторов и знают,
         // кого спрашивать о составе.
-        val adminMembers = members.filter { GroupRole.isAdminOrOwner(it.role) }
+        val adminMembers = members.filter {
+            it.nodeId == group.ownerId || it.role == GroupRole.ADMIN || it.nodeId == changedId
+        }
         val adminRoster = GroupWire.buildRoster(
             groupId,
             adminMembers.map { GroupWire.RosterEntry(it.nodeId, it.displayName, it.role) },
@@ -5636,7 +5637,6 @@ companion object {
         const val DELETION_RELAY_FANOUT = 3
 
         /** Ключ группового аватара в роевом реестре avatars. */
-        const val GROUP_AVATAR_PREFIX = "g:"
         const val GENERAL_TOPIC_NAME = "General"
         const val MAX_TITLE_CHARS = 128
         const val MAX_ABOUT_CHARS = 512

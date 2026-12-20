@@ -1,5 +1,10 @@
 package com.vladimir.messenger.data.local.dao
 
+import com.vladimir.messenger.data.group.GroupAuthority
+import com.vladimir.messenger.data.group.GroupOwnership
+import com.vladimir.messenger.data.group.GroupPermissions
+import com.vladimir.messenger.data.group.GroupWire
+import com.vladimir.messenger.data.group.GroupRole
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -24,6 +29,165 @@ data class ChannelPostStatRow(
 
 @Dao
 interface GroupDao {
+    /** Повторно сверяем владельца и состав внутри той же транзакции, что и запись. */
+    @Transaction
+    suspend fun commitOwnership(groupId: String, previous: String, next: String, voluntary: Boolean,
+                                lastSeen: Long?, now: Long): Boolean {
+        val group = getGroupById(groupId) ?: return false
+        if (group.isLeft || group.ownerId != previous || previous == next || next.isBlank() || previous.isBlank()) return false
+        val successor = getMember(groupId, next) ?: return false
+        val successorRole = GroupOwnership.activeCandidateRole(
+            groupOwnerId = group.ownerId,
+            candidateId = next,
+            storedRole = successor.role,
+            isBanned = successor.isBanned,
+        ) ?: return false
+        val former = getMember(groupId, previous)
+        if (voluntary) {
+            if (former?.isBanned == true || successorRole != GroupRole.ADMIN) return false
+        } else {
+            // The recorded owner is not an independent administrator even if
+            // a stale roster row labels that same identity ADMIN.
+            val activeAdminsExist = getAdmins(groupId).any {
+                it.nodeId != group.ownerId && it.role == GroupRole.ADMIN && !it.isBanned
+            }
+            if (!GroupOwnership.canTakeOver(successorRole, activeAdminsExist, lastSeen, now)) return false
+        }
+        for (row in getAdmins(groupId)) {
+            if (row.role == GroupRole.OWNER && row.nodeId != previous && row.nodeId != next) {
+                updateMemberRole(groupId, row.nodeId, GroupRole.MEMBER, 0L)
+            }
+        }
+        if (former != null) {
+            // Role updates preserve the ban column; a former owner must not
+            // remain protected as an OWNER merely because its row is banned.
+            updateMemberRole(groupId, previous, GroupOwnership.FORMER_OWNER_ROLE, GroupPermissions.Admin.ALL)
+        }
+        updateMemberRole(groupId, next, GroupRole.OWNER, GroupPermissions.Admin.ALL)
+        updateGroupOwner(groupId, next)
+        return true
+    }
+
+    @Transaction
+    suspend fun editAdmin(groupId: String, sender: String, targetId: String, promote: Boolean?,
+                          permissions: Long?, flag: Long?, enabled: Boolean): Boolean {
+        val group = getGroupById(groupId) ?: return false
+        val actor = getMember(groupId, sender) ?: return false
+        val target = getMember(groupId, targetId) ?: return false
+        if (group.isLeft || (promote == null && target.role != GroupRole.ADMIN)) return false
+        val ceiling = if (sender == group.ownerId) GroupPermissions.Admin.ALL else actor.permissions
+        val mask = when {
+            promote == false -> 0L
+            flag != null -> GroupPermissions.withFlag(GroupPermissions.Admin.visibleMask(target.permissions), flag, enabled)
+            permissions != null -> permissions
+            target.role == GroupRole.ADMIN -> GroupPermissions.Admin.visibleMask(target.permissions)
+            else -> GroupPermissions.Admin.DEFAULT and ceiling
+        }
+        if (!GroupAuthority.mayAssign(group.ownerId, actor, target, mask)) return false
+        if (promote == false && target.role != GroupRole.ADMIN) return false
+        val role = if (promote == false) GroupRole.MEMBER else GroupRole.ADMIN
+        val storedMask = if (role == GroupRole.ADMIN) GroupPermissions.storedAdminMask(mask) else 0L
+        updateMemberRole(groupId, targetId, role, storedMask)
+        return true
+    }
+
+    @Transaction
+    suspend fun mergeAuthorizedRoster(groupId: String, sender: String, entries: List<GroupWire.RosterEntry>, now: Long): Boolean {
+        val group = getGroupById(groupId) ?: return false
+        val actor = getMember(groupId, sender)
+        val owner = group.ownerId == sender && sender.isNotBlank()
+        if (group.isLeft || actor?.isBanned == true || (!owner && actor == null)) return false
+        var changed = false
+        for (entry in entries) {
+            val current = getMember(groupId, entry.nodeId)
+            if (entry.nodeId.isBlank() || current?.isBanned == true) continue
+            // A delegated admin may update an existing member's role, but a
+            // signed role packet is not itself proof that an unknown node was admitted.
+            if (current == null && !owner && entry.adminMask != null) continue
+            val row = current ?: GroupMemberEntity(groupId, entry.nodeId, joinedAtMs = now)
+            val keepName = !owner && sender != row.nodeId && row.displayName.isNotBlank() &&
+                (GroupRole.isAdminOrOwner(row.role) || entry.role == GroupRole.ADMIN)
+            var updated = if (keepName) row else row.copy(displayName = entry.displayName.ifBlank { row.displayName })
+            val mask = entry.adminMask
+            if (mask != null && GroupPermissions.validatedAdminAuthorityMask(mask) == null) continue
+            if (mask != null && entry.role == GroupRole.MEMBER && mask != 0L) continue
+            if (mask != null && entry.role !in setOf(GroupRole.ADMIN, GroupRole.MEMBER)) continue
+            if (mask != null && !owner && !GroupAuthority.mayAssign(group.ownerId, actor, row, mask)) continue
+            updated = when {
+                entry.nodeId == group.ownerId && row.role == GroupRole.OWNER -> updated
+                entry.nodeId == group.ownerId -> updated.copy(role = GroupRole.OWNER, permissions = GroupPermissions.Admin.ALL)
+                (owner || mask != null) && entry.role == GroupRole.ADMIN -> updated.copy(
+                    role = GroupRole.ADMIN,
+                    permissions = when {
+                        mask != null -> mask
+                        row.role == GroupRole.ADMIN -> row.permissions
+                        else -> GroupPermissions.Admin.DEFAULT
+                    },
+                )
+                (owner && row.role == GroupRole.OWNER) || ((owner || mask != null) &&
+                    entry.role == GroupRole.MEMBER && row.role == GroupRole.ADMIN) ->
+                    updated.copy(role = GroupRole.MEMBER, permissions = 0L)
+                else -> updated
+            }
+            if (current != updated) {
+                insertMember(updated)
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    @Transaction
+    suspend fun changeBlock(groupId: String, actorId: String, targetId: String, banned: Boolean, now: Long): Boolean {
+        val group = getGroupById(groupId) ?: return false
+        val target = getMember(groupId, targetId)
+        if (group.isLeft || !GroupAuthority.canRestrict(group.ownerId, actorId, getMember(groupId, actorId), targetId, target)) return false
+        if (banned) {
+            if (target == null) {
+                insertMember(GroupMemberEntity(groupId, targetId, "Участник " + targetId.takeLast(4),
+                    joinedAtMs = now, isBanned = true))
+            } else {
+                updateMemberBanned(groupId, targetId, true)
+            }
+        } else if (target?.isBanned == true) {
+            deleteMember(groupId, targetId)
+        }
+        refreshMemberCount(groupId)
+        return true
+    }
+
+    @Transaction
+    suspend fun receiveKick(groupId: String, actorId: String, me: String): Boolean {
+        val group = getGroupById(groupId) ?: return false
+        val target = getMember(groupId, me) ?: return false
+        if (group.isLeft || !GroupAuthority.canRestrict(group.ownerId, actorId, getMember(groupId, actorId), me, target)) return false
+        deleteMember(groupId, me)
+        markLeft(groupId)
+        return true
+    }
+
+    @Transaction
+    suspend fun changeRestriction(groupId: String, actorId: String, targetId: String, packed: Long): Boolean {
+        val group = getGroupById(groupId) ?: return false
+        val target = getMember(groupId, targetId) ?: return false
+        if (group.isLeft || target.isBanned || target.role == GroupRole.ADMIN || target.role == GroupRole.OWNER ||
+            GroupPermissions.packIndividualMemberMask(packed) != packed ||
+            !GroupAuthority.canRestrict(group.ownerId, actorId, getMember(groupId, actorId), targetId, target)) return false
+        updateMemberPermissions(groupId, targetId, packed)
+        return true
+    }
+
+    @Transaction
+    suspend fun changeGroupMemberPermissions(groupId: String, actorId: String, mask: Long): Boolean {
+        val group = getGroupById(groupId) ?: return false
+        val actor = getMember(groupId, actorId) ?: return false
+        if (group.isLeft || !GroupAuthority.canChangeInfo(
+                group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned,
+            )) return false
+        updateGroupMemberPermissions(groupId, mask and GroupPermissions.Member.ALL)
+        return true
+    }
+
     @Query("UPDATE groups SET wallpaper = :value, wallpaperRevision = :revision WHERE id = :groupId AND wallpaperRevision < :revision")
     suspend fun setWallpaper(groupId: String, value: String, revision: String): Int
 
@@ -209,7 +373,8 @@ interface GroupDao {
      * Смена владельца группы (передача прав или наследование после пропажи).
      * Только UPDATE: перезапись строки стёрла бы участников и темы каскадом.
      */
-    @Query("UPDATE groups SET ownerId = :ownerId WHERE id = :groupId")
+    @Query("UPDATE groups SET ownerId = :ownerId, ownerName = COALESCE((SELECT displayName FROM group_members " +
+        "WHERE groupId = :groupId AND nodeId = :ownerId), '') WHERE id = :groupId")
     suspend fun updateGroupOwner(groupId: String, ownerId: String)
 
     @Query("UPDATE groups SET isLeft = 1, pinnedAtMs = NULL WHERE id = :groupId")
@@ -308,7 +473,11 @@ interface GroupDao {
      */
     @Query(
         "SELECT COUNT(*) FROM group_members a JOIN group_members b ON a.groupId = b.groupId " +
-            "WHERE a.nodeId = :me AND b.nodeId = :other AND a.isBanned = 0 AND b.isBanned = 0"
+            "JOIN groups g ON g.id = a.groupId " +
+            "WHERE a.nodeId = :me AND b.nodeId = :other AND a.isBanned = 0 AND b.isBanned = 0 " +
+            "AND g.isLeft = 0 " +
+            "AND (a.nodeId = g.ownerId OR a.role IN ('ADMIN','MEMBER')) " +
+            "AND (b.nodeId = g.ownerId OR b.role IN ('ADMIN','MEMBER'))"
     )
     suspend fun countSharedGroups(me: String, other: String): Int
 

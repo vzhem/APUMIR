@@ -13,9 +13,9 @@ package com.vladimir.messenger.data.group
  *    [ADMIN_SILENCE_MS];
  *  - если администраторов в группе нет вовсе, то же может любой участник,
  *    но при более долгом молчании - [MEMBER_SILENCE_MS];
- *  - пока владелец на связи, права ни у кого не принимаются;
- *  - спор двух претендентов решает меньший nodeId - детерминированно,
- *    чтобы все телефоны сошлись на одном новом владельце.
+ *  - пока текущий владелец на связи, права ни у кого не принимаются;
+ *  - при споре наследников выбираем меньший nodeId, чтобы после пропажи
+ *    владельца устройства могли согласовать один результат.
  *
  * Функции чистые: только роль, состав и время - без базы и сети.
  */
@@ -32,9 +32,25 @@ object GroupOwnership {
     const val MEMBER_SILENCE_MS: Long = 180L * 24 * 60 * 60 * 1000
 
     /**
-     * Сколько молчания нужно для захвата прав при моей роли [myRole].
-     * Администратору - короткий срок, обычному участнику (когда админов нет) -
-     * длинный. Владелец и неизвестные роли не получают ничего (null).
+     * Возвращает роль активного кандидата для takeover-политики. OWNER здесь
+     * определяется только по текущему group.ownerId; старая OWNER-метка в
+     * roster не превращает бывшего владельца в владельца.
+     */
+    fun activeCandidateRole(
+        groupOwnerId: String,
+        candidateId: String?,
+        storedRole: String?,
+        isBanned: Boolean,
+    ): String? {
+        if (candidateId.isNullOrBlank() || candidateId == groupOwnerId || isBanned) return null
+        return storedRole?.takeIf { it == GroupRole.ADMIN || it == GroupRole.MEMBER }
+    }
+
+    /**
+     * Сколько молчания нужно активному кандидату с ролью [myRole]. Администратору
+     * - короткий срок, участнику (когда активных админов нет) - длинный.
+     * Владельцы и неизвестные роли не получают ничего (null); саму идентичность,
+     * членство и ban-state сначала обязан проверить вызывающий код.
      */
     fun requiredSilenceMs(myRole: String, adminsExist: Boolean): Long? = when {
         GroupRole.isOwner(myRole) -> null
@@ -66,9 +82,9 @@ object GroupOwnership {
     }
 
     /**
-     * Спор претендентов: применять ли входящую заявку, если у меня владельцем
-     * уже стоит [currentOwnerId] (не прежний владелец). Принимаем только
-     * «меньшего» - тогда все телефоны в итоге сходятся на одном.
+     * Разрешение двух наследников после того, как один из них уже записан
+     * владельцем на части устройств. Меньший nodeId — стабильный приоритет;
+     * входящая заявка всё равно должна заново пройти проверку молчания.
      */
     fun shouldReplaceClaimer(currentOwnerId: String, incomingClaimerId: String): Boolean =
         incomingClaimerId.isNotBlank() && incomingClaimerId < currentOwnerId

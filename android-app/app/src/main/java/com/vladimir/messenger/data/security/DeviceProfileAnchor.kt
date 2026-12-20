@@ -292,6 +292,10 @@ object DeviceProfileAnchor {
 
         fun isPacket(text: String): Boolean = text.startsWith(PREFIX)
 
+        /** A self-signed TOFU bind needs an authenticated transport identity before it can pin. */
+        fun requiresAuthenticatedTransport(text: String): Boolean =
+            text.startsWith(PREFIX + "bn|")
+
         fun createBind(ownerId: String, androidId: String?, timestampMs: Long): String? {
             val canonicalOwner = canonicalNodeId(ownerId) ?: return null
             val kp = anchorKeyPair(androidId) ?: return null

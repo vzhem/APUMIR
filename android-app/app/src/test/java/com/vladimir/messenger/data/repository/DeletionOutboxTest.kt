@@ -2,6 +2,7 @@ package com.vladimir.messenger.data.repository
 
 import java.io.File
 import java.io.IOException
+import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -24,7 +25,8 @@ class DeletionOutboxTest {
         id: String = "message",
         at: Long = 1_000L,
         deleter: String = "",
-    ) = DeletionOutbox.Entry(id, kind, chat, peer, deleter, at, at, 1, emptyList())
+        targetAuthorId: String = "",
+    ) = DeletionOutbox.Entry(id, kind, chat, peer, deleter, at, at, 1, emptyList(), targetAuthorId)
 
     @Test fun retryUpdatesPersistAndRespectTheNextInterval() {
         val outbox = DeletionOutbox(root())
@@ -54,6 +56,39 @@ class DeletionOutboxTest {
         // evidence of delivery, so its retry candidates must remain unchanged.
         assertEquals(listOf(group, other), DeletionOutbox(root()).all())
         assertEquals(listOf(group, other), DeletionOutbox(root()).due(2_200L, 100L, 10_000L))
+    }
+
+    @Test fun groupDeleteTargetAuthorPersistsAndLegacyRowsDefaultToNoAuthor() {
+        val outbox = DeletionOutbox(root())
+        val pending = entry(
+            kind = DeletionOutbox.KIND_GROUP,
+            chat = "group",
+            peer = "",
+            id = "message",
+            deleter = "pk_author",
+            targetAuthorId = "pk_author",
+        )
+        outbox.add(pending)
+        assertEquals(pending, DeletionOutbox(root()).all().single())
+
+        val encode = { value: String ->
+            Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(Charsets.UTF_8))
+        }
+        val legacy = listOf(
+            DeletionOutbox.HEADER,
+            DeletionOutbox.KIND_GROUP,
+            encode("legacy-group"),
+            encode("old-message"),
+            encode(""),
+            encode("pk_author"),
+            "1000",
+            "1000",
+            "1",
+            encode("peer"),
+        ).joinToString("|")
+        root().resolve("outbox.v1").writeText(DeletionOutbox.HEADER + "\n" + legacy + "\n")
+        val oldEntry = DeletionOutbox(root()).all().single()
+        assertEquals("", oldEntry.targetAuthorId)
     }
 
     @Test fun staleAttemptCannotModifyAReplacedRequestWithDifferentIdentity() {

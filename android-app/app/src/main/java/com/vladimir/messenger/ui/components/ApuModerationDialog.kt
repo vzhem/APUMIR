@@ -208,9 +208,9 @@ fun ApuMessageModerationDialog(
     authorId: String = "",
     authorName: String = "",
     isAuthorMe: Boolean = false,
-    isAuthorOwner: Boolean = false,
-    canModerate: Boolean = false,
-    canDeleteForAll: Boolean = false,
+    /** OWNER / ADMIN / MEMBER; blank means the roster does not yet know the author. */
+    authorRole: String = "",
+    permissions: ApuModerationPermissions = ApuModerationPermissions(),
     authorMessageCount: Int = 1,
     authorAntiCount: Int = 0,
     /** Есть ли у автора сейчас временное предупреждение о всплеске жалоб. */
@@ -221,6 +221,8 @@ fun ApuMessageModerationDialog(
     onDismiss: () -> Unit,
     onConfirm: (ApuModerationResult) -> Unit,
 ) {
+    val canModerate = permissions.canModerate
+    val canDeleteForAll = canModerate || isAuthorMe
     val displayAuthor = authorName.trim().ifBlank {
         if (authorId.isNotBlank()) "*${authorId.takeLast(4)}" else stringResource(R.string.mod_member)
     }
@@ -244,6 +246,7 @@ fun ApuMessageModerationDialog(
     }
     val communityWord = stringResource(if (isChannel) R.string.mod_word_channel_loc else R.string.mod_word_group_loc)
     val showAuthorActions = authorId.isNotBlank() && !isAuthorMe
+    val targetActions = apuModerationTargetActions(showAuthorActions, authorRole, permissions)
     val showMoreActions = showAuthorActions || canModerate
 
     val totalEntries = GroupPermissions.Member.entries.size
@@ -387,7 +390,7 @@ fun ApuMessageModerationDialog(
                         }
 
                         // 3. Заблокировать автора в группе/канале
-                        if (canModerate && showAuthorActions && !isAuthorOwner) {
+                        if (targetActions.canBlockAuthor) {
                             if (hasPreviousRow) {
                                 ApuSettingsDivider(startPadding = 14.dp)
                             }
@@ -421,7 +424,7 @@ fun ApuMessageModerationDialog(
                 }
 
                 // Раскрывающийся блок «Ограничить права пользователя ⌄»
-                if (canModerate && showAuthorActions && !isAuthorOwner) {
+                if (targetActions.canRestrictAuthor) {
                     ApuSettingsCard(highlighted = restrictAuthorPermissions) {
                         Row(
                             modifier = Modifier

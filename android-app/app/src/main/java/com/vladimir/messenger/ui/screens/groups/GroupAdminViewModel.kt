@@ -4,6 +4,7 @@ import com.vladimir.messenger.R
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vladimir.messenger.data.group.GroupAuthority
 import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupRepository
 import com.vladimir.messenger.data.group.GroupRole
@@ -14,6 +15,7 @@ import com.vladimir.messenger.data.group.JoinRequestSummary
 import com.vladimir.messenger.data.group.MemberSummary
 import com.vladimir.messenger.data.group.TopicSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -119,21 +121,29 @@ class GroupAdminViewModel @Inject constructor(
 
     private fun observeGroup() {
         viewModelScope.launch {
-            groupRepository.observeGroup(groupId).collect { summary ->
-                val me = groupRepository.searchMembers(groupId, "").firstOrNull { it.isMe }
+            combine(groupRepository.observeGroup(groupId), groupRepository.observeMembers(groupId)) { summary, members ->
+                summary to members.firstOrNull { it.isMe }
+            }.collect { (summary, me) ->
                 val role = me?.role ?: GroupRole.MEMBER
                 val myMask = me?.permissions ?: 0L
                 val memberMask = summary?.memberPermissions ?: GroupPermissions.Member.DEFAULT
+                val activeActor = summary?.isLeft == false && me != null && !me.isBanned
                 // Владение смотрим вместе с составом: молчание владельца и
                 // право на наследование зависят от моей роли в группе.
                 val ownership = runCatching { groupRepository.ownershipState(groupId) }.getOrNull()
                 _uiState.update { state ->
                     state.copy(
                         group = summary,
-                        isAdmin = GroupRole.isAdminOrOwner(role),
-                        isOwner = role == GroupRole.OWNER,
-                        canChangeInfo = GroupPermissions.canChangeInfo(role, myMask, memberMask),
-                        canManageInvites = GroupPermissions.canManageInvites(role, myMask),
+                        isAdmin = activeActor && GroupAuthority.isActiveOwnerOrAdmin(
+                            summary?.ownerId.orEmpty(), me?.nodeId, role, me?.isBanned == true,
+                        ),
+                        isOwner = activeActor && me?.nodeId == summary?.ownerId,
+                        canChangeInfo = activeActor && GroupAuthority.canChangeInfo(
+                            summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, memberMask, me?.isBanned == true,
+                        ),
+                        canManageInvites = activeActor && GroupAuthority.canManageInvites(
+                            summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
+                        ),
                         ownership = ownership,
                         // Берём сохранённую политику группы: раньше здесь всегда
                         // подставлялся DEFAULT, и вкладка «Разрешения» показывала
@@ -280,9 +290,8 @@ class GroupAdminViewModel @Inject constructor(
     }
 
     fun setAdminPermission(nodeId: String, flag: Long, enabled: Boolean) {
-        val current = _uiState.value.members.firstOrNull { it.nodeId == nodeId }?.permissions ?: 0L
         viewModelScope.launch {
-            groupRepository.setAdminPermissions(groupId, nodeId, GroupPermissions.withFlag(current, flag, enabled))
+            groupRepository.toggleAdminFlag(groupId, nodeId, flag, enabled)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
         }
     }
@@ -410,7 +419,15 @@ class GroupAdminViewModel @Inject constructor(
                 return@launch
             }
             groupRepository.saveGroupAvatar(groupId, b64)
+                .onFailure { error ->
+                    _uiState.update { it.copy(error = error.message) }
+                    return@launch
+                }
             groupRepository.publishGroupAvatar(groupId, b64)
+                .onFailure { error ->
+                    _uiState.update { it.copy(error = error.message) }
+                    return@launch
+                }
             _uiState.update { it.copy(notice = appContext.getString(R.string.ga_avatar_updated)) }
         }
     }

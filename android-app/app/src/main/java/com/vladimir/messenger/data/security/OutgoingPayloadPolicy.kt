@@ -6,9 +6,9 @@ import com.vladimir.messenger.data.file.FileUdpWire
 import com.vladimir.messenger.data.call.CallWire
 
 /**
- * Only signed bootstrap bindings and address-discovery signals may cross the durable transport
- * before the peer's encryption binding is known. A chat message (including one sent just after
- * adding a QR contact) must wait for HELLO rather than silently falling back to cleartext.
+ * Only controls with an independent identity proof and address-discovery signals may cross the
+ * durable transport before the peer's encryption binding is known. A chat message (including one
+ * sent just after adding a QR contact) must wait for HELLO rather than silently falling back.
  * This is deliberately an allowlist: new payload types are private unless explicitly reviewed.
  */
 object OutgoingPayloadPolicy {
@@ -34,7 +34,7 @@ object OutgoingPayloadPolicy {
     fun isPublicControl(text: String): Boolean = when {
         ContactResetWire.isPacket(text) -> ContactResetWire.parse(text) != null
         DeviceProfileAnchor.Wire.isPacket(text) ->
-            DeviceProfileAnchor.Wire.parseVerified(text) != null
+            DeviceProfileAnchor.Wire.parseVerified(text) is DeviceProfileAnchor.Wire.Packet.Replace
         FileTransferWire.isHelloText(text) ->
             runCatching { FileTransferWire.decodeHelloBinding(text) }.isSuccess
         isLanSignal(text) -> true

@@ -37,21 +37,38 @@ internal class GroupEditIncoming(
         messageId: String,
         text: String,
     ): Boolean {
+        if (senderId.isBlank() || groupId.isBlank() || messageId.isBlank() ||
+            text.isBlank() || text.length > maxMessageChars
+        ) return false
         val group = groupDao.getGroupById(groupId) ?: return false
-        if (groupDao.getMember(groupId, me) == null) return false
+        if (group.isLeft) return false
+        val localMember = groupDao.getMember(groupId, me)
+        if (!GroupPeerAccessPolicy.localActive(group, me, localMember)) return false
+        // Authenticate the sender's current group membership before a missing
+        // message can trigger a history fetch. Otherwise any verified outsider
+        // could use an edit-shaped packet as an unbounded history-request oracle.
+        val sender = groupDao.getMember(groupId, senderId)
+        if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, senderId, sender?.role, sender?.isBanned == true,
+            )) return false
         val message = messageDao.getMessageById(messageId)
         if (message == null) {
-            // Сообщение не доехало, а правка пришла: иначе участник остался
-            // бы без текста. Просим ленту — пришедшая версия уже исправлена.
+            // A current participant may have a legitimate edit race with the
+            // original post; only then ask for the missing parent history.
             Log.i(TAG, "edit for unknown message $messageId - requesting history")
             requestHistory(groupId, topicId)
             return false
         }
         if (message.chatId != groupId) return false
-        // Править вправе автор и владелец группы — остальное отбрасываем.
-        if (senderId != message.senderId && senderId != group.ownerId) return false
+        // Право берём у проверенного отправителя и текущего roster state;
+        // stale OWNER claims never substitute for group.ownerId.
+        if (!GroupAuthority.canEditMessage(
+                group.ownerId, senderId, sender?.role, sender?.isBanned == true, message.senderId,
+            )) return false
         val content = InlineImage.replaceText(message.content, text)
-        if (content.isBlank() || content.length > maxMessageChars) return false
+        if (content.isBlank() || content.length > maxMessageChars ||
+            !GroupContentPermissionPolicy.canSend(group, senderId, sender, content)
+        ) return false
         applyEdit(message, content)
         // Куски текста прежних редакций больше не подклеиваются — убираем.
         val keepRev = InlineImage.textTail(content)?.rev

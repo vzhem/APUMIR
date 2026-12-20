@@ -100,6 +100,7 @@ class GroupFileSwarm @Inject constructor(
     private val requestStore = GroupFileRequestStore(File(appContext.noBackupFilesDir, "group_files/requests.v1"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
+    private val membership = GroupFileMembershipGate(groupDao)
 
     /** Моя просьба о файле: у кого спрашивал, когда, сколько раз. */
     private class Pending(
@@ -163,6 +164,7 @@ class GroupFileSwarm @Inject constructor(
      * главного потока (читает файл дважды).
      */
     suspend fun stage(groupId: String, source: Uri): GroupFileMarker.Info = withContext(Dispatchers.IO) {
+        requireLocalGroupActive(groupId)
         val resolver = appContext.contentResolver
         val inspected = AndroidFileSelection.inspect(resolver, source)
         FileTransferRankPolicy.requireCanSend(
@@ -190,6 +192,7 @@ class GroupFileSwarm @Inject constructor(
         groupId: String,
         bytes: ByteArray,
     ): GroupFileMarker.Info = withContext(Dispatchers.IO) {
+        requireLocalGroupActive(groupId)
         check(bytes.isNotEmpty()) { "Пустая гифка" }
         FileTransferRankPolicy.requireCanSend(
             qualifiedDirectReferrals = ReferralRankStore.qualifiedDirectCount(appContext),
@@ -217,6 +220,7 @@ class GroupFileSwarm @Inject constructor(
         groupId: String,
         bytes: ByteArray,
     ): GroupFileMarker.Info = withContext(Dispatchers.IO) {
+        requireLocalGroupActive(groupId)
         check(bytes.isNotEmpty()) { "Пустой стикер" }
         FileTransferRankPolicy.requireCanSend(
             qualifiedDirectReferrals = ReferralRankStore.qualifiedDirectCount(appContext),
@@ -283,6 +287,8 @@ class GroupFileSwarm @Inject constructor(
      * «Скачать».
      */
     suspend fun onCardSeen(groupId: String, messageId: String, authorId: String, sentAtMs: Long, info: GroupFileMarker.Info) {
+        val me = myId() ?: return
+        if (authorId == me || !membership.canUse(groupId, me, authorId)) return
         restoreIfNeeded()
         val key = GroupFileMarker.key(groupId, info.sha256)
         rememberSeed(key, authorId, first = true)
@@ -311,7 +317,7 @@ class GroupFileSwarm @Inject constructor(
         manual: Boolean,
     ) {
         val me = myId() ?: return
-        if (authorId == me) return
+        if (authorId == me || !membership.canUse(groupId, me, authorId)) return
         restoreIfNeeded()
         val key = GroupFileMarker.key(groupId, info.sha256)
         rememberSeed(key, authorId, first = true)
@@ -398,7 +404,13 @@ class GroupFileSwarm @Inject constructor(
     private suspend fun ask(entry: Pending, now: Long) {
         val me = myId() ?: return
         val key = GroupFileMarker.key(entry.groupId, entry.sha256)
-        val known = mutex.withLock { seeds[key]?.toList().orEmpty() }
+        val knownSeeds = mutex.withLock { seeds[key]?.toList().orEmpty() }
+        val known = membership.activePeers(entry.groupId, me, knownSeeds)
+        if (known == null) {
+            mutex.withLock { pending.remove(key); publishPending() }
+            persistPending()
+            return
+        }
         if (known.isEmpty()) return
         // Не автор первым, если есть кто-то ещё: нагрузку с автора снимаем,
         // как торрент снимает её с первого раздающего. Порядок среди прочих -
@@ -439,17 +451,20 @@ class GroupFileSwarm @Inject constructor(
      * позвать следующего известного - каждый новый сид ускоряет приём.
      */
     suspend fun onSeedJoined(chatId: String, seedId: String, fileSha256: String, seedCount: Int) {
+        val me = myId() ?: return
+        if (!membership.canUse(chatId, me, seedId)) return
         restoreIfNeeded()
         val key = GroupFileMarker.key(chatId, fileSha256)
         rememberSeed(key, seedId, first = false)
-        val next = mutex.withLock {
+        val candidates = mutex.withLock {
             val entry = pending[key] ?: return
             entry.striping.add(seedId)
             if (seedCount >= STRIPE_SEEDS) return
-            val me = myId()
-            seeds[key]?.firstOrNull { it != me && it !in entry.striping && it !in entry.tried } ?: return
+            seeds[key]?.filter { it != me && it !in entry.striping && it !in entry.tried } ?: return
         }
+        val next = membership.activePeers(chatId, me, candidates)?.firstOrNull() ?: return
         val entry = mutex.withLock { pending[key] } ?: return
+        if (!membership.canUse(chatId, me, next)) return
         entry.tried.add(next)
         val binding = runCatching { FileExchangeKeyStore.publicBinding(appContext) }.getOrNull() ?: ByteArray(0)
         val envelope = GroupWire.buildFileWant(entry.groupId, entry.sha256, entry.messageId, binding, groupCapable = true)
@@ -464,7 +479,7 @@ class GroupFileSwarm @Inject constructor(
     /** Сидер отдал просителю весь файл общей копии (K2): он теперь тоже сид. */
     suspend fun onServed(transferIdHex: String, requester: String) {
         val row = transferDao.getTransfer(transferIdHex) ?: return
-        if (!isGroupChat(row.chatId)) return
+        if (!isGroupChat(row.chatId) || !mayServeFile(row.chatId, requester)) return
         val key = GroupFileMarker.key(row.chatId, row.fileSha256)
         rememberSeed(key, requester, first = false)
         if (row.direction == "OUTGOING") {
@@ -480,13 +495,11 @@ class GroupFileSwarm @Inject constructor(
      */
     suspend fun mayServeFile(groupId: String, requester: String): Boolean {
         val me = myId() ?: return false
-        if (requester == me || !requester.startsWith("pk_")) return false
-        val group = groupDao.getGroupById(groupId) ?: return false
-        if (groupDao.getMember(group.id, me) == null) return false
-        val member = groupDao.getMember(group.id, requester)
-        if (member?.isBanned == true) return false
-        return member != null || group.isPublic
+        return requester.startsWith("pk_") && membership.canUse(groupId, me, requester)
     }
+
+    private suspend fun requireLocalGroupActive(groupId: String) =
+        membership.requireLocalActive(groupId, myId() ?: error("Идентичность узла ещё не готова"))
 
 
     /** Сколько сидов файла известно, кроме меня. */
@@ -497,13 +510,7 @@ class GroupFileSwarm @Inject constructor(
 
     /** Другой участник получил файл целиком и готов раздавать. */
     suspend fun onFileHave(senderId: String, packet: GroupWire.Packet.FileHave) {
-        val group = groupDao.getGroupById(packet.groupId) ?: return
-        // Как в onFileWant: в открытом сообществе сидом может оказаться и
-        // участник, которого нет в моём (неполном) списке. Хэш файла всё
-        // равно проверяется при приёме - чужак может лишь потратить трафик.
-        val member = groupDao.getMember(packet.groupId, senderId)
-        if (member?.isBanned == true) return
-        if (member == null && !group.isPublic) return
+        if (!membership.canUse(packet.groupId, myId() ?: return, senderId)) return
         rememberSeed(GroupFileMarker.key(packet.groupId, packet.sha256), senderId, first = false)
     }
 
@@ -514,7 +521,7 @@ class GroupFileSwarm @Inject constructor(
      * сида - чужой пакет ничего не меняет.
      */
     suspend fun onFileNone(senderId: String, packet: GroupWire.Packet.FileNone) {
-        val me = myId() ?: return
+        if (!membership.canUse(packet.groupId, myId() ?: return, senderId)) return
         restoreIfNeeded()
         val key = GroupFileMarker.key(packet.groupId, packet.sha256)
         val now = System.currentTimeMillis()
@@ -562,6 +569,7 @@ class GroupFileSwarm @Inject constructor(
             // узнаём по визитке в общей с отправителем группе.
             groupWithCardFrom(senderId, fileSha256) ?: return FileTransferReceiver.OfferRouting.Unknown
         }
+        if (!membership.canUse(groupId, myId() ?: return FileTransferReceiver.OfferRouting.Unknown, senderId)) return FileTransferReceiver.OfferRouting.Unknown
         if (hasLiveTransfer(groupId, fileSha256, System.currentTimeMillis())) {
             return FileTransferReceiver.OfferRouting.Duplicate(groupId)
         }
@@ -593,9 +601,7 @@ class GroupFileSwarm @Inject constructor(
         val me = myId() ?: return null
         for (membership in groupDao.getMyMemberships(me)) {
             val groupId = membership.groupId
-            val sender = groupDao.getMember(groupId, senderId)
-            if (sender?.isBanned == true) continue
-            if (sender == null && groupDao.getGroupById(groupId)?.isPublic != true) continue
+            if (!this.membership.canUse(groupId, me, senderId)) continue
             if (cardInfo(groupId, sha256) != null) return groupId
         }
         return null
@@ -610,10 +616,9 @@ class GroupFileSwarm @Inject constructor(
         val me = myId() ?: return false
         if (runCatching { groupDao.countSharedGroups(me, nodeId) > 0 }.getOrDefault(false)) return true
         restoreIfNeeded()
-        // Известный сид (я просил у него или он объявлял «файл у меня»):
-        // само предложение приёмник всё равно проверяет - адресат, подпись
-        // ключа, хэш файла по завершении.
-        return mutex.withLock { seeds.values.any { nodeId in it } }
+        val seedGroups = mutex.withLock { seeds.entries.filter { nodeId in it.value }
+            .map { it.key.substringBeforeLast(':') }.toSet() }
+        return membership.anyActivePeer(seedGroups, me, nodeId)
     }
 
     /**
@@ -641,11 +646,11 @@ class GroupFileSwarm @Inject constructor(
         }
         val messageId = removed?.messageId ?: cardMessageId(group.id, fileSha256) ?: return true
         val me = myId() ?: return true
+        if (!membership.canUse(group.id, me, senderId)) return true
         rememberSeed(key, senderId, first = false)
         rememberSeed(key, me, first = false)
-        val members = groupDao.getMembers(group.id).asSequence()
-            .filter { !it.isBanned && it.nodeId != me && it.nodeId != senderId }
-            .map { it.nodeId }.toList()
+        val members = activeGroupFanoutRecipients(groupDao, group.id, me, excludeLocal = true)
+            ?.filter { it != senderId }.orEmpty()
         if (members.isEmpty()) return true
         val ordered = runCatching { directory.order(members) }.getOrDefault(members)
         val targets = ordered.take(HAVE_FANOUT)
@@ -665,14 +670,7 @@ class GroupFileSwarm @Inject constructor(
         val me = myId() ?: return
         if (senderId == me) return
         val group = groupDao.getGroupById(packet.groupId) ?: return
-        if (groupDao.getMember(group.id, me) == null) return
-        // Закрытое сообщество - только известным участникам; открытое - и
-        // незнакомому (на большом канале список участников до всех не
-        // доходит: новичок получает `peers`, а не полный состав). Забаненным -
-        // никогда. То же правило, что у просьбы о постах (`preq`).
-        val requester = groupDao.getMember(group.id, senderId)
-        if (requester?.isBanned == true) return
-        if (requester == null && !group.isPublic) return
+        if (!membership.canUse(group.id, me, senderId)) return
         val now = System.currentTimeMillis()
         val serveKey = GroupFileMarker.key(group.id, packet.sha256) + "|" + senderId
         val last = servedAt[serveKey] ?: 0L
@@ -737,6 +735,7 @@ class GroupFileSwarm @Inject constructor(
      * старой личной передаче или его вообще нет.
      */
     private suspend fun serveShared(groupId: String, packet: GroupWire.Packet.FileWant, requester: String, now: Long): Shared {
+        if (!mayServeFile(groupId, requester)) return Shared.NONE
         val seeder = router.groupSeeder
         val source = prepLocks.getOrPut(GroupFileMarker.key(groupId, packet.sha256)) { Mutex() }.withLock {
             sharedSource(groupId, packet, now)
@@ -859,6 +858,7 @@ class GroupFileSwarm @Inject constructor(
         transferDao.getActiveOutgoing(now).count { it.transferId in seeded || isGroupChat(it.chatId) }
 
     private suspend fun serve(item: Waiting, now: Long): Boolean {
+        if (!mayServeFile(item.groupId, item.requester)) return false
         if (item.shared) {
             val packet = GroupWire.Packet.FileWant(item.groupId, item.sha256, item.messageId, ByteArray(0), groupCapable = true)
             return serveShared(item.groupId, packet, item.requester, now) == Shared.SENT
