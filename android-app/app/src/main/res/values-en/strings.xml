@@ -596,6 +596,7 @@
     <string name="admin_role_member">Member</string>
     <string name="admin_perms">Permissions</string>
     <string name="admin_exclude">Remove</string>
+    <string name="admin_unban">Unban</string>
     <string name="admin_perms_title">Admin permissions</string>
     <string name="admin_make_admin">Make admin</string>
     <string name="admin_no_requests">No new requests</string>
@@ -1320,6 +1321,7 @@
     <string name="ga_image_read">Couldn’t read the image</string>
     <string name="ga_avatar_updated">Group avatar updated</string>
     <string name="ga_member_removed">Member removed</string>
+    <string name="ga_member_unbanned">Ban removed. The member can join again on their own.</string>
     <string name="ga_ownership_moved">Ownership transferred</string>
     <string name="ga_now_owner">You are now the group owner</string>
     <string name="ga_saved">Saved</string>

@@ -239,8 +239,8 @@ class MirrorPendingContract(unittest.TestCase):
 
     def test_migrated_and_reopened_database_exercises_all_pending_queries(self):
         test = (ROOT / "android-app/app/src/androidTest/java/com/vladimir/messenger/data/notification/NotificationArrivalInstrumentedTest.kt").read_text(encoding="utf-8")
-        case = test.split("fun migrationFortyOneToFortyTwoPreservesRowsAndIndexesSentRetries()", 1)[1].split("@Test", 1)[0]
-        self.assertIn(".addMigrations(AppDatabase.MIGRATION_41_42)", case)
+        case = test.split("fun migrationFortyOneToFortyThreePreservesRowsAndIndexesSentRetries()", 1)[1].split("@Test", 1)[0]
+        self.assertIn(".addMigrations(AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43)", case)
         self.assertIn('DROP INDEX index_messages_outbox_status_order', case)
         self.assertIn("db.version = 41", case)
         self.assertIn("migrated.close()", case)
@@ -248,7 +248,7 @@ class MirrorPendingContract(unittest.TestCase):
                       'pendingMirrorOutgoingAfter(125L, "pending", 50)'):
             self.assertEqual(2, case.count(query), query)
         report = (ROOT / "scripts/ci/check-android-notification-results.py").read_text(encoding="utf-8")
-        self.assertIn('"migrationFortyOneToFortyTwoPreservesRowsAndIndexesSentRetries"', report)
+        self.assertIn('"migrationFortyOneToFortyThreePreservesRowsAndIndexesSentRetries"', report)
 
     def test_real_room_cases_are_required_by_the_android_report_gate(self):
         test = TEST.read_text(encoding="utf-8")

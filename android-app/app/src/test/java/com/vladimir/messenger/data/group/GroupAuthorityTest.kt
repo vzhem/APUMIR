@@ -32,14 +32,25 @@ class GroupAuthorityTest {
         assertFalse(GroupAuthority.mayAssign("o", member.copy(permissions = GroupPermissions.Admin.ALL), admin, 0L))
     }
 
-    @Test fun messageModerationPolicyRejectsBannedOwnersAndDistinguishesExplicitZero() {
+    @Test fun deletingOtherMessagesRequiresExplicitDeletePermissionAndActiveIdentity() {
         assertTrue(GroupAuthority.canModerateMessages("o", "o", null, 0L, false))
         assertFalse(GroupAuthority.canModerateMessages("o", "o", GroupRole.OWNER, GroupPermissions.Admin.ALL, true))
-        assertTrue(GroupAuthority.canModerateMessages("o", "a", GroupRole.ADMIN, 0L, false))
-        assertFalse(GroupAuthority.canModerateMessages(
-            "o", "a", GroupRole.ADMIN, GroupPermissions.storedAdminMask(0L), false,
+        for (mask in listOf(
+            0L,
+            GroupPermissions.Admin.DEFAULT,
+            GroupPermissions.Admin.BAN_USERS,
+            GroupPermissions.storedAdminMask(0L),
+        )) {
+            assertFalse("mask without DELETE_MESSAGES must not authorize deletion: $mask",
+                GroupAuthority.canModerateMessages("o", "a", GroupRole.ADMIN, mask, false))
+        }
+        assertTrue(GroupAuthority.canModerateMessages(
+            "o", "a", GroupRole.ADMIN, GroupPermissions.Admin.DELETE_MESSAGES, false,
         ))
-        assertFalse(GroupAuthority.canModerateMessages("o", "a", GroupRole.ADMIN, GroupPermissions.Admin.DEFAULT, true))
+        assertTrue(GroupAuthority.canModerateMessages(
+            "o", "a", GroupRole.ADMIN,
+            GroupPermissions.Admin.DELETE_MESSAGES or GroupPermissions.Admin.BAN_USERS, false,
+        ))
         assertFalse("a stale OWNER row cannot stand in for the group owner ID",
             GroupAuthority.canModerateMessages("o", "a", GroupRole.OWNER, GroupPermissions.Admin.ALL, false))
     }
@@ -112,6 +123,15 @@ class GroupAuthorityTest {
         assertFalse(GroupAuthority.canDeleteMessages(
             "o", "a", GroupRole.ADMIN, GroupPermissions.Admin.DELETE_MESSAGES, true, "author",
         ))
+        for (mask in listOf(
+            0L,
+            GroupPermissions.Admin.DEFAULT,
+            GroupPermissions.Admin.BAN_USERS,
+            GroupPermissions.storedAdminMask(0L),
+        )) {
+            assertFalse("mask without DELETE_MESSAGES must fail closed: $mask",
+                GroupAuthority.canDeleteMessages("o", "a", GroupRole.ADMIN, mask, false, "author"))
+        }
         assertFalse(GroupAuthority.canDeleteMessages("o", "stale", GroupRole.OWNER,
             GroupPermissions.Admin.ALL, false, "stale"))
         assertFalse(GroupAuthority.canDeleteMessages("o", "m", GroupRole.MEMBER, 0L, false, null))

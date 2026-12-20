@@ -23,9 +23,26 @@ internal suspend fun applyIncomingGroupKick(
     senderId: String,
     packet: GroupWire.Packet.Kick,
     localNodeId: String,
-    nowMs: Long,
-): Boolean = if (packet.nodeId == localNodeId) {
-    groupDao.receiveKick(packet.groupId, senderId, localNodeId)
-} else {
-    groupDao.changeBlock(packet.groupId, senderId, packet.nodeId, banned = true, now = nowMs)
-}
+): Boolean = groupDao.applyBlockMutation(
+    groupId = packet.groupId,
+    actorId = senderId,
+    targetId = packet.nodeId,
+    banned = true,
+    eventAtMs = 0L,
+    localNodeId = localNodeId,
+)
+
+/** Apply an ordered ban/unban mutation from the authenticated transport sender. */
+internal suspend fun applyIncomingGroupBlockMutation(
+    groupDao: GroupDao,
+    senderId: String,
+    packet: GroupWire.Packet.BlockMutation,
+    localNodeId: String,
+): Boolean = groupDao.applyBlockMutation(
+    groupId = packet.groupId,
+    actorId = senderId,
+    targetId = packet.nodeId,
+    banned = packet.banned,
+    eventAtMs = packet.eventAtMs,
+    localNodeId = localNodeId,
+)

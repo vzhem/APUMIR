@@ -180,6 +180,22 @@ object GroupAuthority {
         return actor.role == GroupRole.ADMIN && GroupPermissions.canBan(actor.role, actor.permissions)
     }
 
+    /** Unban clears only ban state; it never restores membership or old permissions. */
+    fun canUnban(
+        owner: String,
+        actorId: String,
+        actor: GroupMemberEntity?,
+        targetId: String,
+        target: GroupMemberEntity?,
+    ): Boolean {
+        if (actorId.isBlank() || targetId.isBlank() || targetId == actorId || targetId == owner ||
+            actor?.nodeId?.let { it != actorId } == true || target?.role == GroupRole.OWNER) return false
+        if (actorId == owner) return actor?.isBanned != true
+        if (actor == null || actor.isBanned || actor.role != GroupRole.ADMIN ||
+            !GroupPermissions.canBan(actor.role, actor.permissions)) return false
+        return target == null || target.role == GroupRole.MEMBER
+    }
+
     fun acceptsProfile(currentOwner: String?, sender: String, declared: String): Boolean =
         sender.isNotBlank() && sender == declared && (currentOwner == null || currentOwner == sender)
 }

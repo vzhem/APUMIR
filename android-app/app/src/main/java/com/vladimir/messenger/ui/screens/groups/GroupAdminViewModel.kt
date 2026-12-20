@@ -159,7 +159,7 @@ class GroupAdminViewModel @Inject constructor(
 
     private fun observeMembers() {
         viewModelScope.launch {
-            groupRepository.observeMembers(groupId).collect { members ->
+            groupRepository.observeMembers(groupId, includeBanned = true).collect { members ->
                 _uiState.update { state ->
                     state.copy(
                         members = members,
@@ -229,7 +229,7 @@ class GroupAdminViewModel @Inject constructor(
 
     fun onSearchQueryChanged(query: String) {
         viewModelScope.launch {
-            val results = groupRepository.searchMembers(groupId, query)
+            val results = groupRepository.searchMembers(groupId, query, includeBanned = true)
             _uiState.update { it.copy(searchQuery = query, searchResults = results) }
         }
     }
@@ -432,11 +432,14 @@ class GroupAdminViewModel @Inject constructor(
         }
     }
 
-    fun blockMember(nodeId: String) {
+    fun blockMember(nodeId: String, banned: Boolean) {
         viewModelScope.launch {
-            groupRepository.setMemberBlocked(groupId, nodeId, true)
+            groupRepository.setMemberBlocked(groupId, nodeId, banned)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.ga_member_removed)) } }
+                .onSuccess {
+                    val notice = if (banned) R.string.ga_member_removed else R.string.ga_member_unbanned
+                    _uiState.update { it.copy(notice = appContext.getString(notice)) }
+                }
         }
     }
 

@@ -174,24 +174,20 @@ object GroupPermissions {
         !isBanned && has(memberMask, Member.SEND_MESSAGES)
 
     /**
-     * Модерация сообщений в группе/канале: удаление чужих сообщений и
-     * действия анти-спама. Блокировка и индивидуальное ограничение участников
-     * проверяются отдельно по явному праву BAN_USERS.
-     * Доступно владельцу и администраторам (в том числе синхронизированным по составу
-     * с маской по умолчанию).
+     * Удаление чужих сообщений в группе/канале требует отдельного
+     * DELETE_MESSAGES. BAN_USERS, DEFAULT и legacy-маска 0 не наследуют это
+     * право; блокировка участников проверяется независимо по BAN_USERS.
      */
     fun canModerateMessages(role: String, adminMask: Long): Boolean = when (role) {
         GroupRole.OWNER -> true
-        GroupRole.ADMIN -> adminMask != ADMIN_EXPLICIT_ZERO_MASK_FLAG &&
-            (adminMask == 0L || Admin.visibleMask(adminMask) == Admin.DEFAULT ||
-                has(adminMask, Admin.DELETE_MESSAGES) || has(adminMask, Admin.BAN_USERS))
+        GroupRole.ADMIN -> has(adminMask, Admin.DELETE_MESSAGES)
         else -> false
     }
 
     /**
-     * `0` was the legacy/default admin mask. Keep that interpretation for old
-     * roster rows, but tag a newly assigned explicit zero so it cannot inherit
-     * legacy moderation rights after role-mask synchronization.
+     * Legacy roster rows can still carry mask zero; it is preserved as data,
+     * but it grants no message-moderation right. The marker distinguishes an
+     * explicitly assigned zero from an omitted legacy mask during roster merges.
      */
     const val ADMIN_EXPLICIT_ZERO_MASK_FLAG = 1L shl 29
 

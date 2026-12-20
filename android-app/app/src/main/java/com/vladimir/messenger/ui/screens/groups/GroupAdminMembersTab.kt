@@ -65,7 +65,7 @@ internal fun MembersTab(
     onQueryChange: (String) -> Unit,
     onToggleAdmin: (String, Boolean) -> Unit,
     onTogglePermission: (String, Long, Boolean) -> Unit,
-    onBlock: (String) -> Unit,
+    onBlock: (String, Boolean) -> Unit,
     onResync: () -> Unit,
     /**
      * Подпись «последняя рассылка …»: досылка «темы и состав» идёт сама, и
@@ -110,7 +110,8 @@ internal fun MembersTab(
                     vip = member.nodeId.lowercase() in vipNodeIds,
                     onToggleAdmin = { onToggleAdmin(member.nodeId, member.role != GroupRole.ADMIN) },
                     onTogglePermission = { flag, enabled -> onTogglePermission(member.nodeId, flag, enabled) },
-                    onBlock = { onBlock(member.nodeId) },
+                    onBlock = { onBlock(member.nodeId, true) },
+                    onUnblock = { onBlock(member.nodeId, false) },
                 )
                 ApuSettingsDivider(startPadding = 16.dp)
             }
@@ -128,6 +129,7 @@ internal fun MemberRow(
     onToggleAdmin: () -> Unit,
     onTogglePermission: (Long, Boolean) -> Unit,
     onBlock: () -> Unit,
+    onUnblock: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val textColorRevision by TextColorSettingsStore.revision.collectAsState()
@@ -192,7 +194,8 @@ internal fun MemberRow(
                 GroupAdminPolicy.canPromoteMember(isOwner, allMembers, member)
             }
             val canRestrict = GroupAdminPolicy.canRestrictMember(isOwner, allMembers, member)
-            if (canManageAdmin || canRestrict) {
+            val canUnban = GroupAdminPolicy.canUnbanMember(isOwner, allMembers, member)
+            if (canManageAdmin || canRestrict || canUnban) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -210,7 +213,15 @@ internal fun MemberRow(
                             label = stringResource(R.string.admin_exclude),
                             onClick = onBlock,
                             style = DiagnosticsActionStyle.DANGER,
-                            modifier = if (canManageAdmin) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+                            modifier = if (canManageAdmin || canUnban) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (canUnban) {
+                        ApuPremiumButton(
+                            label = stringResource(R.string.admin_unban),
+                            onClick = onUnblock,
+                            style = DiagnosticsActionStyle.GLASS,
+                            modifier = if (canManageAdmin || canRestrict) Modifier.weight(1f) else Modifier.fillMaxWidth(),
                         )
                     }
                 }

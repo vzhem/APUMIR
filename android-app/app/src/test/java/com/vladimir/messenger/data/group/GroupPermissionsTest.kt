@@ -199,12 +199,21 @@ class GroupPermissionsTest {
     }
 
     @Test
-    fun ownerAndAdminsCanModerateMessagesAndIndividualRestrictionsApply() {
+    fun deletingOtherMessagesRequiresDeleteMessagesAndIndividualRestrictionsApply() {
         assertTrue(GroupPermissions.canModerateMessages(GroupRole.OWNER, 0L))
-        assertTrue("zero from an old roster retains the legacy default", GroupPermissions.canModerateMessages(GroupRole.ADMIN, 0L))
-        assertFalse("an explicit zero mask must remove default moderation",
-            GroupPermissions.canModerateMessages(GroupRole.ADMIN, GroupPermissions.storedAdminMask(0L)))
-        assertTrue(GroupPermissions.canModerateMessages(GroupRole.ADMIN, GroupPermissions.Admin.DEFAULT))
+        for (mask in listOf(
+            0L,
+            GroupPermissions.Admin.DEFAULT,
+            GroupPermissions.Admin.BAN_USERS,
+            GroupPermissions.storedAdminMask(0L),
+        )) {
+            assertFalse("mask without DELETE_MESSAGES must not authorize deletion: $mask",
+                GroupPermissions.canModerateMessages(GroupRole.ADMIN, mask))
+        }
+        assertTrue(GroupPermissions.canModerateMessages(GroupRole.ADMIN, GroupPermissions.Admin.DELETE_MESSAGES))
+        assertTrue(GroupPermissions.canModerateMessages(
+            GroupRole.ADMIN, GroupPermissions.Admin.DELETE_MESSAGES or GroupPermissions.Admin.BAN_USERS,
+        ))
         assertFalse(GroupPermissions.canModerateMessages(GroupRole.MEMBER, GroupPermissions.Member.ALL))
 
         val groupDefault = GroupPermissions.Member.DEFAULT

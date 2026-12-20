@@ -39,6 +39,7 @@ import com.vladimir.messenger.data.local.entity.GroupEntity
 import com.vladimir.messenger.data.local.entity.GroupInviteEntity
 import com.vladimir.messenger.data.local.entity.GroupJoinRequestEntity
 import com.vladimir.messenger.data.local.entity.GroupMemberEntity
+import com.vladimir.messenger.data.local.entity.GroupBlockMutationEntity
 import com.vladimir.messenger.data.local.entity.GroupMessageStatEntity
 import com.vladimir.messenger.data.local.entity.GroupTopicEntity
 import com.vladimir.messenger.data.local.entity.AvatarEntity
@@ -63,7 +64,7 @@ import com.vladimir.messenger.data.local.dao.DirectPollDao
  * (`data/backup`): копию с более новой базой восстанавливать нельзя, со старой -
  * миграции ниже доведут сами.
  */
-const val APP_DATABASE_VERSION = 42
+const val APP_DATABASE_VERSION = 43
 
 @Database(
     entities = [
@@ -81,6 +82,7 @@ const val APP_DATABASE_VERSION = 42
         FileExchangePeerEntity::class,
         GroupEntity::class,
         GroupMemberEntity::class,
+        GroupBlockMutationEntity::class,
         GroupTopicEntity::class,
         GroupJoinRequestEntity::class,
         GroupInviteEntity::class,
@@ -131,6 +133,25 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_41_42 = object : Migration(41, 42) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_outbox_status_order` ON `messages` (`isFromMe`, `status`, `timestamp`, `id`)")
+            }
+        }
+
+        /** Ban/unban watermarks prevent delayed legacy kicks from restoring a cleared ban. */
+        val MIGRATION_42_43 = object : Migration(42, 43) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `group_block_mutations` (" +
+                        "`groupId` TEXT NOT NULL, `nodeId` TEXT NOT NULL, " +
+                        "`eventAtMs` INTEGER NOT NULL, `actorId` TEXT NOT NULL, " +
+                        "`banned` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`groupId`, `nodeId`), " +
+                        "FOREIGN KEY(`groupId`) REFERENCES `groups`(`id`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_group_block_mutations_groupId` " +
+                        "ON `group_block_mutations` (`groupId`)"
+                )
             }
         }
 

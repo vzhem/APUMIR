@@ -3860,13 +3860,14 @@ class GroupRepository(
                 GroupMembershipTransitions.applyMemberLeft(groupDao, senderId, packet)
 
             is GroupWire.Packet.Kick -> {
-                if (!applyIncomingGroupKick(groupDao, senderId, packet, me, clock())) return
+                if (!applyIncomingGroupKick(groupDao, senderId, packet, me)) return
                 if (packet.nodeId == me) {
                     Log.i(TAG, "kicked from group=${packet.groupId} by=$senderId")
                 } else {
                     Log.i(TAG, "member block applied group=${packet.groupId} node=${packet.nodeId} by=$senderId")
                 }
             }
+            is GroupWire.Packet.BlockMutation -> applyIncomingGroupBlockMutation(groupDao, senderId, packet, me)
 
             is GroupWire.Packet.MemberRestrict -> {
                 if (!applyIncomingGroupRestriction(groupDao, senderId, packet, me)) return
@@ -4437,10 +4438,9 @@ class GroupRepository(
 
     // ── Участники: поиск, роли, права, баны ───────────────────────────────────
 
-    fun observeMembers(groupId: String): Flow<List<MemberSummary>> =
-        groupDao.observeMembers(groupId)
-            .map { list -> list.map { toMemberSummary(it) } }
-            .flowOn(Dispatchers.IO)
+    fun observeMembers(groupId: String, includeBanned: Boolean = false): Flow<List<MemberSummary>> =
+        (if (includeBanned) groupDao.observeModerationMembers(groupId) else groupDao.observeMembers(groupId))
+            .map { list -> list.map { toMemberSummary(it) } }.flowOn(Dispatchers.IO)
 
     private suspend fun toMemberSummary(m: GroupMemberEntity) = MemberSummary(
         nodeId = m.nodeId,
@@ -4454,9 +4454,14 @@ class GroupRepository(
     )
 
     /** Поиск участников по имени или идентификатору узла. */
-    suspend fun searchMembers(groupId: String, query: String): List<MemberSummary> {
+    suspend fun searchMembers(groupId: String, query: String, includeBanned: Boolean = false): List<MemberSummary> {
         val q = query.trim()
-        val rows = if (q.isEmpty()) groupDao.getMembers(groupId) else groupDao.searchMembers(groupId, q)
+        val rows = when {
+            q.isEmpty() && includeBanned -> groupDao.getModerationMembers(groupId)
+            q.isEmpty() -> groupDao.getMembers(groupId)
+            includeBanned -> groupDao.searchModerationMembers(groupId, q)
+            else -> groupDao.searchMembers(groupId, q)
+        }
         return rows.map { toMemberSummary(it) }
     }
 
@@ -4504,19 +4509,15 @@ class GroupRepository(
 
     suspend fun setMemberBlocked(groupId: String, nodeId: String, banned: Boolean): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        if (!groupDao.changeBlock(groupId, me, nodeId, banned, clock())) {
-            return Result.failure(SecurityException("Нет права ограничивать участника"))
-        }
-        publishRoster(groupId)
-        if (!banned) return Result.success(Unit)
-        // Самому исключённому говорим отдельно: рассылка состава до него уже
-        // не доходит как «вас убрали», и группа остаётся у него в списке.
-        // Сеть могла отказать - в базе он уже исключён, поэтому падать нельзя.
-        val kick = GroupWire.buildKick(groupId, nodeId)
-        runCatching { broadcast(groupId, kick, excludeSelf = true) }
-            .onFailure { e -> Log.w(TAG, "group kick broadcast failed group=$groupId: ${e.message}") }
-        runCatching { delivery.deliver(groupId, kick, listOf(nodeId)) }
-            .onFailure { e -> Log.w(TAG, "kick notice not delivered to $nodeId: ${e.message}") }
+        val version = groupDao.changeBlockWithVersion(groupId, me, nodeId, banned, clock())
+            ?: return Result.failure(SecurityException("Нет права менять блокировку участника"))
+        runCatching { publishRoster(groupId) }
+            .onFailure { e -> Log.w(TAG, "group roster publish failed after block change group=$groupId: ${e.message}") }
+        val packets = GroupBlockMutationPublisher.packets(groupId, nodeId, banned, version)
+        GroupBlockMutationPublisher.publish(groupId, nodeId, packets,
+            broadcast = { id, envelope -> broadcast(id, envelope, excludeSelf = true) },
+            deliver = { id, envelope, target -> delivery.deliver(id, envelope, listOf(target)) },
+            reportFailure = { message -> Log.w(TAG, "$message group=$groupId node=$nodeId") })
         return Result.success(Unit)
     }
 

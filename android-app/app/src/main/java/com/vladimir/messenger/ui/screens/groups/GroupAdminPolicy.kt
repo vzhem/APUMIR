@@ -32,6 +32,14 @@ internal object GroupAdminPolicy {
             GroupPermissions.canBan(actor.role, actor.permissions)
     }
 
+    fun canUnbanMember(isOwner: Boolean, members: List<MemberSummary>, target: MemberSummary): Boolean {
+        if (!target.isBanned || target.nodeId.isBlank() || target.isMe || target.role == GroupRole.OWNER) return false
+        if (isOwner) return true
+        val actor = members.firstOrNull { it.isMe } ?: return false
+        return !actor.isBanned && actor.role == GroupRole.ADMIN && target.role == GroupRole.MEMBER &&
+            GroupPermissions.canBan(actor.role, actor.permissions)
+    }
+
     fun canTogglePermission(
         isOwner: Boolean,
         members: List<MemberSummary>,

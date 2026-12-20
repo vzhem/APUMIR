@@ -825,6 +825,8 @@ object GroupWire {
          */
         data class Kick(val groupId: String, val nodeId: String) : Packet()
 
+        data class BlockMutation(val groupId: String, val nodeId: String, val banned: Boolean, val eventAtMs: Long) : Packet()
+
         /** Добровольный выход участника; получатель сверяет nodeId с отправителем. */
         data class MemberLeft(val groupId: String, val nodeId: String) : Packet()
 
@@ -2113,6 +2115,7 @@ object GroupWire {
                 null
             }
 
+            GroupBlockMutationWire.KIND -> GroupBlockMutationWire.parse(groupId, parts)
             KIND_MEMBER_LEFT -> if (parts.size == 4) {
                 val nodeId = decode(parts[3]).orEmpty()
                 if (nodeId.isBlank()) null else Packet.MemberLeft(groupId, nodeId)

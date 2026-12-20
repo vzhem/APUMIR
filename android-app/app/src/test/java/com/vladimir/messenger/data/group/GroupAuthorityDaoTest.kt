@@ -3,6 +3,7 @@ package com.vladimir.messenger.data.group
 import com.vladimir.messenger.data.local.dao.GroupDao
 import com.vladimir.messenger.data.local.entity.GroupEntity
 import com.vladimir.messenger.data.local.entity.GroupMemberEntity
+import com.vladimir.messenger.data.local.entity.GroupBlockMutationEntity
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
@@ -12,6 +13,7 @@ import org.junit.Test
 /** JVM: выполняем настоящие тела @Transaction на маленькой модели запросов, не эмулируя SQL. */
 class GroupAuthorityDaoTest {
     private var group = GroupEntity("g", "Test", ownerId = "o")
+    private val blockMutations = mutableMapOf<String, GroupBlockMutationEntity>()
     private val rows = listOf(
         GroupMemberEntity("g", "o", role = GroupRole.OWNER),
         GroupMemberEntity("g", "a", displayName = "Анна", role = GroupRole.ADMIN, permissions = GroupPermissions.Admin.DEFAULT),
@@ -23,6 +25,8 @@ class GroupAuthorityDaoTest {
             "getGroupById" -> group
             "getMember" -> rows[args[1]]
             "getAdmins" -> rows.values.filter { !it.isBanned && GroupRole.isAdminOrOwner(it.role) }
+            "getBlockMutation" -> blockMutations[args[1] as String]
+            "putBlockMutation" -> { val item = args[0] as GroupBlockMutationEntity; blockMutations[item.nodeId] = item; Unit }
             "updateMemberRole" -> {
                 val id = args[1] as String
                 rows[id] = rows.getValue(id).copy(role = args[2] as String, permissions = args[3] as Long)
@@ -169,12 +173,12 @@ class GroupAuthorityDaoTest {
         assertEquals(0L, rows.getValue("a").permissions)
     }
 
-    @Test fun legacyZeroAdminMaskRetainsLegacyModerationSemantics() = runBlocking {
+    @Test fun legacyZeroAdminMaskDoesNotGrantMessageModeration() = runBlocking {
         assertTrue(dao.mergeAuthorizedRoster("g", "o", listOf(
             GroupWire.RosterEntry("a", "", GroupRole.ADMIN, 0L),
         ), 1))
         assertEquals(0L, rows.getValue("a").permissions)
-        assertTrue(GroupPermissions.canModerateMessages(GroupRole.ADMIN, rows.getValue("a").permissions))
+        assertFalse(GroupPermissions.canModerateMessages(GroupRole.ADMIN, rows.getValue("a").permissions))
     }
 
     @Test fun delegatedRosterCannotCreateUnknownMembershipFromRolePacket() = runBlocking {
@@ -214,14 +218,59 @@ class GroupAuthorityDaoTest {
         assertEquals(GroupPermissions.Admin.ADD_ADMINS, rows.getValue("m").permissions)
     }
 
-    @Test fun unblockingActiveMemberDoesNotDeleteAndFlagsAccumulate() = runBlocking {
-        assertTrue(dao.changeBlock("g", "o", "m", false, 1))
+    @Test fun unblockRequiresARealBanAndDeletesMembershipWithoutRestoringPermissions() = runBlocking {
+        assertFalse(dao.changeBlock("g", "o", "m", false, 1))
         assertTrue(rows.containsKey("m"))
+        assertTrue(dao.changeBlock("g", "o", "m", true, 2))
+        assertTrue(rows.getValue("m").isBanned)
+        assertTrue(dao.changeBlock("g", "o", "m", false, 3))
+        assertFalse(rows.containsKey("m"))
+        assertFalse(blockMutations.getValue("m").banned)
         val added = GroupPermissions.Admin.BAN_USERS or GroupPermissions.Admin.DELETE_MESSAGES
         for (flag in listOf(GroupPermissions.Admin.BAN_USERS, GroupPermissions.Admin.DELETE_MESSAGES)) {
             assertTrue(dao.editAdmin("g", "o", "a", null, null, flag, true))
         }
         assertEquals(GroupPermissions.Admin.DEFAULT or added, rows.getValue("a").permissions)
+    }
+
+    @Test fun incomingVersionedUnbanRequiresAuthenticatedAuthorizedAdmin() = runBlocking {
+        rows["a"] = rows.getValue("a").copy(permissions = GroupPermissions.Admin.BAN_USERS)
+        rows["m"] = rows.getValue("m").copy(isBanned = true)
+        val packet = GroupWire.Packet.BlockMutation("g", "m", banned = false, eventAtMs = 200L)
+        assertFalse(applyIncomingGroupBlockMutation(dao, "m", packet, "observer"))
+        assertTrue(rows.getValue("m").isBanned)
+
+        assertTrue(applyIncomingGroupBlockMutation(dao, "a", packet, "observer"))
+        assertFalse(rows.containsKey("m"))
+        assertFalse(blockMutations.getValue("m").banned)
+    }
+
+    @Test fun versionedUnbanClearsBanButNeverRejoinsOrRestoresStaleRights() = runBlocking {
+        assertTrue(dao.changeBlock("g", "o", "m", true, 100L))
+        assertEquals(100L, blockMutations.getValue("m").eventAtMs)
+        assertTrue(dao.applyBlockMutation("g", "o", "m", false, 200L, "observer"))
+        assertFalse(rows.containsKey("m"))
+        assertEquals(false, blockMutations.getValue("m").banned)
+
+        // A delayed legacy kick at version zero cannot undo the newer unban.
+        assertFalse(dao.applyBlockMutation("g", "o", "m", true, 0L, "observer"))
+        assertFalse(rows.containsKey("m"))
+
+        // A later independent admission starts with ordinary member rights.
+        rows["m"] = GroupMemberEntity("g", "m", role = GroupRole.MEMBER, permissions = 0L)
+        assertFalse(dao.applyBlockMutation("g", "o", "m", true, 100L, "observer"))
+        assertFalse(rows.getValue("m").isBanned)
+        assertEquals(0L, rows.getValue("m").permissions)
+    }
+
+    @Test fun directUnbanNoticeCanClearLeftDeviceWithoutRejoiningIt() = runBlocking {
+        group = group.copy(isLeft = true)
+        rows.remove("m")
+        blockMutations["m"] = GroupBlockMutationEntity("g", "m", 100L, "o", true)
+        assertTrue(dao.applyBlockMutation("g", "o", "m", false, 101L, "m"))
+        assertTrue(group.isLeft)
+        assertFalse(rows.containsKey("m"))
+        assertFalse(blockMutations.getValue("m").banned)
     }
 
     @Test fun bannedActorCannotChangeGroupMemberPermissionsAtDaoBoundary() = runBlocking {
@@ -294,11 +343,11 @@ class GroupAuthorityDaoTest {
 
     @Test fun propagatedKickRecordsTheBanOnOtherActiveCopies() = runBlocking {
         val kick = GroupWire.Packet.Kick("g", "m")
-        assertFalse(applyIncomingGroupKick(dao, "a", kick, "observer", 10L))
+        assertFalse(applyIncomingGroupKick(dao, "a", kick, "observer"))
         assertFalse(rows.getValue("m").isBanned)
 
         rows["a"] = rows.getValue("a").copy(permissions = GroupPermissions.Admin.BAN_USERS)
-        assertTrue(applyIncomingGroupKick(dao, "a", kick, "observer", 11L))
+        assertTrue(applyIncomingGroupKick(dao, "a", kick, "observer"))
         assertTrue(rows.getValue("m").isBanned)
         assertFalse(group.isLeft)
         assertTrue(rows.containsKey("o"))

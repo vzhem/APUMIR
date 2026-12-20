@@ -245,6 +245,23 @@ class GroupWireTest {
     }
 
     @Test
+    fun versionedBlockMutationRoundTripsAndRejectsInvalidVersions() {
+        val banned = GroupWire.parse(GroupBlockMutationWire.build("grp-1", "pk_abc", true, 42L))
+            as GroupWire.Packet.BlockMutation
+        assertEquals("grp-1", banned.groupId)
+        assertEquals("pk_abc", banned.nodeId)
+        assertTrue(banned.banned)
+        assertEquals(42L, banned.eventAtMs)
+
+        val unbanned = GroupWire.parse(GroupBlockMutationWire.build("grp-1", "pk_abc", false, 43L))
+            as GroupWire.Packet.BlockMutation
+        assertFalse(unbanned.banned)
+        assertEquals(43L, unbanned.eventAtMs)
+        assertNull(GroupWire.parse("${GroupWire.PREFIX}|${GroupBlockMutationWire.KIND}|grp-1|pk_abc|2|43"))
+        assertNull(GroupWire.parse("${GroupWire.PREFIX}|${GroupBlockMutationWire.KIND}|grp-1|pk_abc|0|0"))
+    }
+
+    @Test
     fun topicsRoundTrip() {
         val envelope = GroupWire.buildTopics(
             "grp-1",

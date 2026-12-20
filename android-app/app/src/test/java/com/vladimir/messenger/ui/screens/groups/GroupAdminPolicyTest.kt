@@ -48,6 +48,22 @@ class GroupAdminPolicyTest {
         assertFalse(GroupAdminPolicy.canRestrictMember(false, members, unknownRole))
     }
 
+    @Test fun unbanNeedsOwnerOrBanUsersAndDoesNotExposeSelfOrOwner() {
+        val owner = member("owner", GroupRole.OWNER, isMe = true)
+        val bannedMember = member("member", isBanned = true)
+        val bannedAdmin = member("admin", GroupRole.ADMIN, isBanned = true)
+        assertTrue(GroupAdminPolicy.canUnbanMember(true, listOf(owner, bannedMember), bannedMember))
+        assertTrue(GroupAdminPolicy.canUnbanMember(true, listOf(owner, bannedAdmin), bannedAdmin))
+        assertFalse(GroupAdminPolicy.canUnbanMember(true, listOf(owner), owner))
+
+        val admin = member("actor", GroupRole.ADMIN, GroupPermissions.Admin.BAN_USERS, isMe = true)
+        assertTrue(GroupAdminPolicy.canUnbanMember(false, listOf(admin, bannedMember), bannedMember))
+        assertFalse(GroupAdminPolicy.canUnbanMember(false, listOf(admin, bannedAdmin), bannedAdmin))
+        assertFalse(GroupAdminPolicy.canUnbanMember(false, listOf(admin), bannedMember))
+        val noBan = member("no-ban", GroupRole.ADMIN, GroupPermissions.Admin.DEFAULT, isMe = true)
+        assertFalse(GroupAdminPolicy.canUnbanMember(false, listOf(noBan, bannedMember), bannedMember))
+    }
+
     @Test fun explicitZeroMaskDoesNotMakeSubordinateAdminLookStronger() {
         val actor = member("actor", GroupRole.ADMIN, GroupPermissions.Admin.ADD_ADMINS, isMe = true)
         val target = member("target", GroupRole.ADMIN, GroupPermissions.storedAdminMask(0L))

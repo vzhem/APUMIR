@@ -45,7 +45,7 @@ class NotificationArrivalInstrumentedTest {
         listOf("", "-wal", "-shm", "-journal").forEach { suffix -> File(it.path + suffix).delete() }
     }
 
-    @Test fun migrationFortyToFortyOnePreservesHistoryAndRoomValidatesSchema() = runBlocking {
+    @Test fun migrationFortyToFortyThreePreservesHistoryAndRoomValidatesSchema() = runBlocking {
         context.deleteDatabase(databaseName)
         val original = Room.databaseBuilder(context, AppDatabase::class.java, databaseName).build()
         original.messageDao().insertMessage(row("legacy", 123L))
@@ -60,11 +60,14 @@ class NotificationArrivalInstrumentedTest {
             db.version = 40
         }
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42)
+            .addMigrations(AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43)
             .build()
         try {
             val sql = migrated.openHelper.writableDatabase // Room validates the complete migrated schema
-            assertEquals(42, sql.version)
+            assertEquals(43, sql.version)
+            sql.query("SELECT name FROM sqlite_master WHERE type='table' AND name='group_block_mutations'").use {
+                assertTrue(it.moveToFirst())
+            }
             val legacy = migrated.messageDao().getMessageById("legacy")!!
             assertEquals("body-legacy", legacy.content)
             assertEquals(123L, legacy.timestamp)
@@ -80,7 +83,7 @@ class NotificationArrivalInstrumentedTest {
         }
     }
 
-    @Test fun migrationFortyOneToFortyTwoPreservesRowsAndIndexesSentRetries() = runBlocking {
+    @Test fun migrationFortyOneToFortyThreePreservesRowsAndIndexesSentRetries() = runBlocking {
         context.deleteDatabase(databaseName)
         val original = Room.databaseBuilder(context, AppDatabase::class.java, databaseName).build()
         original.messageDao().insertMessage(row("sent", 123L).copy(isFromMe = true, status = "SENT"))
@@ -94,14 +97,17 @@ class NotificationArrivalInstrumentedTest {
             db.version = 41
         }
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_41_42).build()
+            .addMigrations(AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43).build()
         try {
             val sql = migrated.openHelper.writableDatabase
-            assertEquals(42, sql.version)
+            assertEquals(43, sql.version)
+            sql.query("SELECT name FROM sqlite_master WHERE type='table' AND name='group_block_mutations'").use {
+                assertTrue(it.moveToFirst())
+            }
             assertEquals("body-sent", migrated.messageDao().getMessageById("sent")!!.content)
             assertEquals("DELIVERED", migrated.messageDao().getMessageById("delivered")!!.status)
             // Exercise the new indexed DAO queries on the upgraded database,
-            // not just on a fresh v42 database or against host SQLite.
+            // not just on a fresh v43 database or against host SQLite.
             val messages = migrated.messageDao()
             assertEquals(2, messages.countPendingMirrorOutgoing())
             assertEquals(listOf("pending", "queued"), messages.pendingMirrorOutgoing(50).map { it.id })

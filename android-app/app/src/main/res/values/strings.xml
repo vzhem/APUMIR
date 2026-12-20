@@ -688,6 +688,7 @@
     <string name="admin_role_member">Участник</string>
     <string name="admin_perms">Права</string>
     <string name="admin_exclude">Исключить</string>
+    <string name="admin_unban">Снять бан</string>
     <string name="admin_perms_title">Разрешения администратора</string>
     <string name="admin_make_admin">Назначить администратором</string>
     <string name="admin_no_requests">Новых заявок нет</string>
@@ -1413,6 +1414,7 @@
     <string name="ga_image_read">Не удалось прочитать картинку</string>
     <string name="ga_avatar_updated">Аватар группы обновлён</string>
     <string name="ga_member_removed">Участник исключён</string>
+    <string name="ga_member_unbanned">Бан снят. Участник сможет вступить самостоятельно.</string>
     <string name="ga_ownership_moved">Владение передано</string>
     <string name="ga_now_owner">Вы теперь владелец группы</string>
     <string name="ga_saved">Сохранено</string>

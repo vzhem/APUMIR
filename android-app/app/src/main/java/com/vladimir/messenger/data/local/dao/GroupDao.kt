@@ -5,6 +5,7 @@ import com.vladimir.messenger.data.group.GroupOwnership
 import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupWire
 import com.vladimir.messenger.data.group.GroupRole
+import com.vladimir.messenger.data.group.GroupBlockMutationPolicy
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -14,6 +15,7 @@ import com.vladimir.messenger.data.local.entity.GroupEntity
 import com.vladimir.messenger.data.local.entity.GroupInviteEntity
 import com.vladimir.messenger.data.local.entity.GroupJoinRequestEntity
 import com.vladimir.messenger.data.local.entity.GroupMemberEntity
+import com.vladimir.messenger.data.local.entity.GroupBlockMutationEntity
 import com.vladimir.messenger.data.local.entity.GroupMessageStatEntity
 import com.vladimir.messenger.data.local.entity.GroupTopicEntity
 import kotlinx.coroutines.flow.Flow
@@ -138,10 +140,27 @@ interface GroupDao {
     }
 
     @Transaction
-    suspend fun changeBlock(groupId: String, actorId: String, targetId: String, banned: Boolean, now: Long): Boolean {
-        val group = getGroupById(groupId) ?: return false
+    suspend fun changeBlock(groupId: String, actorId: String, targetId: String, banned: Boolean, now: Long): Boolean =
+        changeBlockWithVersion(groupId, actorId, targetId, banned, now) != null
+
+    /** Local ban/unban mutation; returns the durable, strictly increasing per-target version. */
+    @Transaction
+    suspend fun changeBlockWithVersion(
+        groupId: String, actorId: String, targetId: String, banned: Boolean, now: Long,
+    ): Long? {
+        val group = getGroupById(groupId) ?: return null
         val target = getMember(groupId, targetId)
-        if (group.isLeft || !GroupAuthority.canRestrict(group.ownerId, actorId, getMember(groupId, actorId), targetId, target)) return false
+        if (group.isLeft) return null
+        val actor = getMember(groupId, actorId)
+        val allowed = if (banned) {
+            GroupAuthority.canRestrict(group.ownerId, actorId, actor, targetId, target)
+        } else {
+            GroupAuthority.canUnban(group.ownerId, actorId, actor, targetId, target)
+        }
+        if (!allowed || (banned == (target?.isBanned == true))) return null
+
+        val version = GroupBlockMutationPolicy.nextLocalVersion(now, getBlockMutation(groupId, targetId))
+        putBlockMutation(GroupBlockMutationEntity(groupId, targetId, version, actorId, banned))
         if (banned) {
             if (target == null) {
                 insertMember(GroupMemberEntity(groupId, targetId, "Участник " + targetId.takeLast(4),
@@ -149,22 +168,62 @@ interface GroupDao {
             } else {
                 updateMemberBanned(groupId, targetId, true)
             }
-        } else if (target?.isBanned == true) {
+        } else {
             deleteMember(groupId, targetId)
+        }
+        refreshMemberCount(groupId)
+        return version
+    }
+
+    /** Apply a versioned event; unban only clears ban state and never restores membership. */
+    @Transaction
+    suspend fun applyBlockMutation(
+        groupId: String,
+        actorId: String,
+        targetId: String,
+        banned: Boolean,
+        eventAtMs: Long,
+        localNodeId: String,
+    ): Boolean {
+        if (eventAtMs < 0L || actorId.isBlank() || targetId.isBlank() || targetId == actorId) return false
+        val group = getGroupById(groupId) ?: return false
+        val target = getMember(groupId, targetId)
+        val localUnban = !banned && targetId == localNodeId
+        if (group.isLeft && !localUnban) return false
+        if (banned && targetId == localNodeId && target == null) return false
+        val actor = getMember(groupId, actorId)
+        val allowed = if (banned) {
+            GroupAuthority.canRestrict(group.ownerId, actorId, actor, targetId, target)
+        } else {
+            GroupAuthority.canUnban(group.ownerId, actorId, actor, targetId, target)
+        }
+        if (!allowed) return false
+        val current = getBlockMutation(groupId, targetId)
+        if (!GroupBlockMutationPolicy.accepts(eventAtMs, actorId, current)) return false
+
+        putBlockMutation(GroupBlockMutationEntity(groupId, targetId, eventAtMs, actorId, banned))
+        when {
+            banned && targetId == localNodeId -> {
+                if (target == null) return false
+                deleteMember(groupId, targetId)
+                markLeft(groupId)
+            }
+            banned && target == null -> insertMember(
+                GroupMemberEntity(
+                    groupId, targetId, "Участник " + targetId.takeLast(4),
+                    joinedAtMs = eventAtMs, isBanned = true,
+                )
+            )
+            banned && target?.isBanned == false -> updateMemberBanned(groupId, targetId, true)
+            !banned && target?.isBanned == true -> deleteMember(groupId, targetId)
         }
         refreshMemberCount(groupId)
         return true
     }
 
     @Transaction
-    suspend fun receiveKick(groupId: String, actorId: String, me: String): Boolean {
-        val group = getGroupById(groupId) ?: return false
-        val target = getMember(groupId, me) ?: return false
-        if (group.isLeft || !GroupAuthority.canRestrict(group.ownerId, actorId, getMember(groupId, actorId), me, target)) return false
-        deleteMember(groupId, me)
-        markLeft(groupId)
-        return true
-    }
+    suspend fun receiveKick(groupId: String, actorId: String, me: String): Boolean =
+        applyBlockMutation(groupId, actorId, me, banned = true, eventAtMs = 0L, localNodeId = me)
 
     @Transaction
     suspend fun changeRestriction(groupId: String, actorId: String, targetId: String, packed: Long): Boolean {
@@ -441,6 +500,13 @@ interface GroupDao {
     @Query("SELECT * FROM group_members WHERE groupId = :groupId AND isBanned = 0 ORDER BY joinedAtMs ASC")
     fun observeMembers(groupId: String): Flow<List<GroupMemberEntity>>
 
+    /** Moderation view includes locally known bans so authorized admins can unban them. */
+    @Query("SELECT * FROM group_members WHERE groupId = :groupId ORDER BY joinedAtMs ASC")
+    fun observeModerationMembers(groupId: String): Flow<List<GroupMemberEntity>>
+
+    @Query("SELECT * FROM group_members WHERE groupId = :groupId ORDER BY joinedAtMs ASC")
+    suspend fun getModerationMembers(groupId: String): List<GroupMemberEntity>
+
     @Query("SELECT * FROM group_members WHERE groupId = :groupId AND isBanned = 0 ORDER BY joinedAtMs ASC")
     suspend fun getMembers(groupId: String): List<GroupMemberEntity>
 
@@ -500,8 +566,21 @@ interface GroupDao {
     )
     suspend fun searchMembers(groupId: String, query: String): List<GroupMemberEntity>
 
+    @Query(
+        "SELECT * FROM group_members WHERE groupId = :groupId AND " +
+            "(displayName LIKE '%' || :query || '%' OR nodeId LIKE '%' || :query || '%') " +
+            "ORDER BY displayName ASC"
+    )
+    suspend fun searchModerationMembers(groupId: String, query: String): List<GroupMemberEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMember(member: GroupMemberEntity)
+
+    @Query("SELECT * FROM group_block_mutations WHERE groupId = :groupId AND nodeId = :nodeId")
+    suspend fun getBlockMutation(groupId: String, nodeId: String): GroupBlockMutationEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putBlockMutation(mutation: GroupBlockMutationEntity)
 
     @Query("DELETE FROM group_members WHERE groupId = :groupId AND nodeId = :nodeId")
     suspend fun deleteMember(groupId: String, nodeId: String)

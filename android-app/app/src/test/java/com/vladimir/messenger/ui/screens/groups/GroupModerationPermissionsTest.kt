@@ -59,6 +59,35 @@ class GroupModerationPermissionsTest {
         assertFalse(channelPermissions.canRestrictAdmins)
     }
 
+    @Test fun deleteCapabilityIsExplicitForGroupsAndChannels() {
+        val masksWithoutDelete = listOf(
+            0L,
+            GroupPermissions.Admin.DEFAULT,
+            GroupPermissions.Admin.BAN_USERS,
+            GroupPermissions.storedAdminMask(0L),
+        )
+        for (mask in masksWithoutDelete) {
+            val admin = member(GroupRole.ADMIN, mask)
+            val group = GroupChatUiState(
+                group = summary("owner"), me = admin, canModerate = true,
+            ).moderationPermissions()
+            val channel = ChannelUiState(
+                channel = summary("owner"), members = listOf(admin), myId = admin.nodeId,
+                canModerate = true,
+            ).moderationPermissions()
+            assertFalse("group mask $mask", group.canModerate)
+            assertFalse("channel mask $mask", channel.canModerate)
+        }
+        val admin = member(GroupRole.ADMIN, GroupPermissions.Admin.DELETE_MESSAGES)
+        assertTrue(GroupChatUiState(
+            group = summary("owner"), me = admin, canModerate = true,
+        ).moderationPermissions().canModerate)
+        assertTrue(ChannelUiState(
+            channel = summary("owner"), members = listOf(admin), myId = admin.nodeId,
+            canModerate = true,
+        ).moderationPermissions().canModerate)
+    }
+
     @Test fun banPermissionAndOwnerIdentityAreSeparated() {
         val bannedAdmin = member(GroupRole.ADMIN, GroupPermissions.Admin.BAN_USERS, isBanned = true)
         val bannedPermissions = GroupChatUiState(
