@@ -81,6 +81,22 @@ class NotificationResultsTest(unittest.TestCase):
                      for i, (classname, name, _) in enumerate(self.all_cases())]
             self.assertEqual(1, self.run_report(cases))
 
+    def test_referral_and_score_cases_match_the_report_gate(self):
+        root = Path(__file__).resolve().parents[2] / "android-app/app/src/androidTest/java"
+        classes = (
+            "com.vladimir.messenger.data.referral.ReferralAttributionInstrumentedTest",
+            "com.vladimir.messenger.data.heartgame.HeartGameScoreInstrumentedTest",
+        )
+        for classname in classes:
+            source = (root / (classname.replace(".", "/") + ".kt")).read_text(encoding="utf-8")
+            methods = re.findall(r"@Test\s+fun\s+([A-Za-z_]\w*)\s*\(", source)
+            self.assertEqual(len(methods), len(set(methods)))
+            self.assertEqual(checker.EXPECTED[classname], set(methods))
+            for name in methods:
+                key = (classname, name)
+                self.assertEqual(1, self.run_report([case for case in self.all_cases() if case[:2] != key]))
+                self.assertEqual(1, self.run_report([(*case[:2], "<skipped/>") if case[:2] == key else case for case in self.all_cases()]))
+
     def test_push_source_cases_match_the_report_gate(self):
         tests = Path(__file__).resolve().parents[2] / "android-app/app/src/androidTest/java/com/vladimir/messenger/data/push"
         for name, classname in (("FcmTokenJournalInstrumentedTest", checker.FCM_JOURNAL_CLASS),

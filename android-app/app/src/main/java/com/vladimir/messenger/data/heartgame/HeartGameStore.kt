@@ -90,10 +90,15 @@ object HeartGameStore {
     suspend fun catchHeart(context: Context, id: String, ticket: Long): Boolean = withContext(Dispatchers.IO) {
         lock.withLock {
             if (ownId() != id || !enabled(context, id) || !policy.claim(ticket, SystemClock.elapsedRealtime())) return@withLock false
-            val current = score(context, id)
-            if (current >= HeartGamePolicy.MAX_SCORE) return@withLock false
-            prefs(context, id).edit().putLong(SCORE_KEY, current + 1).commit().also { if (it) changes.value++ }
+            incrementCaughtScore(context, id)
         }
+    }
+
+    /** Serialize caught hearts with referral-bonus writes to the same score. */
+    internal fun incrementCaughtScore(context: Context, id: String): Boolean = synchronized(scoreLock) {
+        val current = score(context, id)
+        if (current >= HeartGamePolicy.MAX_SCORE) return@synchronized false
+        prefs(context, id).edit().putLong(SCORE_KEY, current + 1).commit().also { if (it) changes.value++ }
     }
     // Bounded to 500 signed rows, names are part of the signed self-report.
     private val boards = mutableMapOf<String, List<HeartGameWire.Entry>>()

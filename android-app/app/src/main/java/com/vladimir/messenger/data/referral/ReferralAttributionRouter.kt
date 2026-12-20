@@ -113,23 +113,19 @@ class ReferralAttributionRouter @Inject constructor(
         )
         when (decision) {
             is ReferralCreditPolicy.Decision.Credit -> {
-                // Порядок важен: сначала отметка о зачислении, потом счётчик.
-                // Если сделать наоборот, сбой между двумя записями позволил бы
-                // одному и тому же пакету поднять счётчик дважды.
-                val fresh = ReferralAttributionStore.markCredited(app, decision.inviteeNodeId)
-                if (fresh) {
-                    val total = ReferralRankStore.creditQualifiedDirect(app)
+                val total = ReferralRankStore.creditInvitee(app, decision.inviteeNodeId)
+                if (total != null) {
                     // Одна подтверждённая атрибуция даёт игре ровно 1 000
                     // сердечек. Синхронизация идемпотентна и также чинит
                     // состояние после сбоя между двумя хранилищами.
                     HeartGameStore.synchronizeReferralBonuses(
                         app,
                         HeartGameStore.ownId(),
-                        ReferralRankStore.earnedDirectCount(app),
+                        total,
                     )
                     Log.i(TAG, "referral credited from ${decision.inviteeNodeId}, qualifiedInvites=$total")
                 } else {
-                    Log.i(TAG, "referral from ${decision.inviteeNodeId} already recorded")
+                    Log.i(TAG, "referral from ${decision.inviteeNodeId} duplicate or not persisted")
                 }
             }
 

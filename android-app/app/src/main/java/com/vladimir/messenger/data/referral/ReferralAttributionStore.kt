@@ -26,6 +26,7 @@ object ReferralAttributionStore {
     private const val INVITER_PREFIX = "inviter_for_"
     private const val TOKEN_PREFIX = "token_for_"
     private const val SENT_KEY = "attributed_contacts_v1"
+    private const val TOTAL_KEY = "credited_total_v2"
     private const val CREDITED_KEY = "credited_invitees_v1"
 
     /**
@@ -126,24 +127,31 @@ object ReferralAttributionStore {
         return stored.mapNotNull { ReferralWire.canonicalNodeId(it) }.toSet()
     }
 
-    /**
-     * Отметить приглашённого зачисленным.
-     *
-     * @return true только если запись новая — именно это значит, что счётчик
-     *   нужно увеличить. Повторный вызов для того же узла даёт false.
-     */
+    // Старый клиент мог завершиться после записи ID, но до увеличения счётчика.
+    // Это два представления одних приглашений, поэтому берём максимум, не сумму.
     @Synchronized
-    fun markCredited(context: Context, inviteeNodeId: String): Boolean =
-        markCreditedIn(context, PREFS_NAME, inviteeNodeId)
+    internal fun totalIn(context: Context, prefsName: String, legacy: Int): Int {
+        requireAllowedStore(prefsName)
+        val prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val recorded = if (prefs.contains(TOTAL_KEY)) prefs.getInt(TOTAL_KEY, 0)
+            else creditedInviteesIn(context, prefsName).size
+        return maxOf(legacy, recorded).coerceIn(0, ReferralRankStore.MAX_SUPPORTED_COUNT)
+    }
 
     @Synchronized
-    internal fun markCreditedIn(context: Context, prefsName: String, inviteeNodeId: String): Boolean {
+    internal fun markCreditedIn(
+        context: Context, prefsName: String, inviteeNodeId: String, legacy: Int = 0,
+    ): Boolean {
         requireAllowedStore(prefsName)
         val invitee = ReferralWire.canonicalNodeId(inviteeNodeId) ?: return false
-        val prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-        val existing = prefs.getStringSet(CREDITED_KEY, emptySet()) ?: emptySet()
-        if (existing.any { it.equals(invitee, ignoreCase = true) }) return false
-        return addToSet(context, prefsName, CREDITED_KEY, invitee)
+        val updated = LinkedHashSet(creditedInviteesIn(context, prefsName))
+        if (!updated.add(invitee)) return false
+        while (updated.size > MAX_TRACKED) updated.remove(updated.first())
+        val next = (totalIn(context, prefsName, legacy) + 1)
+            .coerceAtMost(ReferralRankStore.MAX_SUPPORTED_COUNT)
+        // Единственная фиксация: после перезапуска видны либо оба значения, либо ни одно.
+        return context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+            .edit().putStringSet(CREDITED_KEY, updated).putInt(TOTAL_KEY, next).commit()
     }
 
     /** Запомнить последний отказ — для отчёта на телефоне, не для логики. */
