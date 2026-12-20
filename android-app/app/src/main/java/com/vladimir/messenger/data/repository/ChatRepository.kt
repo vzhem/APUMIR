@@ -170,58 +170,44 @@ class ChatRepository @Inject constructor(
             }
             val wireContent = TextColorWire.wrap(content, textColor, senderNameColor)
 
+            val chat = chatDao.getChatById(chatId)
+            val actualRecipientId = OutboxRecipient.normalize(recipientId.ifBlank { chat?.contactId.orEmpty() })
+            if (actualRecipientId.isBlank()) return Result.failure(IllegalArgumentException(context.getString(com.vladimir.messenger.R.string.cd_recipient_missing)))
+
             // р226: это устройство - зеркало и активный партнёр в сети.
             // Шифросессия у узла одна, поэтому отправляет партнёр, а строка
             // остаётся здесь как PENDING до его эха «отправлено».
             if (!fromMirror) {
                 val mirrorChannel = MirrorHub.routeOutgoing()
                 if (mirrorChannel != null) {
-                    val mirrorChat = chatDao.getChatById(chatId)
-                    val mirrorRecipient = if (recipientId.isNotBlank()) recipientId else mirrorChat?.contactId ?: ""
-                    if (mirrorRecipient.isNotBlank()) {
-                        val mirrorEntity = outgoingTextRow(
-                            messageId, chatId, mirrorRecipient, content, timestamp, reply, textColor, senderNameColor,
+                    val mirrorEntity = outgoingTextRow(
+                        messageId, chatId, actualRecipientId, content, timestamp, reply, textColor, senderNameColor,
+                    )
+                    messageDao.insertMessage(mirrorEntity)
+                    OperationalDiagnostics.tracker.persisted(messageId)
+                    chatDao.updateLastMessage(chatId, com.vladimir.messenger.util.ChatPreviews.human(content) ?: content, timestamp)
+                    val offered = mirrorChannel.publishOutgoing(
+                        MirrorRow(
+                            id = messageId, chatId = chatId, contactName = chat?.contactName ?: "",
+                            senderId = "self", content = content, timestamp = timestamp,
+                            mine = true, recipientId = actualRecipientId, status = MessageStatus.PENDING.name,
+                            replyToId = reply?.messageId.orEmpty(),
+                            replyAuthor = reply?.author.orEmpty(),
+                            replyText = reply?.let { DirectReplyWire.preview(it.text) }.orEmpty(),
+                            textColor = textColor,
+                            senderNameColor = senderNameColor,
                         )
-                        messageDao.insertMessage(mirrorEntity)
-                        OperationalDiagnostics.tracker.persisted(messageId)
-                        chatDao.updateLastMessage(chatId, com.vladimir.messenger.util.ChatPreviews.human(content) ?: content, timestamp)
-                        val offered = mirrorChannel.publishOutgoing(
-                            MirrorRow(
-                                id = messageId, chatId = chatId, contactName = mirrorChat?.contactName ?: "",
-                                senderId = "self", content = content, timestamp = timestamp,
-                                mine = true, recipientId = mirrorRecipient, status = MessageStatus.PENDING.name,
-                                replyToId = reply?.messageId.orEmpty(),
-                                replyAuthor = reply?.author.orEmpty(),
-                                replyText = reply?.let { DirectReplyWire.preview(it.text) }.orEmpty(),
-                                textColor = textColor,
-                                senderNameColor = senderNameColor,
-                            )
-                        )
-                        if (offered) {
-                            Log.i(TAG, "🪞 sent via mirror partner: $messageId")
-                            com.vladimir.messenger.data.diagnostics.TransferDiagnostics
-                                .noteMessageOutgoing()
-                            return Result.success(mirrorEntity.toDomain())
-                        }
-                        // Партнёр мигнул в момент отправки: строка останется
-                        // PENDING и уйдёт обычным путём, когда это устройство
-                        // само станет активным (насос р179).
+                    )
+                    if (offered) {
+                        Log.i(TAG, "🪞 sent via mirror partner: $messageId")
+                        com.vladimir.messenger.data.diagnostics.TransferDiagnostics
+                            .noteMessageOutgoing()
                     }
+                    // A failed offer is still durable. Never REPLACE the row or
+                    // send on a second session: the mirror/local pumps own retry.
+                    return Result.success(mirrorEntity.afterSend(messageDao::getMessageById).toDomain())
                 }
             }
-
-            // ШАГ 1: Определить recipientId
-            val chat = chatDao.getChatById(chatId)
-            val rawId = if (recipientId.isBlank()) chat?.contactId ?: "" else recipientId
-            
-            
-        val actualRecipientId = when {
-            rawId.startsWith("pk_") -> rawId
-            rawId.contains("node=pk_") -> "pk_" + rawId.substringAfter("node=pk_").substringBefore("&")
-            else -> rawId
-        }
-        // Раунд 183: роспись отправки только в debug-сборке.
-        if (com.vladimir.messenger.BuildConfig.DEBUG) Log.i(TAG, "📨 ROUTING: chatId=$chatId '$recipientId' -> '$actualRecipientId'")
 
             // ШАГ 2: Создать entity с recipientId
             val entity = outgoingTextRow(
@@ -245,26 +231,17 @@ class ChatRepository @Inject constructor(
             OperationalDiagnostics.tracker.persisted(messageId)
 
             // ШАГ 3: Rust owns direct QUIC and the bounded persistent MQTT/mesh offline path.
-            val sentDirectly = if (actualRecipientId.isNotBlank()) {
-                Log.i(TAG, "🚀 SENDING via Rust: messageId=$messageId recipient=$actualRecipientId")
-                // В IO: вызов ядра блокирующий (QUIC до 10 с), а сюда приходят
-                // из viewModelScope, то есть с главного потока.
-                if (fromMirror) automaticOutboxSender.send(messageId, chatId, actualRecipientId, wireContent)
+            val sentDirectly = if (fromMirror) {
+                automaticOutboxSender.send(messageId, chatId, actualRecipientId, wireContent)
                     ?: return Result.failure(IllegalStateException("Mirror send suppressed"))
-                else sendViaRust(messageId, chatId, actualRecipientId, wireContent)
-            } else {
-                Log.w(TAG, "❌ sendMessage: recipient id is blank for chatId=$chatId")
-                false
-            }
-
-            Log.i(TAG, "sendMessage direct=$sentDirectly messageId=$messageId recipient=$actualRecipientId")
+            } else sendViaRust(messageId, chatId, actualRecipientId, wireContent)
 
             // Personal chat, ordinary attempt did not get through: ask the push
             // service to wake that phone, so it comes back on its own and looks
             // for what arrived. Only 1:1 - groups, channels and other sections
             // keep their current behaviour until waking is proven on real phones.
             // Fire-and-forget: it cannot change the result above or the status.
-            if (!sentDirectly && actualRecipientId.isNotBlank()) {
+            if (!sentDirectly) {
                 wakeCorrespondentIfUnreachable(context, actualRecipientId, sentDirectly)
             }
 
@@ -279,7 +256,7 @@ class ChatRepository @Inject constructor(
                 // отложенное до сети — это ещё не отправка, и путать их нельзя.
                 com.vladimir.messenger.data.diagnostics.TransferDiagnostics
                     .noteMessageOutgoing()
-            } else if (actualRecipientId.isNotBlank()) {
+            } else {
                 // No transport confirmed delivery. Room remains the phone-owned persistent outbox;
                 // Rust may also retain the compatible relay in its bounded mesh queue. Until a
                 // recipient receipt arrives this is queued, never SENT. Keep the update guarded
@@ -311,7 +288,7 @@ class ChatRepository @Inject constructor(
             }
 
             if (reply != null) replySidecar.send(messageId, chatId, actualRecipientId, reply)
-            Result.success(entity.toDomain())
+            Result.success(entity.afterSend(messageDao::getMessageById).toDomain())
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (e: Exception) {
@@ -354,7 +331,7 @@ class ChatRepository @Inject constructor(
             ?.takeIf { it.isFromMe && it.chatId == snapshot.chatId && it.recipientId == snapshot.recipientId &&
                 (!fromMirror || it.content == snapshot.content) }
             ?: return Result.failure(IllegalStateException(context.getString(com.vladimir.messenger.R.string.cdv_retry_message_unavailable)))
-        if (original.status !in setOf(
+        if (!original.isPersonalRetryBody() || original.status !in setOf(
                 MessageStatus.PENDING.name, MessageStatus.QUEUED_OFFLINE.name,
                 MessageStatus.SENT.name, MessageStatus.FAILED.name,
             )
@@ -395,7 +372,7 @@ class ChatRepository @Inject constructor(
                     MessageChannel.STORE_FORWARD.name,
                 )
                 return Result.success(
-                    (messageDao.getMessageById(original.id) ?: original).toDomain(),
+                    original.afterSend(messageDao::getMessageById).toDomain(),
                 )
             }
         }
@@ -417,7 +394,7 @@ class ChatRepository @Inject constructor(
             com.vladimir.messenger.data.diagnostics.TransferDiagnostics.noteMessageQueuedOffline()
         }
         // Return the delivery/READ status if an ACK raced this retry.
-        val updated = messageDao.getMessageById(original.id) ?: original
+        val updated = original.afterSend(messageDao::getMessageById)
         mirrorEcho.publish(original.id, original.chatId, recipientId)
         return Result.success(updated.toDomain())
     }

@@ -21,3 +21,18 @@ internal object OutboxRecipient {
         }
     }
 }
+
+/** Recheck the live row, not just the page snapshot, before any direct retry. */
+internal fun MessageEntity.isPersonalRetryBody(): Boolean =
+    isFromMe && channel != "GROUP" && topicId.isNullOrBlank() && !id.startsWith("deferred_") &&
+        !content.startsWith("APUSTORY1|") && !com.vladimir.messenger.util.ChatPreviews.isServicePacket(content)
+
+/** A failed status refresh must not turn an accepted send into a second user send. */
+internal suspend fun MessageEntity.afterSend(find: suspend (String) -> MessageEntity?): MessageEntity = try {
+    find(id)?.takeIf { it.isFromMe && it.chatId == chatId && it.recipientId == recipientId } ?: this
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    android.util.Log.w("OutboxRecipient", "Post-send status refresh failed: ${error.javaClass.simpleName}")
+    this
+}

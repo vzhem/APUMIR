@@ -1276,6 +1276,7 @@
     <string name="cd_pin_failed">Не удалось изменить закреп</string>
     <string name="cd_msg_not_found">Сообщение не найдено</string>
     <string name="cd_send_error">Ошибка отправки: %1$s</string>
+    <string name="cd_recipient_missing">Не удалось определить получателя</string>
     <string name="cd_share_chooser">Поделиться</string>
     <string name="cd_share_failed">Не удалось поделиться</string>
     <string name="cd_file_not_sent2">Файл не отправлен: %1$s</string>

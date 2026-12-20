@@ -103,7 +103,7 @@ internal class PeerOutboxRetry(
         // chat contact for a different, nonblank saved recipient.
         val row = try {
             val current = loadCurrent(snapshot.id) ?: return false
-            if (!current.isFromMe || current.status !in RETRYABLE ||
+            if (!current.isPersonalRetryBody() || current.status !in RETRYABLE ||
                 (pendingOnly && current.status == MessageStatus.SENT.name)
             ) return false
             val contact = if (current.recipientId.isBlank()) chatContact(current.chatId) else null

@@ -1183,6 +1183,7 @@
     <string name="cd_pin_failed">Couldn’t change the pin</string>
     <string name="cd_msg_not_found">Message not found</string>
     <string name="cd_send_error">Send error: %1$s</string>
+    <string name="cd_recipient_missing">Could not determine the recipient</string>
     <string name="cd_share_chooser">Share</string>
     <string name="cd_share_failed">Couldn’t share</string>
     <string name="cd_file_not_sent2">File not sent: %1$s</string>

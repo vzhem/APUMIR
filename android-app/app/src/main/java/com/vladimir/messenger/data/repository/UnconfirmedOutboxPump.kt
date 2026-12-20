@@ -62,15 +62,13 @@ internal class UnconfirmedOutboxPump(
                     // An app ACK/read or deletion can race the database scan.
                     // Never resend a row already known to be terminal.
                     val current = messages.getMessageById(row.id)
-                    if (current == null || !current.isFromMe || current.status != MessageStatus.SENT.name ||
-                        current.channel == "GROUP" || !current.topicId.isNullOrBlank() ||
-                        current.id.startsWith("deferred_") || current.content.startsWith("APUGIFREF1|") ||
-                        ChatPreviews.isServicePacket(current.content) || current.content.startsWith("APUSTORY1|")
+                    if (current == null || !current.isPersonalRetryBody() ||
+                        current.status != MessageStatus.SENT.name || current.content.startsWith("APUGIFREF1|")
                     ) {
                         null
                     } else {
                         val peer = OutboxRecipient.forMessage(current, chats.getChatById(current.chatId)?.contactId)
-                        if (!peer.startsWith("pk_") || mirrorIsActive()) false
+                        if (!peer.startsWith("pk_") || mirrorIsActive()) null
                         else {
                             // The row has been unconfirmed for at least one sweep:
                             // the other phone is very likely asleep. Ask the push
