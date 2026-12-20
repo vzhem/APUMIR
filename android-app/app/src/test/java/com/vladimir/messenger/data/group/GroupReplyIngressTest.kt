@@ -116,6 +116,33 @@ class GroupReplyIngressTest {
         assertEquals(1, attempts)
     }
 
+    @Test fun repliesRequireAnActiveSenderAndBufferedRepliesAreDroppedAfterBan() = runBlocking {
+        var active = true
+        var parent: String? = null
+        var applications = 0
+        val ingress = GroupReplyIngress(
+            localId = { "owner" },
+            isMember = { _, _ -> true },
+            parentGroup = { parent },
+            apply = { _, _, _ -> applications++ },
+            capacity = 20,
+            ttlMs = 1000,
+            clock = { 0 },
+            isActiveSender = { _, sender -> sender == "author" && active },
+        )
+
+        ingress.receive("unknown", valid)
+        ingress.receive("author", valid)
+        active = false
+        parent = "group"
+        ingress.parentInserted("group", "message")
+        assertEquals(0, applications)
+
+        active = true
+        ingress.receive("author", valid)
+        assertEquals(1, applications)
+    }
+
     @Test fun identityChangeDuringReceiveDoesNotBufferForTheOldOwner() = runBlocking {
         var owner = "owner-a"
         var phase = "membership"

@@ -30,6 +30,7 @@ import com.vladimir.messenger.ui.components.ApuBubbleAccentColor
 import com.vladimir.messenger.ui.components.ApuAntiRatingInlineBadge
 import com.vladimir.messenger.ui.components.ApuCircleCheckIndicator
 import com.vladimir.messenger.ui.components.ApuMessageModerationDialog
+import com.vladimir.messenger.ui.screens.groups.moderationPermissions
 import com.vladimir.messenger.ui.components.ApuSettingsDangerColor
 import com.vladimir.messenger.ui.components.ApuSettingsDivider
 import com.vladimir.messenger.ui.components.ApuTextAction
@@ -152,9 +153,10 @@ fun ChannelScreen(
     val canChangeSharedWallpaper = uiState.channel?.let { channel ->
         uiState.members.firstOrNull { it.isMe }?.let { me ->
             com.vladimir.messenger.data.group.GroupWallpaper.canChange(
+                groupOwnerId = channel.ownerId,
+                actorId = me.nodeId,
                 role = me.role,
                 permissions = me.permissions,
-                memberMask = channel.memberPermissions,
                 banned = me.isBanned,
             )
         }
@@ -479,9 +481,8 @@ fun ChannelScreen(
                         authorId = targetAuthorId,
                         authorName = targetAuthorName,
                         isAuthorMe = isAuthorMe,
-                        isAuthorOwner = isAuthorOwner,
-                        canModerate = uiState.canModerate,
-                        canDeleteForAll = uiState.canModerate || isAuthorMe,
+                        authorRole = if (isAuthorOwner) com.vladimir.messenger.data.group.GroupRole.OWNER else targetMember?.role.orEmpty(),
+                        permissions = uiState.moderationPermissions(),
                         authorMessageCount = authorMsgCount,
                         authorAntiCount = uiState.antiRatings[targetAuthorId] ?: 0,
                         authorAntiWarning = uiState.antiWarnings.containsKey(targetAuthorId),

@@ -9,7 +9,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupRepository
-import com.vladimir.messenger.data.group.GroupRole
 import com.vladimir.messenger.data.group.GroupSummary
 import com.vladimir.messenger.data.group.MemberSummary
 import com.vladimir.messenger.domain.model.Chat
@@ -250,10 +249,11 @@ class GroupChatViewModel @Inject constructor(
         // Видео и опросы открываются отдельно от остальных вложений.
         val byVideoRank = FeatureRankPolicy.isAllowed(qualified, RankCapability.SEND_VIDEO)
         val byPollRank = FeatureRankPolicy.isAllowed(qualified, RankCapability.CREATE_POLL)
-        val role = me?.role ?: GroupRole.MEMBER
         val mask = group?.memberPermissions?.takeIf { it != 0L } ?: GroupPermissions.Member.DEFAULT
-        val byGroup = GroupRole.isAdminOrOwner(role) ||
-            (me?.isBanned != true && GroupPermissions.has(mask, GroupPermissions.Member.SEND_MEDIA))
+        val activeActor = group != null && !group.isLeft && me != null && !me.isBanned
+        val admin = groupActorIsActiveOwnerOrAdmin(group?.ownerId, me)
+        val byGroup = activeActor && (admin || GroupPermissions.has(mask, GroupPermissions.Member.SEND_MEDIA))
+        val canPollByGroup = activeActor && (admin || GroupPermissions.has(mask, GroupPermissions.Member.SEND_POLLS))
         val hint = when {
             !byRank -> RankEntitlementText.locked(appContext, qualified, RankCapability.SEND_PHOTO)
             !byGroup -> appContext.getString(R.string.gc_files_forbidden)
@@ -269,9 +269,9 @@ class GroupChatViewModel @Inject constructor(
                 } else {
                     RankEntitlementText.locked(appContext, qualified, RankCapability.SEND_VIDEO)
                 },
-                canCreatePoll = byPollRank && byGroup,
+                canCreatePoll = byPollRank && canPollByGroup,
                 pollLockedHint = if (byPollRank) {
-                    if (byGroup) "" else appContext.getString(R.string.gc_files_forbidden)
+                    if (canPollByGroup) "" else appContext.getString(R.string.gc_polls_forbidden)
                 } else {
                     RankEntitlementText.locked(appContext, qualified, RankCapability.CREATE_POLL)
                 },
@@ -1106,15 +1106,15 @@ class GroupChatViewModel @Inject constructor(
             groupRepository.observeMembers(groupId).collect { members ->
                 val me = members.firstOrNull { it.isMe }
                 _uiState.update { state ->
-                    val role = me?.role ?: GroupRole.MEMBER
-                    val perms = me?.permissions ?: 0L
-                    val isOwner = state.group?.ownerId != null && state.group.ownerId == me?.nodeId
                     state.copy(
                         members = members,
                         me = me,
-                        canPin = GroupPermissions.canPinMessages(role, perms),
-                        canManageTopics = GroupPermissions.canManageTopics(role, perms),
-                        canModerate = isOwner || GroupPermissions.canModerateMessages(role, perms),
+                        canPin = state.group?.takeUnless { it.isLeft }
+                            ?.let { groupActorCanPin(it.ownerId, me) } == true,
+                        canManageTopics = state.group?.takeUnless { it.isLeft }
+                            ?.let { groupActorCanManageTopics(it.ownerId, me) } == true,
+                        canModerate = state.group?.takeUnless { it.isLeft }
+                            ?.let { groupActorCanModerateMessages(it.ownerId, me) } == true,
                     )
                 }
                 refreshAttachRights(me, _uiState.value.group)

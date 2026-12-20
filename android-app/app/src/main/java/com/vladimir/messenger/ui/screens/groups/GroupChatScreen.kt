@@ -212,16 +212,7 @@ fun GroupChatScreen(
     androidx.compose.runtime.LaunchedEffect(uiState.group?.id) {
         if (uiState.group != null) viewModel.refreshConversationWallpaper()
     }
-    val canChangeSharedWallpaper = uiState.group?.let { group ->
-        uiState.me?.let { me ->
-            com.vladimir.messenger.data.group.GroupWallpaper.canChange(
-                role = me.role,
-                permissions = me.permissions,
-                memberMask = group.memberPermissions,
-                banned = me.isBanned,
-            )
-        }
-    } == true
+    val canChangeSharedWallpaper = groupActorCanChangeWallpaper(uiState.group, uiState.me)
     if (showWallpaper) com.vladimir.messenger.ui.components.ConversationWallpaperDialog(
         scope = "group:${uiState.groupId}", shared = uiState.group?.wallpaper,
         onSetShared = if (canChangeSharedWallpaper)
@@ -311,9 +302,7 @@ fun GroupChatScreen(
     val joinRequests by viewModel.joinRequests.collectAsStateWithLifecycle()
     var showRequestsSheet by remember { mutableStateOf(false) }
     var requestQuery by remember { mutableStateOf("") }
-    val canDecideRequests = uiState.me?.let {
-        com.vladimir.messenger.data.group.GroupRole.isAdminOrOwner(it.role)
-    } == true
+    val canDecideRequests = groupActorIsActiveOwnerOrAdmin(uiState.group?.ownerId, uiState.me)
     // Администраторы видят состав даже при закрытом списке участников.
     val iAmGroupAdmin = canDecideRequests
     // Красная кнопка SOS: видна, когда группа её не скрыла и этому участнику
@@ -321,11 +310,7 @@ fun GroupChatScreen(
     // нет. Во время паузы от повторов кнопка показывает обратный отсчёт.
     val sosGroup = uiState.group
     val sosMe = uiState.me
-    val showSosButton = sosGroup != null && sosMe != null && !sosGroup.isChannel &&
-        sosGroup.sosEnabled &&
-        com.vladimir.messenger.data.group.GroupSos.canPress(
-            sosMe.role, sosGroup.sosPressRole, sosMe.isBanned,
-        )
+    val showSosButton = groupActorCanPressSos(sosGroup, sosMe)
     val sosWaitSeconds = (uiState.sosCooldownMs + 999L) / 1000L
     // Каталог GIF (кнопка «GIF» у скрепки).
     var showGifCatalog by remember { mutableStateOf(false) }
@@ -442,9 +427,8 @@ fun GroupChatScreen(
             authorId = targetAuthorId,
             authorName = targetAuthorName,
             isAuthorMe = isAuthorMe,
-            isAuthorOwner = isAuthorOwner,
-            canModerate = uiState.canModerate,
-            canDeleteForAll = uiState.canModerate || isAuthorMe,
+            authorRole = if (isAuthorOwner) com.vladimir.messenger.data.group.GroupRole.OWNER else targetMember?.role.orEmpty(),
+            permissions = uiState.moderationPermissions(),
             authorMessageCount = authorMsgCount,
             authorAntiCount = uiState.antiRatings[targetAuthorId] ?: 0,
             authorAntiWarning = uiState.antiWarnings.containsKey(targetAuthorId),
@@ -1344,9 +1328,11 @@ fun GroupChatScreen(
                 val quietSchedule = remember(uiState.group?.quietHours) {
                     com.vladimir.messenger.data.group.GroupQuietSchedule.decode(uiState.group?.quietHours.orEmpty())
                 }
-                val quietBlocked by produceState(false, quietSchedule, uiState.me?.role) {
+                val quietBlocked by produceState(
+                    false, quietSchedule, uiState.group?.ownerId, uiState.me,
+                ) {
                     while (true) {
-                        value = !com.vladimir.messenger.data.group.GroupRole.isAdminOrOwner(uiState.me?.role.orEmpty()) &&
+                        value = !groupActorIsActiveOwnerOrAdmin(uiState.group?.ownerId, uiState.me) &&
                             quietSchedule?.blocks(System.currentTimeMillis()) == true
                         kotlinx.coroutines.delay(1_000)
                     }
@@ -1610,7 +1596,10 @@ fun GroupChatScreen(
                 // что приложение «не пускает» без причины.
                 if (uiState.slowModeSeconds > 0) {
                     Text(
-                        slowModeHint(uiState.slowModeSeconds, uiState.me?.role),
+                        slowModeHint(
+                            uiState.slowModeSeconds,
+                            groupActorIsActiveOwnerOrAdmin(uiState.group?.ownerId, uiState.me),
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = ApuBubbleMutedColor,
                         modifier = Modifier.padding(start = 6.dp, top = 2.dp),
@@ -2758,7 +2747,7 @@ private fun groupTypingLabel(names: List<String>): String = when (names.size) {
  * должен понимать, почему «Отправить» не нажимается.
  */
 @Composable
-private fun slowModeHint(seconds: Int, role: String?): String {
+private fun slowModeHint(seconds: Int, isAdmin: Boolean): String {
     val label = when (seconds) {
         10 -> stringResource(R.string.pause_10s)
         30 -> stringResource(R.string.pause_30s)
@@ -2767,7 +2756,7 @@ private fun slowModeHint(seconds: Int, role: String?): String {
         900 -> stringResource(R.string.pause_15m)
         else -> stringResource(R.string.pause_secs, seconds)
     }
-    return if (com.vladimir.messenger.data.group.GroupRole.isAdminOrOwner(role.orEmpty())) {
+    return if (isAdmin) {
         stringResource(R.string.gc_slow_admin, label)
     } else {
         stringResource(R.string.gc_slow_member, label)

@@ -56,7 +56,8 @@ import com.vladimir.messenger.ui.components.apuVipNameStyle
  */
 @Composable
 internal fun MembersTab(
-    isAdmin: Boolean,
+    isOwner: Boolean,
+    allMembers: List<MemberSummary>,
     members: List<MemberSummary>,
     /** Узлы-элита: кольцо и знак VIP у участников. */
     vipNodeIds: Set<String>,
@@ -73,13 +74,16 @@ internal fun MembersTab(
      */
     lastResyncLabel: String? = null,
 ) {
+    val canResync = isOwner || allMembers.any {
+        it.isMe && !it.isBanned && it.role == GroupRole.ADMIN
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         // Досылка «карточка группы, темы и состав» идёт сама (GroupInfoResync):
         // адресно по просьбе участника и тихими проходами не чаще раза в
         // несколько часов. Кнопка осталась для «надо прямо сейчас», а подпись
         // под ней показывает, что автоматика уже сделала. Обычному участнику
         // этот блок не показываем: рассылка - дело администратора.
-        if (isAdmin) {
+        if (canResync) {
             ApuBubble(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                 ApuPremiumButton(label = stringResource(R.string.admin_resync), onClick = onResync, style = DiagnosticsActionStyle.GLASS)
                 if (lastResyncLabel != null) {
@@ -100,7 +104,8 @@ internal fun MembersTab(
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
             items(members, key = { it.nodeId }) { member ->
                 MemberRow(
-                    isAdmin = isAdmin,
+                    isOwner = isOwner,
+                    allMembers = allMembers,
                     member = member,
                     vip = member.nodeId.lowercase() in vipNodeIds,
                     onToggleAdmin = { onToggleAdmin(member.nodeId, member.role != GroupRole.ADMIN) },
@@ -115,7 +120,8 @@ internal fun MembersTab(
 
 @Composable
 internal fun MemberRow(
-    isAdmin: Boolean,
+    isOwner: Boolean,
+    allMembers: List<MemberSummary>,
     member: MemberSummary,
     /** Участник из элиты: кольцо вокруг аватарки и знак VIP у имени. */
     vip: Boolean = false,
@@ -180,29 +186,39 @@ internal fun MemberRow(
                     )
                 }
             }
-            // Управление участниками видно только администраторам:
-            // обычный участник не должен видеть чужие «Права» и «Исключить».
-            if (isAdmin && !member.isMe && member.role != GroupRole.OWNER) {
+            val canManageAdmin = if (member.role == GroupRole.ADMIN) {
+                GroupAdminPolicy.canEditAdmin(isOwner, allMembers, member)
+            } else {
+                GroupAdminPolicy.canPromoteMember(isOwner, allMembers, member)
+            }
+            val canRestrict = GroupAdminPolicy.canRestrictMember(isOwner, allMembers, member)
+            if (canManageAdmin || canRestrict) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 ) {
-                    ApuPremiumButton(
-                        label = stringResource(R.string.admin_perms),
-                        onClick = { expanded = !expanded },
-                        style = DiagnosticsActionStyle.GLASS,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ApuPremiumButton(
-                        label = stringResource(R.string.admin_exclude),
-                        onClick = onBlock,
-                        style = DiagnosticsActionStyle.DANGER,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (canManageAdmin) {
+                        ApuPremiumButton(
+                            label = stringResource(R.string.admin_perms),
+                            onClick = { expanded = !expanded },
+                            style = DiagnosticsActionStyle.GLASS,
+                            modifier = if (canRestrict) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (canRestrict) {
+                        ApuPremiumButton(
+                            label = stringResource(R.string.admin_exclude),
+                            onClick = onBlock,
+                            style = DiagnosticsActionStyle.DANGER,
+                            modifier = if (canManageAdmin) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
 
-            if (expanded && member.role == GroupRole.ADMIN) {
+            if (expanded && member.role == GroupRole.ADMIN &&
+                GroupAdminPolicy.canEditAdmin(isOwner, allMembers, member)
+            ) {
                 ApuSettingsDivider(startPadding = 16.dp)
                 Text(stringResource(R.string.admin_perms_title), style = MaterialTheme.typography.labelLarge)
                 GroupPermissions.Admin.entries.forEach { entry ->
@@ -217,14 +233,17 @@ internal fun MemberRow(
                         }
                         ApuPremiumSwitch(
                             checked = GroupPermissions.has(member.permissions, entry.flag),
+                            enabled = GroupAdminPolicy.canTogglePermission(isOwner, allMembers, member, entry.flag),
                             onCheckedChange = { onTogglePermission(entry.flag, it) },
                         )
                     }
                 }
-            } else if (expanded) {
+            } else if (expanded && member.role == GroupRole.MEMBER &&
+                GroupAdminPolicy.canPromoteMember(isOwner, allMembers, member)
+            ) {
                 ApuSettingsDivider(startPadding = 16.dp)
                 ApuPremiumButton(
-                    label = if (member.role == GroupRole.ADMIN) stringResource(R.string.admin_remove_admin) else stringResource(R.string.admin_make_admin),
+                    label = stringResource(R.string.admin_make_admin),
                     onClick = onToggleAdmin,
                     style = DiagnosticsActionStyle.GLASS,
                     modifier = Modifier.fillMaxWidth(),

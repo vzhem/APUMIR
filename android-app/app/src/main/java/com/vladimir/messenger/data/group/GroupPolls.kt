@@ -55,11 +55,14 @@ internal class GroupPolls(
     suspend fun votePoll(groupId: String, pollId: String, choices: List<Int>): Result<Unit> {
         val dao = pollDao ?: return Result.failure(IllegalStateException("Опросы недоступны"))
         val me = nodeId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        groupDao.getGroupById(groupId)
+        val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (member.isBanned) return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, member.role, member.isBanned)) {
+            return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        }
         val poll = dao.getPoll(pollId)
             ?: return Result.failure(IllegalStateException("Опрос не найден"))
         if (poll.groupId != groupId) return Result.failure(IllegalStateException("Опрос из другой группы"))
@@ -94,14 +97,18 @@ internal class GroupPolls(
     suspend fun closePoll(groupId: String, pollId: String): Result<Unit> {
         val dao = pollDao ?: return Result.failure(IllegalStateException("Опросы недоступны"))
         val me = nodeId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        groupDao.getGroupById(groupId)
+        val group = groupDao.getGroupById(groupId)
             ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, member.role, member.isBanned)) {
+            return Result.failure(SecurityException("Вы ограничены в этой группе"))
+        }
         val poll = dao.getPoll(pollId)
             ?: return Result.failure(IllegalStateException("Опрос не найден"))
         if (poll.groupId != groupId) return Result.failure(IllegalStateException("Опрос из другой группы"))
-        val isAdmin = GroupRole.isAdminOrOwner(member.role)
+        val isAdmin = GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member.role, member.isBanned)
         if (!isAdmin && poll.creatorId != me) {
             return Result.failure(SecurityException("Закрыть опрос вправе его автор или администратор"))
         }
@@ -189,9 +196,16 @@ internal class GroupPolls(
         val me = nodeId().orEmpty()
         if (me.isBlank()) return
         val group = groupDao.getGroupById(packet.groupId) ?: return
-        if (groupDao.getMember(packet.groupId, me) == null) return
+        if (group.isLeft) return
+        val localMember = groupDao.getMember(packet.groupId, me) ?: return
+        if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, me, localMember.role, localMember.isBanned,
+            )) return
         val author = groupDao.getMember(packet.groupId, senderId)
-        val authorIsAdmin = author?.let { GroupRole.isAdminOrOwner(it.role) } == true
+        if (author?.isBanned == true || (author == null && senderId != group.ownerId)) return
+        val authorIsAdmin = GroupAuthority.isActiveOwnerOrAdmin(
+            group.ownerId, senderId, author?.role, author?.isBanned == true,
+        )
         // Право «Опросы» проверяем по автору: администраторы и владелец вне
         // общих ограничений участников (как с закрепами).
         if (!authorIsAdmin) {
@@ -226,14 +240,29 @@ internal class GroupPolls(
     suspend fun handlePollVote(senderId: String, packet: GroupWire.Packet.PollVote) {
         val dao = pollDao ?: return
         val me = nodeId().orEmpty()
-        if (me.isBlank()) return
-        if (groupDao.getMember(packet.groupId, me) == null) return
+        if (me.isBlank() || senderId.isBlank()) return
+        val group = groupDao.getGroupById(packet.groupId) ?: return
+        if (group.isLeft) return
+        val localMember = groupDao.getMember(packet.groupId, me) ?: return
+        if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, me, localMember.role, localMember.isBanned,
+            )) return
+        val voter = groupDao.getMember(packet.groupId, senderId)
+        if (!GroupAuthority.canVoteInPoll(
+                groupOwnerId = group.ownerId,
+                senderId = senderId,
+                declaredVoterId = packet.voterId,
+                senderRole = voter?.role,
+                isBanned = voter?.isBanned == true,
+            )) return
         val poll = dao.getPoll(packet.pollId) ?: return
-        if (poll.groupId != packet.groupId) return
-        if (poll.closed) return
+        if (poll.groupId != packet.groupId || poll.closed) return
         // В анонимный опрос имена не показываем, но храним: иначе нельзя
-        // отличить переголосование от нового участника.
-        val name = if (poll.anonymous) "" else packet.voterName
+        // отличить переголосование от нового участника. Имя берём из roster,
+        // а не из голосового пакета, где его мог подставить отправитель.
+        val name = if (poll.anonymous) "" else {
+            voter?.displayName?.takeIf { it.isNotBlank() } ?: "Участник " + senderId.takeLast(4)
+        }
         val size = GroupWire.decodeOptions(poll.optionsCsv).size
         val clean = if (poll.multiChoice) {
             packet.choices.distinct().filter { it in 0 until size }
@@ -243,7 +272,7 @@ internal class GroupPolls(
         dao.putVote(
             GroupPollVoteEntity(
                 pollId = packet.pollId,
-                voterId = packet.voterId,
+                voterId = senderId,
                 voterName = name,
                 choicesCsv = clean.joinToString(","),
                 atMs = clock(),
@@ -254,16 +283,23 @@ internal class GroupPolls(
     suspend fun handlePollClose(senderId: String, packet: GroupWire.Packet.PollClose) {
         val dao = pollDao ?: return
         val me = nodeId().orEmpty()
-        if (me.isBlank()) return
+        if (me.isBlank() || senderId.isBlank()) return
         val group = groupDao.getGroupById(packet.groupId) ?: return
-        if (groupDao.getMember(packet.groupId, me) == null) return
+        if (group.isLeft) return
+        val localMember = groupDao.getMember(packet.groupId, me) ?: return
+        if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, me, localMember.role, localMember.isBanned,
+            )) return
         val poll = dao.getPoll(packet.pollId) ?: return
         if (poll.groupId != packet.groupId) return
-        // Закрыть вправе автор опроса, владелец группы и администратор.
-        if (senderId != poll.creatorId && senderId != group.ownerId) {
-            val sender = groupDao.getMember(packet.groupId, senderId)
-            if (sender == null || !GroupRole.isAdminOrOwner(sender.role)) return
-        }
+        val sender = groupDao.getMember(packet.groupId, senderId)
+        if (!GroupAuthority.canClosePoll(
+                groupOwnerId = group.ownerId,
+                senderId = senderId,
+                senderRole = sender?.role,
+                pollCreatorId = poll.creatorId,
+                isBanned = sender?.isBanned == true,
+            )) return
         dao.closePoll(packet.pollId)
     }
 

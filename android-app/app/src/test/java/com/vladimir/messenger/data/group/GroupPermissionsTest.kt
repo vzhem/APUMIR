@@ -188,9 +188,22 @@ class GroupPermissionsTest {
     }
 
     @Test
+    fun adminAuthorityWireAcceptsOnlyLegacyOrExplicitZeroMarkerWithoutMixedHiddenBits() {
+        val marker = GroupPermissions.ADMIN_EXPLICIT_ZERO_MASK_FLAG
+        assertEquals(0L, GroupPermissions.validatedAdminAuthorityMask(0L))
+        assertEquals(GroupPermissions.Admin.DEFAULT,
+            GroupPermissions.validatedAdminAuthorityMask(GroupPermissions.Admin.DEFAULT))
+        assertEquals(marker, GroupPermissions.validatedAdminAuthorityMask(marker))
+        assertEquals(null, GroupPermissions.validatedAdminAuthorityMask(marker or GroupPermissions.Admin.CHANGE_INFO))
+        assertEquals(null, GroupPermissions.validatedAdminAuthorityMask(1L shl 30))
+    }
+
+    @Test
     fun ownerAndAdminsCanModerateMessagesAndIndividualRestrictionsApply() {
         assertTrue(GroupPermissions.canModerateMessages(GroupRole.OWNER, 0L))
-        assertTrue(GroupPermissions.canModerateMessages(GroupRole.ADMIN, 0L))
+        assertTrue("zero from an old roster retains the legacy default", GroupPermissions.canModerateMessages(GroupRole.ADMIN, 0L))
+        assertFalse("an explicit zero mask must remove default moderation",
+            GroupPermissions.canModerateMessages(GroupRole.ADMIN, GroupPermissions.storedAdminMask(0L)))
         assertTrue(GroupPermissions.canModerateMessages(GroupRole.ADMIN, GroupPermissions.Admin.DEFAULT))
         assertFalse(GroupPermissions.canModerateMessages(GroupRole.MEMBER, GroupPermissions.Member.ALL))
 

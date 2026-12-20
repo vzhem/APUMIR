@@ -269,7 +269,8 @@ fun GroupAdminScreen(
                 AdminTab.Members -> if (uiState.group?.memberListVisible == false && !uiState.isAdmin) {
                     ApuBubble { Text(stringResource(R.string.group_members_hidden_by_admin)) }
                 } else MembersTab(
-                    isAdmin = uiState.isAdmin,
+                    isOwner = uiState.isOwner,
+                    allMembers = uiState.members,
                     members = uiState.searchResults,
                     vipNodeIds = uiState.vipNodeIds,
                     query = uiState.searchQuery,
@@ -1031,12 +1032,13 @@ private fun AdminsTab(
                                     }
                                     ApuPremiumSwitch(
                                         checked = GroupPermissions.has(admin.permissions, entry.flag),
+                                        enabled = GroupAdminPolicy.canTogglePermission(isOwner, members, admin, entry.flag),
                                         onCheckedChange = { onTogglePermission(admin.nodeId, entry.flag, it) },
                                     )
                                 }
                             }
                         }
-                        if (!admin.isMe) {
+                        if (GroupAdminPolicy.canEditAdmin(isOwner, members, admin)) {
                             ApuPremiumButton(
                                 label = stringResource(R.string.admin_remove_admin),
                                 onClick = { onToggleAdmin(admin.nodeId, false) },
@@ -1065,11 +1067,7 @@ private fun AdminsTab(
         ApuSettingsDialog(
             onDismissRequest = { transferTarget = null },
             title = { Text(stringResource(R.string.admin_transfer_q)) },
-            text = {
-                Text(
-                    stringResource(R.string.ga_owner_transfer_note, target.displayName.ifBlank { target.nodeId })
-                )
-            },
+            text = { Text(stringResource(R.string.ga_owner_transfer_note, target.displayName.ifBlank { target.nodeId }, target.nodeId)) },
             confirmButton = {
                 ApuTextAction(
                     label = stringResource(R.string.admin_transfer),

@@ -1,0 +1,71 @@
+package com.vladimir.messenger.ui.screens.groups
+
+import com.vladimir.messenger.data.group.GroupPermissions
+import com.vladimir.messenger.data.group.GroupRole
+import com.vladimir.messenger.data.group.MemberSummary
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GroupAdminPolicyTest {
+    private fun member(
+        id: String,
+        role: String = GroupRole.MEMBER,
+        permissions: Long = 0L,
+        isMe: Boolean = false,
+        isBanned: Boolean = false,
+    ) = MemberSummary(id, id, role, 0L, permissions, "", isBanned, isMe)
+
+    @Test fun ownerCanManageOthersButNeverSelfOrOwnerRow() {
+        val owner = member("owner", GroupRole.OWNER, isMe = true)
+        val admin = member("admin", GroupRole.ADMIN)
+        val regular = member("member")
+        assertTrue(GroupAdminPolicy.canEditAdmin(true, listOf(owner, admin), admin))
+        assertTrue(GroupAdminPolicy.canPromoteMember(true, listOf(owner, regular), regular))
+        assertTrue(GroupAdminPolicy.canRestrictMember(true, listOf(owner, admin), admin))
+        assertFalse(GroupAdminPolicy.canEditAdmin(true, listOf(owner), owner))
+        assertFalse(GroupAdminPolicy.canPromoteMember(true, listOf(owner), owner))
+        assertFalse(GroupAdminPolicy.canRestrictMember(true, listOf(owner), owner))
+    }
+
+    @Test fun delegatedAdminCanOnlyEditSubordinateRolesAndPermissions() {
+        val actorMask = GroupPermissions.Admin.ADD_ADMINS or GroupPermissions.Admin.BAN_USERS
+        val actor = member("actor", GroupRole.ADMIN, actorMask, isMe = true)
+        val targetAdmin = member("target", GroupRole.ADMIN, GroupPermissions.Admin.BAN_USERS)
+        val strongerAdmin = member("stronger", GroupRole.ADMIN, actorMask or GroupPermissions.Admin.CHANGE_INFO)
+        val regular = member("regular")
+        val unknownRole = member("legacy", "FUTURE_ROLE")
+        val members = listOf(actor, targetAdmin, strongerAdmin, regular, unknownRole)
+
+        assertTrue(GroupAdminPolicy.canEditAdmin(false, members, targetAdmin))
+        assertFalse(GroupAdminPolicy.canEditAdmin(false, members, strongerAdmin))
+        assertTrue(GroupAdminPolicy.canPromoteMember(false, members, regular))
+        assertTrue(GroupAdminPolicy.canTogglePermission(false, members, targetAdmin, GroupPermissions.Admin.BAN_USERS))
+        assertFalse(GroupAdminPolicy.canTogglePermission(false, members, targetAdmin, GroupPermissions.Admin.CHANGE_INFO))
+        assertTrue(GroupAdminPolicy.canRestrictMember(false, members, regular))
+        assertFalse(GroupAdminPolicy.canRestrictMember(false, members, targetAdmin))
+        assertFalse(GroupAdminPolicy.canPromoteMember(false, members, unknownRole))
+        assertFalse(GroupAdminPolicy.canRestrictMember(false, members, unknownRole))
+    }
+
+    @Test fun explicitZeroMaskDoesNotMakeSubordinateAdminLookStronger() {
+        val actor = member("actor", GroupRole.ADMIN, GroupPermissions.Admin.ADD_ADMINS, isMe = true)
+        val target = member("target", GroupRole.ADMIN, GroupPermissions.storedAdminMask(0L))
+        assertTrue(GroupAdminPolicy.canEditAdmin(false, listOf(actor, target), target))
+    }
+
+    @Test fun ordinaryAndBannedAdminsCannotExposeModerationActions() {
+        val regularActor = member("actor", GroupRole.MEMBER, GroupPermissions.Admin.ALL, isMe = true)
+        val target = member("target")
+        assertFalse(GroupAdminPolicy.canPromoteMember(false, listOf(regularActor, target), target))
+        assertFalse(GroupAdminPolicy.canRestrictMember(false, listOf(regularActor, target), target))
+
+        val bannedActor = member(
+            "actor", GroupRole.ADMIN, GroupPermissions.Admin.ALL, isMe = true, isBanned = true,
+        )
+        val targetAdmin = member("target", GroupRole.ADMIN)
+        assertFalse(GroupAdminPolicy.canEditAdmin(false, listOf(bannedActor, targetAdmin), targetAdmin))
+        assertFalse(GroupAdminPolicy.canPromoteMember(false, listOf(bannedActor, target), target))
+        assertFalse(GroupAdminPolicy.canRestrictMember(false, listOf(bannedActor, target), target))
+    }
+}

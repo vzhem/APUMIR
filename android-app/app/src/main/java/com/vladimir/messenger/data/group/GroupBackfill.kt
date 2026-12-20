@@ -79,8 +79,7 @@ internal class GroupBackfill(
     suspend fun requestPosts(groupId: String) {
         val me = myNodeId() ?: return
         val group = groupDao.getGroupById(groupId) ?: return
-        if (!group.isChannel || group.ownerId == me) return
-        if (groupDao.getMember(groupId, me) == null) return
+        if (!localMemberActive(group, me) || !group.isChannel || group.ownerId == me) return
         val now = clock()
         synchronized(postsRequestedAt) {
             val last = postsRequestedAt[groupId] ?: 0L
@@ -106,8 +105,12 @@ internal class GroupBackfill(
         val neighbours = orderPeers(
             groupDao.getMembers(groupId)
                 .asSequence()
+                .filter {
+                    it.nodeId != me && it.nodeId != group.ownerId && GroupAuthority.isActiveParticipant(
+                        group.ownerId, it.nodeId, it.role, it.isBanned,
+                    )
+                }
                 .map { it.nodeId }
-                .filter { it != me && it != group.ownerId }
                 .toList(),
         ).take(limits.swarmRequestPool).shuffled()
             .take(if (missing.isEmpty()) 1 else limits.swarmRequestPeers)
@@ -144,9 +147,16 @@ internal class GroupBackfill(
      * Только владелец: у него полная копия. Работает в фоне - веер по сети
      * не должен держать поток приёма пакетов.
      */
-    suspend fun backfillPosts(group: GroupEntity, nodeId: String, limit: Int, have: Set<String>) {
+    suspend fun backfillPosts(requestedGroup: GroupEntity, nodeId: String, limit: Int, have: Set<String>) {
         val me = myNodeId() ?: return
-        if (!group.isChannel || nodeId == me) return
+        val group = groupDao.getGroupById(requestedGroup.id) ?: return
+        if (!localMemberActive(group, me) || !group.isChannel || nodeId == me ||
+            group.ownerId != requestedGroup.ownerId
+        ) return
+        val recipient = groupDao.getMember(group.id, nodeId)
+        if ((recipient == null && !group.isPublic) || (recipient != null && !GroupAuthority.isActiveParticipant(
+                group.ownerId, nodeId, recipient.role, recipient.isBanned,
+            ))) return
         // Владелец шлёт всё, что у него есть. Остальные участники (рой) - только
         // посты с проверенным манифестом: без него получатель чужую пересылку
         // не примет, и пакеты ушли бы впустую.
@@ -253,8 +263,7 @@ internal class GroupBackfill(
         val me = myNodeId() ?: return
         val dao = signerDao ?: return
         val group = groupDao.getGroupById(groupId) ?: return
-        if (group.isChannel || !swarmGroup(group)) return
-        if (groupDao.getMember(groupId, me) == null) return
+        if (!localMemberActive(group, me) || group.isChannel || !swarmGroup(group)) return
         val now = clock()
         synchronized(groupMessagesAsked) {
             val last = groupMessagesAsked[topicId]
@@ -293,10 +302,11 @@ internal class GroupBackfill(
         val dao = manifestDao ?: return
         val me = myNodeId() ?: return
         val group = groupDao.getGroupById(packet.groupId) ?: return
-        if (group.isChannel || !swarmGroup(group)) return
-        if (groupDao.getMember(packet.groupId, me) == null) return
+        if (!localMemberActive(group, me) || group.isChannel || !swarmGroup(group)) return
         val requester = groupDao.getMember(packet.groupId, senderId) ?: return
-        if (requester.isBanned) return
+        if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, senderId, requester.role, requester.isBanned,
+            )) return
         if (!seedRate.allow(clock())) return
         // Самые новые из полосы просителя, но шлём от старых к новым: так
         // они лягут в ленту по порядку, а превью группы останется за самым
@@ -344,6 +354,12 @@ internal class GroupBackfill(
     }
 
     /** Пост темы на месте целиком: текст есть (со всеми кусками) и все обещанные фото собрались. */
+    private suspend fun localMemberActive(group: GroupEntity, me: String): Boolean {
+        if (group.isLeft) return false
+        val member = groupDao.getMember(group.id, me) ?: return false
+        return GroupAuthority.isActiveParticipant(group.ownerId, me, member.role, member.isBanned)
+    }
+
     private suspend fun isPostComplete(groupId: String, topicId: String): Boolean {
         val thread = messageDao.getTopicMessages(groupId, topicId)
         val post = thread.firstOrNull { !InlineImage.isPart(it.content) } ?: return false
