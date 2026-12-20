@@ -186,6 +186,7 @@ fun ChatDetailScreen(
     )
 
     if (showGifCatalog) {
+        androidx.compose.runtime.DisposableEffect(viewModel) { onDispose { viewModel.closeGifCatalog() } }
         // Раунд 138: единая панель ввода - Эмодзи / Гиф / Стикеры в одном
         // пузыре, сверху лента пузырей разделов, следящая за прокруткой.
         val stickerEntries by viewModel.stickerEntries.collectAsStateWithLifecycle()
@@ -201,7 +202,7 @@ fun ChatDetailScreen(
             error = uiState.gifError,
             notice = uiState.gifNotice,
             onSearch = { viewModel.searchGifs(it) },
-            onMore = { viewModel.searchGifs("", more = true) },
+            onMore = { viewModel.searchGifs(more = true) },
             onAttach = { item ->
                 showGifCatalog = false
                 viewModel.attachGif(item)
@@ -240,7 +241,6 @@ fun ChatDetailScreen(
             onOpened = { viewModel.refreshStickers() },
             onDismiss = {
                 showGifCatalog = false
-                viewModel.closeGifCatalog()
             },
         )
     }
@@ -473,9 +473,6 @@ fun ChatDetailScreen(
                 onGifClick = {
                     showGifCatalog = true
                     viewModel.onGifCatalogOpened()
-                    if (uiState.gifItems.isEmpty() && !uiState.gifLoading) {
-                        viewModel.searchGifs("")
-                    }
                 },
                 onLocationClick = requestLocation,
                 isLocating = isLocating,
@@ -561,6 +558,7 @@ fun ChatDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    val filteredRows = rememberFilteredChatRows(chatId, chatRows, searchQuery, textColorRevision); val shownRows = filteredRows.rows
                     val visiblePinned = remember(uiState.pinned, textColorRevision) {
                         uiState.pinned.filter {
                             com.vladimir.messenger.data.textcolor.TextColorSettingsStore
@@ -584,8 +582,8 @@ fun ChatDetailScreen(
                                     )
                                 }
                                 visiblePinned.forEach { m ->
-                                    val pinnedIndex = chatRows.indexOfFirst { it.message?.id == m.id }
-                                    val rowModifier = if (pinnedIndex >= 0) {
+                                    val pinnedIndex = shownRows.indexOfFirst { it.message?.id == m.id }
+                                    val rowModifier = if (filteredRows.current && pinnedIndex >= 0) {
                                         Modifier.fillMaxWidth().clickable {
                                             feedScope.launch { listState.scrollToItemWithMotion(pinnedIndex) }
                                         }
@@ -617,7 +615,6 @@ fun ChatDetailScreen(
                             }
                         }
                     }
-                    val filteredRows = rememberFilteredChatRows(chatId, chatRows, searchQuery, textColorRevision); val shownRows = filteredRows.rows
                     val dateRevision = com.vladimir.messenger.ui.components.rememberChatDateRevision(); ChatLatestMessageScrollEffect(
                         listState, uiState.scrollToBottom,
                         if (filteredRows.current && rowsSnapshot?.messages === uiState.messages && rowsSnapshot?.transfers === uiState.transfers) shownRows.size else 0,

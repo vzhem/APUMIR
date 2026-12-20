@@ -1159,6 +1159,7 @@
     <string name="invite_to_group_text">Приглашение в группу «%1$s»:\n%2$s</string>
     <!-- Пакет 23: групповой чат (вынесено из экрана) -->
     <string name="grp_node">Узел</string>
+    <string name="grp_filtered_target">Сообщение скрыто фильтром. Проверьте поиск и фильтр цвета.</string>
     <string name="grp_not_loaded">Сообщения нет в загруженной части ветки</string>
     <string name="grp_pinned">Закреплённые</string>
     <string name="grp_you">Вы</string>

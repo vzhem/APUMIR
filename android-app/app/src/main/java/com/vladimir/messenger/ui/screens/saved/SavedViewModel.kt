@@ -646,32 +646,20 @@ class SavedViewModel @Inject constructor(
         _uiState.update { it.copy(gifTab = tab) }
     }
 
-    fun searchGifs(query: String, more: Boolean = false) {
-        if (_uiState.value.gifLoading) return
-        _uiState.update {
-            it.copy(
-                gifLoading = true,
-                gifError = null,
-                gifItems = if (more) it.gifItems else emptyList(),
-            )
-        }
-        viewModelScope.launch {
-            val result = runCatching { botApi.gifSearch(query, if (more) _uiState.value.gifNext else "") }
-                .getOrNull()
-            // Раунд 192: успех первой страницы - в кэш (файл), чтобы при
-            // недоступном сервере каталог продолжал работать сохранённым.
-            if (result != null && !more) {
-                com.vladimir.messenger.data.gif.GifSearchCache.save(
-                    appContext, query, result.first, result.second,
+    private val gifSession = com.vladimir.messenger.ui.components.gifSearchSource(appContext, botApi)
+
+    fun searchGifs(query: String = "", more: Boolean = false) {
+        gifSession.request(viewModelScope, query, more, _uiState.value.gifNext, start = {
+            _uiState.update {
+                it.copy(
+                    gifLoading = true, gifError = null, gifNotice = null,
+                    gifNext = if (more) it.gifNext else "",
+                    gifItems = if (more) it.gifItems else emptyList(),
                 )
             }
+        }) { result, cached ->
             _uiState.update { state ->
                 if (result == null) {
-                    // Сервер недоступен (лимит/сеть): показываем сохранённое.
-                    val cached = if (more) null
-                    else runCatching {
-                        com.vladimir.messenger.data.gif.GifSearchCache.load(appContext, query)
-                    }.getOrNull()
                     when {
                         cached != null -> state.copy(
                             gifLoading = false,
@@ -711,6 +699,7 @@ class SavedViewModel @Inject constructor(
     }
 
     fun closeGifCatalog() {
-        _uiState.update { it.copy(gifItems = emptyList(), gifNext = "", gifError = null, gifNotice = null) }
+        gifSession.close()
+        _uiState.update { it.copy(gifLoading = false, gifItems = emptyList(), gifNext = "", gifError = null, gifNotice = null) }
     }
 }

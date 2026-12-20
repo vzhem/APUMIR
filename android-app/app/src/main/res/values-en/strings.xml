@@ -1066,6 +1066,7 @@
     <string name="invite_to_group_text">Invitation to the group “%1$s”:\n%2$s</string>
     <!-- Пакет 23: групповой чат (вынесено из экрана) -->
     <string name="grp_node">Node</string>
+    <string name="grp_filtered_target">Message hidden by a filter. Check search and the color filter.</string>
     <string name="grp_not_loaded">This message is not in the loaded part of the thread</string>
     <string name="grp_pinned">Pinned</string>
     <string name="grp_you">You</string>

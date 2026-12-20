@@ -328,33 +328,20 @@ class GroupChatViewModel @Inject constructor(
     // ── Каталог GIF (наш сервер -> Tenor; отправка через файловый рой) ──
 
     /** Открыть/обновить каталог: популярные или по запросу. */
-    fun searchGifs(query: String, more: Boolean = false) {
-        if (_uiState.value.gifLoading) return
-        if (!more) lastGifQuery = query
-        val pos = if (more) _uiState.value.gifNext else ""
-        _uiState.update {
-            it.copy(
-                gifLoading = true,
-                gifError = null,
-                gifItems = if (more) it.gifItems else emptyList(),
-            )
-        }
-        viewModelScope.launch {
-            val result = runCatching { botApi.gifSearch(query, pos) }.getOrNull()
-            // Раунд 192: успех первой страницы - в кэш (файл), чтобы при
-            // недоступном сервере каталог продолжал работать сохранённым.
-            if (result != null && !more) {
-                com.vladimir.messenger.data.gif.GifSearchCache.save(
-                    appContext, query, result.first, result.second,
+    private val gifSession = com.vladimir.messenger.ui.components.gifSearchSource(appContext, botApi)
+
+    fun searchGifs(query: String = "", more: Boolean = false) {
+        gifSession.request(viewModelScope, query, more, _uiState.value.gifNext, start = {
+            _uiState.update {
+                it.copy(
+                    gifLoading = true, gifError = null, gifNotice = null,
+                    gifNext = if (more) it.gifNext else "",
+                    gifItems = if (more) it.gifItems else emptyList(),
                 )
             }
+        }) { result, cached ->
             _uiState.update { state ->
                 if (result == null) {
-                    // Сервер недоступен (лимит/сеть): показываем сохранённое.
-                    val cached = if (more) null
-                    else runCatching {
-                        com.vladimir.messenger.data.gif.GifSearchCache.load(appContext, query)
-                    }.getOrNull()
                     when {
                         cached != null -> state.copy(
                             gifLoading = false,
@@ -392,14 +379,12 @@ class GroupChatViewModel @Inject constructor(
         }
     }
 
-    /** Закрыли каталог -.state гифок можно отпустить. */
     fun closeGifCatalog() {
-        _uiState.update { it.copy(gifItems = emptyList(), gifNext = "", gifError = null, gifNotice = null) }
+        gifSession.close()
+        _uiState.update { it.copy(gifLoading = false, gifItems = emptyList(), gifNext = "", gifError = null, gifNotice = null) }
     }
 
     // ── Свой каталог роя (раунд 121) ────────────────────────────────────
-
-    private var lastGifQuery: String = ""
 
     /** Открыли окно гифок: подтянуть мою библиотеку и каталог роя. */
     // ── Стикеры (раунд 138): единая панель ввода ────────────────────────────
@@ -818,7 +803,7 @@ class GroupChatViewModel @Inject constructor(
                     } ?: throw IllegalStateException(appContext.getString(R.string.gc_gif_not_downloaded))
                     val added = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         com.vladimir.messenger.data.gif.GifLibrary.add(
-                            appContext, bytes, item.id, lastGifQuery, "gif_" + item.id + ".gif",
+                            appContext, bytes, item.id, gifSession.query, "gif_" + item.id + ".gif",
                         )
                     } ?: throw IllegalStateException(appContext.getString(R.string.gc_gif_not_saved))
                     sha = added.sha256
