@@ -484,6 +484,15 @@ class GroupAdminViewModel @Inject constructor(
     }
 
     /** Наследование: забрать владение у владельца, который долго молчал. */
+    /** Recheck while the settings screen is resumed even if the roster is unchanged. */
+    suspend fun refreshOwnership() {
+        val ownership = groupRepository.ownershipState(groupId)
+        _uiState.update { state ->
+            if (state.group?.let { it.ownerId == ownership.ownerId && !it.isLeft } == true) state.copy(ownership = ownership)
+            else state
+        }
+    }
+
     fun claimOwnership() {
         viewModelScope.launch {
             groupRepository.claimOwnership(groupId)

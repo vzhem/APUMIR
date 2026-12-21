@@ -83,6 +83,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupRepository
 import com.vladimir.messenger.data.group.GroupRole
@@ -116,6 +120,15 @@ fun GroupAdminScreen(
     viewModel: GroupAdminViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, viewModel) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.refreshOwnership()
+                delay(60_000L)
+            }
+        }
+    }
     val visibleTabs = if (uiState.isAdmin) {
         AdminTab.entries.filterNot {
             ((it == AdminTab.Requests || it == AdminTab.Invites) && !uiState.canManageInvites) || (it == AdminTab.Permissions && !uiState.canChangeInfo)
@@ -223,6 +236,8 @@ fun GroupAdminScreen(
                     isPublic = uiState.group?.isPublic == true,
                     isChannel = uiState.group?.isChannel == true,
                     isOwner = uiState.isOwner,
+                    ownership = uiState.ownership,
+                    onClaimOwnership = viewModel::claimOwnership,
                     canChangeInfo = uiState.canChangeInfo,
                     canChangeVisibility = uiState.canChangeVisibility,
                     canManageOtherSettings = uiState.isAdmin,
@@ -247,6 +262,7 @@ fun GroupAdminScreen(
                     onSetQuietHours = viewModel::setQuietHours,
                     memberListVisible = uiState.group?.memberListVisible != false,
                     onSetMemberListVisible = viewModel::setMemberListVisible,
+                    onOpenAdmins = { tab = AdminTab.Admins },
                     onLeave = { viewModel.leaveGroup(onLeftGroup) },
                     onDeleteGroup = { viewModel.deleteGroup(onLeftGroup) },
                 )
@@ -319,6 +335,8 @@ private fun OverviewTab(
     /** Канал или группа: от этого зависят все подписи на экране. */
     isChannel: Boolean,
     isOwner: Boolean,
+    ownership: GroupRepository.OwnershipState?,
+    onClaimOwnership: () -> Unit,
     canChangeInfo: Boolean,
     canChangeVisibility: Boolean,
     canManageOtherSettings: Boolean,
@@ -348,6 +366,7 @@ private fun OverviewTab(
     onSetQuietHours: (String) -> Unit,
     memberListVisible: Boolean,
     onSetMemberListVisible: (Boolean) -> Unit,
+    onOpenAdmins: () -> Unit,
     onLeave: () -> Unit,
     onDeleteGroup: () -> Unit,
 ) {
@@ -407,6 +426,7 @@ private fun OverviewTab(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        GroupOwnershipClaimCard(ownership, onClaimOwnership)
         // Каждый блок настроек - в своём светлом пузыре: экран рисуется поверх
         // обоев, и голый текст на тёмной подложке не читался.
         ApuBubble {
@@ -707,11 +727,20 @@ private fun OverviewTab(
         }
 
         ApuBubble {
-            ApuPremiumButton(
-                label = if (isChannel) stringResource(R.string.admin_unsubscribe_channel) else stringResource(R.string.admin_leave_group),
-                onClick = { showLeaveConfirm = true },
-                style = DiagnosticsActionStyle.DANGER,
-            )
+            if (isOwner) {
+                Text(stringResource(R.string.ga_owner_leave_requires_transfer), style = MaterialTheme.typography.bodySmall)
+                ApuPremiumButton(
+                    label = stringResource(R.string.ga_owner_open_admins),
+                    onClick = onOpenAdmins,
+                    style = DiagnosticsActionStyle.GLASS,
+                )
+            } else {
+                ApuPremiumButton(
+                    label = if (isChannel) stringResource(R.string.admin_unsubscribe_channel) else stringResource(R.string.admin_leave_group),
+                    onClick = { showLeaveConfirm = true },
+                    style = DiagnosticsActionStyle.DANGER,
+                )
+            }
 
             if (isOwner) {
                 ApuSettingsDivider(startPadding = 16.dp)
@@ -918,34 +947,8 @@ private fun AdminsTab(
     val textColorContext = LocalContext.current
     LaunchedEffect(Unit) { TextColorSettingsStore.initialize(textColorContext) }
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Наследование: владелец долго не выходил на связь - администратору
-        // (а без администраторов и участнику) предлагаем забрать права.
         if (ownership?.canClaim == true) {
-            item {
-                ApuBubble {
-                    Column {
-                        val silentDays = (ownership.silenceMs ?: 0L) / (24L * 60 * 60 * 1000)
-                        Text(
-                            if (ownership.noAdmins) {
-                                stringResource(R.string.ga_owner_silent_no_admins, silentDays.toInt())
-                            } else {
-                                stringResource(R.string.ga_owner_silent, silentDays.toInt())
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            stringResource(R.string.admin_claim_body),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ApuBubbleMutedColor,
-                        )
-                        ApuPremiumButton(
-                            label = stringResource(R.string.admin_claim_owner),
-                            onClick = onClaimOwnership,
-                            style = DiagnosticsActionStyle.PRIMARY,
-                        )
-                    }
-                }
-            }
+            item { GroupOwnershipClaimCard(ownership, onClaimOwnership) }
         }
         item {
             ApuBubble {
@@ -1046,7 +1049,7 @@ private fun AdminsTab(
                         // Передача владения: только владелец и только другому
                         // администратору (наследование после удаления владельца
                         // работает и без этой кнопки).
-                        if (isOwner && !admin.isMe) {
+                        if (GroupAdminPolicy.canTransferOwnership(isOwner, members, admin.nodeId)) {
                             ApuPremiumButton(
                                 label = stringResource(R.string.admin_transfer_ownership),
                                 onClick = { transferTarget = admin },
@@ -1068,9 +1071,12 @@ private fun AdminsTab(
             confirmButton = {
                 ApuTextAction(
                     label = stringResource(R.string.admin_transfer),
+                    enabled = GroupAdminPolicy.canTransferOwnership(isOwner, members, target.nodeId),
                     onClick = {
-                        transferTarget = null
-                        onTransferOwnership(target.nodeId)
+                        if (GroupAdminPolicy.canTransferOwnership(isOwner, members, target.nodeId)) {
+                            transferTarget = null
+                            onTransferOwnership(target.nodeId)
+                        }
                     },
                 )
             },

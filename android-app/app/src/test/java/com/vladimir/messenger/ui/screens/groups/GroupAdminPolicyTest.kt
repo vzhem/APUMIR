@@ -16,6 +16,16 @@ class GroupAdminPolicyTest {
         isBanned: Boolean = false,
     ) = MemberSummary(id, id, role, 0L, permissions, "", isBanned, isMe)
 
+    @Test fun transferRequiresCurrentActiveAdministratorAndOwner() {
+        val candidate = member("admin", GroupRole.ADMIN)
+        assertTrue(GroupAdminPolicy.canTransferOwnership(true, listOf(candidate), "admin"))
+        assertFalse(GroupAdminPolicy.canTransferOwnership(false, listOf(candidate), "admin"))
+        assertFalse(GroupAdminPolicy.canTransferOwnership(true, listOf(candidate.copy(isBanned = true)), "admin"))
+        assertFalse(GroupAdminPolicy.canTransferOwnership(true, listOf(candidate.copy(role = GroupRole.MEMBER)), "admin"))
+        assertFalse(GroupAdminPolicy.canTransferOwnership(true, listOf(candidate.copy(isMe = true)), "admin"))
+        assertFalse(GroupAdminPolicy.canTransferOwnership(true, emptyList(), "admin"))
+    }
+
     @Test fun ownerCanManageOthersButNeverSelfOrOwnerRow() {
         val owner = member("owner", GroupRole.OWNER, isMe = true)
         val admin = member("admin", GroupRole.ADMIN)

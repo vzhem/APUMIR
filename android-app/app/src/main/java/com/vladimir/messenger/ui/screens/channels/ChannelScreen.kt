@@ -145,6 +145,7 @@ fun ChannelScreen(
     viewModel: ChannelViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    ChannelOwnershipRefresh(viewModel, uiState.channel?.ownerId, uiState.members)
     val peerActions: com.vladimir.messenger.ui.components.PeerContactActionsViewModel = hiltViewModel()
     var showWallpaper by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(uiState.channel?.id) {
@@ -286,7 +287,7 @@ fun ChannelScreen(
                 ),
                 title = {
                     ApuHeaderBubble(
-                        onClick = if (uiState.canPost) ({ onOpenAdmin(uiState.channelId) }) else null,
+                        onClick = if (uiState.canPost || uiState.canClaimOwnership) ({ onOpenAdmin(uiState.channelId) }) else null,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ChannelHeaderAvatar(uiState.channelId)
@@ -311,8 +312,6 @@ fun ChannelScreen(
                 },
                 navigationIcon = { ApuBackButton(onClick = onBackClick) },
                 actions = {
-                    // Админ-кабинет канала - тот же, что у группы: участники,
-                    // ссылки, заявки, статистика и разрешения.
                     ApuHeaderButton(
                         icon = Icons.Default.Search,
                         contentDescription = stringResource(R.string.action_search),
@@ -321,7 +320,7 @@ fun ChannelScreen(
                             if (!searchOpen) searchQuery = ""
                         },
                     )
-                    if (uiState.canPost) {
+                    if (uiState.canPost || uiState.canClaimOwnership) {
                         ApuHeaderButton(
                             icon = Icons.Default.Settings,
                             contentDescription = stringResource(R.string.channel_admin_cabinet),
