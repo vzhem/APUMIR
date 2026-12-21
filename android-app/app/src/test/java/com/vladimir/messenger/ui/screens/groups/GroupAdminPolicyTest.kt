@@ -16,6 +16,18 @@ class GroupAdminPolicyTest {
         isBanned: Boolean = false,
     ) = MemberSummary(id, id, role, 0L, permissions, "", isBanned, isMe)
 
+    @Test fun hiddenMembersAreVisibleOnlyToActiveAdmins() {
+        assertTrue(GroupAdminPolicy.canViewMembers(active = true, isAdmin = true, memberListVisible = false))
+        assertTrue(GroupAdminPolicy.canViewMembers(active = true, isAdmin = false, memberListVisible = true))
+        assertFalse(GroupAdminPolicy.canViewMembers(active = true, isAdmin = false, memberListVisible = false))
+        assertFalse(GroupAdminPolicy.canViewMembers(active = false, isAdmin = true, memberListVisible = true))
+        val active = member("member")
+        val banned = member("banned", isBanned = true)
+        assertTrue(GroupAdminPolicy.visibleMembers(listOf(active, banned), allowed = false, isAdmin = true).isEmpty())
+        assertTrue(GroupAdminPolicy.visibleMembers(listOf(active, banned), allowed = true, isAdmin = false) == listOf(active))
+        assertTrue(GroupAdminPolicy.visibleMembers(listOf(active, banned), allowed = true, isAdmin = true) == listOf(active, banned))
+    }
+
     @Test fun transferRequiresCurrentActiveAdministratorAndOwner() {
         val candidate = member("admin", GroupRole.ADMIN)
         assertTrue(GroupAdminPolicy.canTransferOwnership(true, listOf(candidate), "admin"))

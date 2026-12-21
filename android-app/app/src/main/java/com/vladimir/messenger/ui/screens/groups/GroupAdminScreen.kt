@@ -201,14 +201,11 @@ fun GroupAdminScreen(
                 .fillMaxSize(),
         ) {
 
-            uiState.error?.let {
+            (uiState.error ?: uiState.notice)?.let { message ->
+                val version = uiState.messageVersion
                 ApuBubble(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(it, color = MaterialTheme.colorScheme.error)
-                }
-            }
-            uiState.notice?.let {
-                ApuBubble(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(it, color = MaterialTheme.colorScheme.primary)
+                    Text(message, color = if (uiState.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                    ApuTextAction(label = stringResource(R.string.action_close), onClick = { viewModel.dismissMessages(version) })
                 }
             }
 
@@ -293,7 +290,7 @@ fun GroupAdminScreen(
                     lastResyncLabel = uiState.lastResyncLabel,
                 )
 
-                AdminTab.Requests -> RequestsTab(requests = uiState.requests, onDecide = viewModel::decideRequest)
+                AdminTab.Requests -> RequestsTab(requests = uiState.requests, deciding = uiState.decidingRequests, onDecide = viewModel::decideRequest)
 
                 AdminTab.Invites -> InvitesTab(
                     invites = uiState.invites,
@@ -1088,7 +1085,7 @@ private fun AdminsTab(
 }
 
 @Composable
-private fun RequestsTab(requests: List<JoinRequestSummary>, onDecide: (String, Boolean) -> Unit) {
+private fun RequestsTab(requests: List<JoinRequestSummary>, deciding: Set<String>, onDecide: (String, Boolean) -> Unit) {
     if (requests.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             ApuBubble(modifier = Modifier.padding(24.dp)) { Text(stringResource(R.string.admin_no_requests)) }
@@ -1124,12 +1121,14 @@ private fun RequestsTab(requests: List<JoinRequestSummary>, onDecide: (String, B
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ApuPremiumButton(
                             label = stringResource(R.string.admin_approve),
+                            enabled = request.nodeId !in deciding,
                             onClick = { onDecide(request.nodeId, true) },
                             style = DiagnosticsActionStyle.PRIMARY,
                             modifier = Modifier.weight(1f),
                         )
                         ApuPremiumButton(
                             label = stringResource(R.string.admin_reject),
+                            enabled = request.nodeId !in deciding,
                             onClick = { onDecide(request.nodeId, false) },
                             style = DiagnosticsActionStyle.DANGER,
                             modifier = Modifier.weight(1f),

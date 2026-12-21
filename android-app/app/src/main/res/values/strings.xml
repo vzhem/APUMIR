@@ -1974,6 +1974,7 @@
     <string name="ga_invite_request">по заявке</string>
     <string name="ga_invite_direct">вход сразу</string>
     <string name="ga_invite_uses"> • использований: </string>
+    <string name="ga_operation_failed">Не удалось выполнить действие. Попробуйте ещё раз.</string>
     <string name="ga_schedule_saved">Расписание сохранено</string>
     <string name="ga_owner_leave_requires_transfer">Чтобы выйти, сначала передайте владение другому администратору.</string>
     <string name="ga_owner_open_admins">Открыть администраторов</string>

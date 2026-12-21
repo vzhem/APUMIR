@@ -404,7 +404,6 @@ internal class GroupJoinRequests(
 
     /** Очередь перестаёт досылать заявку, а история помечает решение владельца. */
     fun acceptMyDecision(groupId: String, senderId: String, approved: Boolean) {
-        joinOutbox?.remove(groupId)
         val store = myJoinStore ?: return
         if (store.get(groupId)?.let { senderId in it.recipients } != true) return
         store.update(groupId) { entry ->
@@ -413,6 +412,7 @@ internal class GroupJoinRequests(
                 decidedAtMs = clock(),
             )
         }
+        joinOutbox?.remove(groupId)
         touchMyJoin()
     }
 
