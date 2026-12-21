@@ -126,7 +126,7 @@ fun GroupAdminScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val visibleTabs = if (uiState.isAdmin) {
         AdminTab.entries.filterNot {
-            (it == AdminTab.Requests && !uiState.canManageInvites) || (it == AdminTab.Permissions && !uiState.canChangeInfo)
+            (it in listOf(AdminTab.Requests, AdminTab.Invites) && !uiState.canManageInvites) || (it == AdminTab.Permissions && !uiState.canChangeInfo)
         }
     } else {
         listOf(AdminTab.Overview, AdminTab.Members)
@@ -232,7 +232,7 @@ fun GroupAdminScreen(
                     isChannel = uiState.group?.isChannel == true,
                     isOwner = uiState.isOwner,
                     canChangeInfo = uiState.canChangeInfo,
-                    canChangeVisibility = uiState.isAdmin,
+                    canChangeVisibility = uiState.isAdmin && uiState.canChangeInfo,
                     topicsEnabled = uiState.group?.topicsEnabled == true,
                     // р250: медленный режим - сколько секунд участник ждёт
                     // между сообщениями (0 - выключен).
@@ -1087,7 +1087,7 @@ private fun AdminsTab(
 }
 
 @Composable
-private fun RequestsTab(requests: List<JoinRequestSummary>, onDecide: (String, Boolean) -> Unit) {
+private fun RequestsTab(requests: List<JoinRequestSummary>, onDecide: (String, Boolean, Long) -> Unit) {
     if (requests.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             ApuBubble(modifier = Modifier.padding(24.dp)) { Text(stringResource(R.string.admin_no_requests)) }
@@ -1123,13 +1123,13 @@ private fun RequestsTab(requests: List<JoinRequestSummary>, onDecide: (String, B
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ApuPremiumButton(
                             label = stringResource(R.string.admin_approve),
-                            onClick = { onDecide(request.nodeId, true) },
+                            onClick = { onDecide(request.nodeId, true, request.requestedAtMs) },
                             style = DiagnosticsActionStyle.PRIMARY,
                             modifier = Modifier.weight(1f),
                         )
                         ApuPremiumButton(
                             label = stringResource(R.string.admin_reject),
-                            onClick = { onDecide(request.nodeId, false) },
+                            onClick = { onDecide(request.nodeId, false, request.requestedAtMs) },
                             style = DiagnosticsActionStyle.DANGER,
                             modifier = Modifier.weight(1f),
                         )

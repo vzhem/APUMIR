@@ -743,11 +743,11 @@ object GroupWire {
         data class JoinDecision(
             val groupId: String,
             val nodeId: String,
-            val approved: Boolean,
+            val approved: Boolean, val requestedAtMs: Long = 0L,
         ) : Packet()
 
         /** Запрос статуса заявки: [requesterId] спрашивает, решена ли его заявка. */
-        data class JoinStatusQuery(val groupId: String, val requesterId: String) : Packet()
+        data class JoinStatusQuery(val groupId: String, val requesterId: String, val requestedAtMs: Long = 0L) : Packet()
 
         /** Карточка группы для абонента, который подал заявку. */
         data class JoinInfo(
@@ -1541,8 +1541,8 @@ object GroupWire {
         "$PREFIX|$KIND_JOIN_REQUEST|$groupId|${encode(displayName)}|${encode(note)}|" +
             encode(slug) + (if (requestedAtMs > 0L) "|$requestedAtMs" else "")
 
-    fun buildJoinStatusQuery(groupId: String, requesterId: String): String =
-        "$PREFIX|$KIND_JOIN_STATUS|$groupId|$requesterId"
+    fun buildJoinStatusQuery(groupId: String, requesterId: String, requestedAtMs: Long = 0L): String =
+        "$PREFIX|$KIND_JOIN_STATUS|$groupId|$requesterId" + JoinRequestReplayPolicy.suffix(requestedAtMs)
 
     fun buildJoinInfo(
         groupId: String,
@@ -1556,9 +1556,9 @@ object GroupWire {
         "$PREFIX|$KIND_JOIN_INFO|$groupId|$requesterId|${encode(title)}|$memberCount|" +
             (if (isChannel) "1" else "0") + "|${encode(ownerName)}|$createdAtMs"
 
-    fun buildJoinDecision(groupId: String, nodeId: String, approved: Boolean): String =
+    fun buildJoinDecision(groupId: String, nodeId: String, approved: Boolean, requestedAtMs: Long = 0L): String =
         "$PREFIX|$KIND_JOIN_DECISION|$groupId|$nodeId|" +
-            if (approved) DECISION_APPROVED else DECISION_REJECTED
+            (if (approved) DECISION_APPROVED else DECISION_REJECTED) + JoinRequestReplayPolicy.suffix(requestedAtMs)
 
     fun buildPin(groupId: String, topicId: String, messageId: String, pinned: Boolean): String =
         "$PREFIX|$KIND_PIN|$groupId|$topicId|$messageId|${if (pinned) 1 else 0}"
@@ -2045,22 +2045,17 @@ object GroupWire {
                 val note = decode(parts[4]) ?: return null
                 // Заявки старого образца приходили без slug — считаем его пустым.
                 val slug = if (parts.size >= 6) decode(parts[5]).orEmpty() else ""
-                val requestedAt = if (parts.size == 7) parts[6].toLongOrNull() ?: return null else 0L
+                val requestedAt = if (parts.size == 7) JoinRequestReplayPolicy.parse(parts[6]) ?: return null else 0L
                 if (name.isBlank()) null else Packet.JoinRequest(groupId, name, note, slug, requestedAt)
             } else {
                 null
             }
 
-            KIND_JOIN_DECISION -> if (parts.size == 5) {
-                val nodeId = parts[3]
-                when (parts[4]) {
-                    DECISION_APPROVED -> Packet.JoinDecision(groupId, nodeId, true)
-                    DECISION_REJECTED -> Packet.JoinDecision(groupId, nodeId, false)
-                    else -> null
-                }
-            } else {
-                null
-            }
+            KIND_JOIN_DECISION -> if (parts.size in 5..6 && parts[3].isNotBlank()) {
+                val stamp = JoinRequestReplayPolicy.parse(parts.getOrNull(5)) ?: return null
+                if (parts[4] !in setOf(DECISION_APPROVED, DECISION_REJECTED)) return null
+                Packet.JoinDecision(groupId, parts[3], parts[4] == DECISION_APPROVED, stamp)
+            } else null
 
             KIND_PIN -> if (parts.size == 6) {
                 val flag = parts[5]
@@ -2280,8 +2275,8 @@ object GroupWire {
                 null
             }
 
-            KIND_JOIN_STATUS -> if (parts.size == 4 && parts[3].isNotBlank()) {
-                Packet.JoinStatusQuery(groupId, parts[3])
+            KIND_JOIN_STATUS -> if (parts.size in 4..5 && parts[3].isNotBlank()) {
+                Packet.JoinStatusQuery(groupId, parts[3], JoinRequestReplayPolicy.parse(parts.getOrNull(4)) ?: return null)
             } else {
                 null
             }

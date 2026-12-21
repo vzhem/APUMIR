@@ -1,18 +1,15 @@
 package com.vladimir.messenger.data.group
 
-/** Rules out delayed retries while allowing a genuinely new request after a prior decision. */
 internal object JoinRequestReplayPolicy {
-    fun shouldIgnore(
-        status: String,
-        requestedAtMs: Long,
-        decidedAtMs: Long?,
-        isAlreadyMember: Boolean,
-    ): Boolean {
-        if (status == "PENDING") return false
-        // A queued request sent before the decision must not resurrect itself.
-        if (requestedAtMs > 0L && decidedAtMs != null && requestedAtMs <= decidedAtMs) return true
-        // Old clients do not stamp requests. Preserve the old duplicate guard for
-        // them because a timestamp-free packet cannot be distinguished from a retry.
-        return status == "APPROVED" && isAlreadyMember && requestedAtMs <= 0L
-    }
+    // Absence alone means legacy. Never turn a malformed version into a legacy packet.
+    fun parse(raw: String?): Long? = if (raw == null) 0L else
+        raw.toLongOrNull()?.takeIf { it > 0 && it.toString() == raw }
+
+    fun suffix(stamp: Long): String = if (stamp > 0) "|$stamp" else ""
+
+    // Compare only stamps from the same requester, never with the administrator's clock.
+    fun shouldIgnore(previous: Long, incoming: Long, status: String, member: Boolean): Boolean =
+        if (previous > 0) incoming <= previous else incoming == 0L && (member || status == "PENDING")
+
+    fun matches(pending: Boolean, expected: Long, actual: Long): Boolean = pending && expected == actual
 }

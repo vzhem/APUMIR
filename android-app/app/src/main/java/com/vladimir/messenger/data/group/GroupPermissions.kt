@@ -76,6 +76,12 @@ object GroupPermissions {
         )
     }
 
+    // Raw zero predates group policy and means DEFAULT. A deliberate empty
+    // selection must remain non-zero for clients that use this legacy fallback.
+    const val GROUP_DENY_ALL = 1L shl 28
+
+    fun storedGroupMask(mask: Long): Long = (mask and Member.ALL).takeIf { it != 0L } ?: GROUP_DENY_ALL
+
     object Member {
         const val SEND_MESSAGES = 1L shl 0
         const val SEND_MEDIA = 1L shl 1

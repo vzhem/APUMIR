@@ -4,6 +4,10 @@ import com.vladimir.messenger.data.local.dao.GroupDao
 import com.vladimir.messenger.data.local.entity.GroupEntity
 import com.vladimir.messenger.data.local.entity.GroupMemberEntity
 import com.vladimir.messenger.data.local.entity.GroupBlockMutationEntity
+import com.vladimir.messenger.data.local.entity.GroupInviteEntity
+import com.vladimir.messenger.data.local.entity.GroupJoinRequestEntity
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -19,9 +23,23 @@ class GroupAuthorityDaoTest {
         GroupMemberEntity("g", "m"),
     ).associateBy { it.nodeId }.toMutableMap()
 
+    @get:Rule val folder = TemporaryFolder()
+    private val joins = mutableMapOf<String, GroupJoinRequestEntity>()
+    private var invite = GroupInviteEntity("link", "g", maxUses = 1)
     private val dao = Proxy.newProxyInstance(GroupDao::class.java.classLoader, arrayOf(GroupDao::class.java)) { proxy, method, args ->
         when (method.name) {
             "getGroupById" -> group
+            "getJoinRequest" -> joins[args[1]]
+            "insertJoinRequest" -> { val row = args[0] as GroupJoinRequestEntity; joins[row.nodeId] = row; Unit }
+            "updateJoinRequestStatus" -> {
+                val id = args[1] as String
+                joins[id]?.let { joins[id] = it.copy(status = args[2] as String,
+                    decidedAtMs = args[3] as Long, decidedBy = args[4] as String) }
+                Unit
+            }
+            "clearLeft" -> { group = group.copy(isLeft = false); Unit }
+            "getInviteBySlug" -> invite.takeIf { it.slug == args[0] }
+            "registerInviteUse" -> { invite = invite.copy(useCount = invite.useCount + 1); Unit }
             "getMember" -> rows[args[1]]
             "getAdmins" -> rows.values.filter { !it.isBanned && GroupRole.isAdminOrOwner(it.role) }
             "getBlockMutation" -> blockMutations[args[1] as String]
@@ -58,6 +76,86 @@ class GroupAuthorityDaoTest {
             }
         }
     } as GroupDao
+
+    private fun req(stamp: Long, slug: String = "") = GroupWire.Packet.JoinRequest("g", "U", "", slug, stamp)
+
+    @Test fun automaticJoinPersistsFirstDecisionAndCountsOnce() = runBlocking {
+        assertEquals("APPROVED", dao.receiveJoin("o", "u", req(100, "link"), 1)?.status)
+        assertNull(dao.receiveJoin("o", "u", req(100, "link"), 2))
+        assertEquals("PENDING", dao.receiveJoin("o", "v", req(101, "link"), 3)?.status)
+        assertEquals(1, invite.useCount)
+        assertFalse(rows.containsKey("v"))
+        assertEquals(100L, joins.getValue("u").requestedAtMs)
+    }
+
+    @Test fun lostLeaveDoesNotEraseRoleOrConsumeAnotherUse() = runBlocking {
+        val admin = rows.getValue("a")
+        assertEquals("APPROVED", dao.receiveJoin("o", "a", req(5, "link"), 5000)?.status)
+        assertEquals("PENDING", dao.receiveJoin("o", "a", req(6), 5001)?.status)
+        assertEquals(admin, rows["a"])
+        assertNotNull(dao.resolveJoin("g", "o", "a", 6, true, 5002, true))
+        assertEquals(admin, rows["a"])
+        assertEquals(0, invite.useCount)
+    }
+
+    @Test fun staleTapDemotionBanAndDuplicateCannotCommit() = runBlocking {
+        dao.receiveJoin("o", "u", req(1), 1000)
+        dao.receiveJoin("o", "u", req(2), 1001)
+        assertNull(dao.resolveJoin("g", "o", "u", 1, true, 1002, true))
+        rows["a"] = rows.getValue("a").copy(role = GroupRole.MEMBER)
+        assertNull(dao.resolveJoin("g", "a", "u", 2, true, 1003, true))
+        rows["u"] = GroupMemberEntity("g", "u", isBanned = true)
+        assertNull(dao.resolveJoin("g", "o", "u", 2, true, 1004, true))
+        assertNull(dao.receiveJoin("o", "u", req(3, "link"), 1005))
+        assertNotNull(dao.resolveJoin("g", "o", "u", 2, false, 1006, true))
+        assertNull(dao.resolveJoin("g", "o", "u", 2, false, 1007, true))
+        assertTrue(rows.getValue("u").isBanned)
+    }
+
+    @Test fun twoClientsLoseDecisionRestartAndRecoverExactVersion() = runBlocking {
+        val owner = GroupAuthorityDaoTest()
+        group = group.copy(isLeft = true, isChannel = true)
+        owner.group = owner.group.copy(isChannel = true)
+        val sent = mutableListOf<String>()
+        val scope = this
+        fun client() = GroupJoinRequests(dao, GroupJoinOutbox(folder.root), MyJoinRequestStore(folder.root),
+            { 1000L }, { "u" }, { "U" }, scope, { _, text, _ -> sent.add(text) }, { _, _, _ -> }, 50)
+        val device = client()
+        repeat(2) {
+            device.sendJoinRequestDurable("g", "U", "", "", listOf("o"), isChannel = true)
+            val packet = GroupWire.parse(sent.last()) as GroupWire.Packet.JoinRequest
+            owner.dao.receiveJoin("o", "u", packet, 20L)
+        }
+        val stamp = owner.joins.getValue("u").requestedAtMs
+        assertEquals(1001L, stamp)
+        owner.dao.resolveJoin("g", "o", "u", stamp, true, 21L, true)
+        val restarted = client()
+        assertFalse(restarted.acceptMyDecision(GroupWire.Packet.JoinDecision("g", "u", false, 1000), "o"))
+        assertFalse(restarted.acceptMyDecision(GroupWire.Packet.JoinDecision("g", "u", true, stamp), "a"))
+        assertEquals(1, GroupJoinOutbox(folder.root).all().size)
+        restarted.pumpJoinRequests()
+        val query = GroupWire.parse(sent.last()) as GroupWire.Packet.JoinStatusQuery
+        assertEquals(stamp, query.requestedAtMs)
+        val row = owner.joins.getValue(query.requesterId)
+        val response = GroupWire.buildJoinDecision("g", "u", row.status == "APPROVED", row.requestedAtMs)
+        val decision = GroupWire.parse(response) as GroupWire.Packet.JoinDecision
+        assertTrue(restarted.acceptMyDecision(decision, "o"))
+        assertFalse(restarted.acceptMyDecision(decision, "o"))
+        assertTrue(GroupJoinOutbox(folder.root).all().isEmpty())
+        assertFalse(group.isLeft)
+        assertTrue(rows.containsKey("u"))
+    }
+
+    @Test fun explicitDenyAllAndIndependentFlagUpdates() = runBlocking {
+        assertTrue(dao.changeGroupMemberPermissions("g", "o", 0))
+        assertEquals(GroupPermissions.GROUP_DENY_ALL, group.memberPermissions)
+        assertEquals(0L, group.memberPermissions and GroupPermissions.Member.ALL)
+        assertTrue(dao.toggleGroupMemberPermission("g", "o", GroupPermissions.Member.SEND_MEDIA, true))
+        assertTrue(dao.toggleGroupMemberPermission("g", "o", GroupPermissions.Member.SEND_POLLS, true))
+        assertFalse(dao.toggleGroupMemberPermission("g", "m", GroupPermissions.Member.ADD_MEMBERS, true))
+        assertFalse(dao.toggleGroupMemberPermission("g", "o", GroupPermissions.Member.ALL, true))
+        assertEquals(GroupPermissions.Member.SEND_MEDIA or GroupPermissions.Member.SEND_POLLS, group.memberPermissions)
+    }
 
     @Test fun transferRequiresActiveAdminAndExpectedOwner() = runBlocking {
         assertFalse(dao.commitOwnership("g", "o", "m", true, null, 1))

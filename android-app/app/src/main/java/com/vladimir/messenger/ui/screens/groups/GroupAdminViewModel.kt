@@ -148,8 +148,7 @@ class GroupAdminViewModel @Inject constructor(
                         // Берём сохранённую политику группы: раньше здесь всегда
                         // подставлялся DEFAULT, и вкладка «Разрешения» показывала
                         // не то, что реально включено.
-                        memberPermissions = summary?.memberPermissions
-                            ?: GroupPermissions.Member.DEFAULT,
+                        memberPermissions = memberMask.takeIf { it != 0L } ?: GroupPermissions.Member.DEFAULT,
                     )
                 }
                 refreshStats()
@@ -234,9 +233,9 @@ class GroupAdminViewModel @Inject constructor(
         }
     }
 
-    fun decideRequest(nodeId: String, approve: Boolean) {
+    fun decideRequest(nodeId: String, approve: Boolean, stamp: Long) {
         viewModelScope.launch {
-            groupRepository.decideJoinRequest(groupId, nodeId, approve)
+            groupRepository.decideJoinRequest(groupId, nodeId, approve, stamp)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
                 .onSuccess { _uiState.update { it.copy(notice = if (approve) appContext.getString(R.string.ga_member_added) else appContext.getString(R.string.ga_request_declined)) } }
         }
@@ -297,10 +296,8 @@ class GroupAdminViewModel @Inject constructor(
     }
 
     fun setMemberPermission(flag: Long, enabled: Boolean) {
-        val next = GroupPermissions.withFlag(_uiState.value.memberPermissions, flag, enabled)
         viewModelScope.launch {
-            groupRepository.setMemberPermissions(groupId, next)
-                .onSuccess { _uiState.update { it.copy(memberPermissions = next) } }
+            groupRepository.toggleMemberPermission(groupId, flag, enabled)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
         }
     }

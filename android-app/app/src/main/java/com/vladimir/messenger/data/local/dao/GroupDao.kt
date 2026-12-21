@@ -1,6 +1,7 @@
 package com.vladimir.messenger.data.local.dao
 
 import com.vladimir.messenger.data.group.GroupAuthority
+import com.vladimir.messenger.data.group.JoinRequestReplayPolicy
 import com.vladimir.messenger.data.group.GroupOwnership
 import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupWire
@@ -237,13 +238,21 @@ interface GroupDao {
     }
 
     @Transaction
+    suspend fun toggleGroupMemberPermission(groupId: String, actorId: String, flag: Long, enabled: Boolean): Boolean {
+        if (GroupPermissions.Member.entries.none { it.flag == flag }) return false
+        val group = getGroupById(groupId) ?: return false
+        val current = group.memberPermissions.takeIf { it != 0L } ?: GroupPermissions.Member.DEFAULT
+        return changeGroupMemberPermissions(groupId, actorId, GroupPermissions.withFlag(current, flag, enabled))
+    }
+
+    @Transaction
     suspend fun changeGroupMemberPermissions(groupId: String, actorId: String, mask: Long): Boolean {
         val group = getGroupById(groupId) ?: return false
         val actor = getMember(groupId, actorId) ?: return false
         if (group.isLeft || !GroupAuthority.canChangeInfo(
                 group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned,
             )) return false
-        updateGroupMemberPermissions(groupId, mask and GroupPermissions.Member.ALL)
+        updateGroupMemberPermissions(groupId, GroupPermissions.storedGroupMask(mask))
         return true
     }
 
@@ -657,6 +666,78 @@ interface GroupDao {
     suspend fun totalTopicMessages(groupId: String): Int
 
     // ── Заявки на вступление ──────────────────────────────────────────────────
+    @Transaction
+    suspend fun applyOwnJoin(id: String, me: String, sender: String, stamp: Long,
+                             approve: Boolean, now: Long, name: String): Boolean {
+        val group = getGroupById(id) ?: return false
+        val actor = getMember(id, sender)
+        if (!GroupAuthority.canManageInvites(group.ownerId, sender, actor?.role,
+                actor?.permissions ?: 0L, actor?.isBanned == true)) return false
+        val request = getJoinRequest(id, me)
+        if (request != null && (request.status != "SENT" || request.requestedAtMs != stamp)) return false
+        val member = getMember(id, me)
+        if (approve) {
+            if (member?.isBanned == true) return false
+            if (member == null) insertMember(GroupMemberEntity(id, me, name, joinedAtMs = now))
+            clearLeft(id)
+            refreshMemberCount(id)
+        }
+        updateJoinRequestStatus(id, me, if (approve) "APPROVED" else "REJECTED", now, sender)
+        return true
+    }
+
+    /** No network I/O inside Room. A retry cannot consume a second invite use. */
+    @Transaction
+    suspend fun receiveJoin(actorId: String, nodeId: String, packet: GroupWire.Packet.JoinRequest,
+                            now: Long): GroupJoinRequestEntity? {
+        val id = packet.groupId
+        val group = getGroupById(id) ?: return null
+        val actor = getMember(id, actorId) ?: return null
+        if (group.isLeft || nodeId == group.ownerId || nodeId == actorId || nodeId.isBlank() ||
+            !GroupAuthority.canManageInvites(group.ownerId, actorId, actor.role, actor.permissions, actor.isBanned)) return null
+        val member = getMember(id, nodeId)
+        if (member?.isBanned == true || member?.role == GroupRole.OWNER) return null
+        val previous = getJoinRequest(id, nodeId)
+        if (previous != null && JoinRequestReplayPolicy.shouldIgnore(
+                previous.requestedAtMs, packet.requestedAtMs, previous.status, member != null,
+            )) return null
+        val invite = packet.slug.takeIf { it.isNotBlank() }?.let { getInviteBySlug(it) }
+        val auto = invite != null && invite.groupId == id && !invite.revoked && !invite.requestApproval &&
+            (invite.expiresAtMs == null || invite.expiresAtMs > now) &&
+            (invite.maxUses <= 0 || invite.useCount < invite.maxUses)
+        val request = GroupJoinRequestEntity(id, nodeId, packet.displayName, packet.note, packet.requestedAtMs)
+        // Missing leave: keep the active row intact. Approval re-sends state without demotion.
+        if (auto && member == null) {
+            insertMember(GroupMemberEntity(groupId = id, nodeId = nodeId, displayName = packet.displayName,
+                role = GroupRole.MEMBER, joinedAtMs = now))
+            registerInviteUse(packet.slug)
+            refreshMemberCount(id)
+        }
+        val saved = if (auto) request.copy(status = "APPROVED", decidedAtMs = now, decidedBy = actorId) else request
+        insertJoinRequest(saved)
+        return saved
+    }
+
+    @Transaction
+    suspend fun resolveJoin(id: String, actorId: String, nodeId: String, stamp: Long,
+                            approve: Boolean, now: Long, localDecision: Boolean): GroupJoinRequestEntity? {
+        val group = getGroupById(id) ?: return null
+        val actor = getMember(id, actorId) ?: return null
+        if (group.isLeft || nodeId == group.ownerId || actorId == nodeId ||
+            !GroupAuthority.canManageInvites(group.ownerId, actorId, actor.role, actor.permissions, actor.isBanned)) return null
+        val request = getJoinRequest(id, nodeId) ?: return null
+        if (!JoinRequestReplayPolicy.matches(request.status == "PENDING", request.requestedAtMs, stamp)) return null
+        val member = getMember(id, nodeId)
+        if (approve && member?.isBanned == true) return null
+        if (approve && localDecision && member == null) {
+            insertMember(GroupMemberEntity(groupId = id, nodeId = nodeId, displayName = request.displayName,
+                role = GroupRole.MEMBER, joinedAtMs = now))
+            refreshMemberCount(id)
+        }
+        updateJoinRequestStatus(id, nodeId, if (approve) "APPROVED" else "REJECTED", now, actorId)
+        return request
+    }
+
     @Query("SELECT * FROM group_join_requests WHERE groupId = :groupId AND status = 'PENDING' ORDER BY requestedAtMs DESC")
     fun observePendingRequests(groupId: String): Flow<List<GroupJoinRequestEntity>>
 
