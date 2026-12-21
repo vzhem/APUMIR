@@ -59,8 +59,12 @@ val ApuBubbleSurfaceColor: Color = Color(0xFFF5F7FA).copy(alpha = 0.92f)
 val ApuBubbleShape = RoundedCornerShape(18.dp)
 
 /** Читаемые на светлом пузыре акценты и ссылки, в том числе в ночной теме. */
-val ApuBubbleAccentColor: Color = Color(0xFF8A5A00)
-val ApuBubbleLinkColor: Color = Color(0xFF004782)
+val ApuBubbleAccentColor: Color = Color(0xFF845808)
+val ApuBubbleLinkColor: Color = Color(0xFF2B1F92)
+
+/** Текст и подписи на индиго-шапке [ApuHeaderBubble]: светлые, с золотым уклоном. */
+val ApuHeaderTextColor: Color = ApuGoldLight
+val ApuHeaderMutedColor: Color = Color(0xFFB7B2D8)
 
 /** Единая подложка шапок, сообщений, вложений и карточек. */
 @Composable
@@ -95,21 +99,22 @@ fun ApuHeaderBubble(
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    // Шапка — тот же премиальный стиль, что у окна «Логи»: поверхность чуть
-    // приподнята (мягкая тень), по верхней кромке идёт золотая нить, а глянец
-    // ложится ПОД содержимым, поэтому название раздела остаётся чётким.
+    // Шапка — тот же премиальный стиль, что у окна «Логи»: индиго-поверхность
+    // чуть приподнята (мягкая тень), по верхней кромке идёт золотая нить, а
+    // глянец ложится ПОД содержимым, поэтому название раздела остаётся чётким.
     // Через этот общий компонент новый вид получают шапки ВСЕХ разделов:
     // чатов, групп, каналов, настроек и остальных экранов.
     Box(
         modifier = modifier
-            .apuPremiumLift(8.dp)
-            .apuBubbleSurface()
+            .apuPremiumLift(8.dp, ApuBubbleShape, ApuIndigoDeep.copy(alpha = 0.4f))
+            .clip(ApuBubbleShape)
+            .background(apuIndigoBrush())
             .apuPremiumThread(inset = 12.dp)
             .apuPremiumGloss(intensity = 0.5f, topFraction = 0.6f)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        CompositionLocalProvider(LocalContentColor provides ApuBubbleTextColor) { content() }
+        CompositionLocalProvider(LocalContentColor provides ApuGoldLight) { content() }
     }
 }
 

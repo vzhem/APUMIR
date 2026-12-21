@@ -21,42 +21,42 @@ import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 
 // =============================================================================
-// Палитра «тёмный navy + золото» в тон иконке приложения.
-// Ночь: глубокий синий фон, золотые акценты, стальная синь для вторичного.
-// День: слоновая кость, бронзово-золотой акцент, стальная синь.
+// Палитра «индиго + золото» в тон стеклянным плиткам бренда (2026-12-21).
+// Ночь: глубокий индиго-фон, золотые акценты, светлое индиго для вторичного.
+// День: слоновая кость, бронзово-золотой акцент, индиго для вторичного.
 // =============================================================================
 
 // Золото APU: тот же тёплый оттенок, что в постах VK и премиальных элементах.
 // Для текста и тонких контуров используется более тёмный, контрастный оттенок.
-private val Gold40        = Color(0xFF8A5A00)  // глубокое золото для текста/ссылок
+private val Gold40        = Color(0xFF845808)  // глубокое золото для текста/ссылок
 private val Gold80        = ApuBrandGold      // яркое фирменное золото
 private val GoldOnDark    = ApuBrandGoldInk   // читаемые тёмные чернила на золоте
 private val GoldOnLight   = ApuBrandGoldInk
 private val GoldContNight = Color(0xFF4A3814)
-private val GoldContOnN   = Color(0xFFFFE9A8)
-private val GoldContDay   = Color(0xFFFFE9A8)
+private val GoldContOnN   = Color(0xFFFFE79B)
+private val GoldContDay   = Color(0xFFFFE79B)
 private val GoldContOnD   = Color(0xFF463205)
 
 // Стальная синь — вторичный акцент
-private val Steel40       = Color(0xFF00509E)
-private val Steel80       = Color(0xFF8FB8DE)
-private val SteelContN    = Color(0xFF22384E)
-private val SteelContOnN  = Color(0xFFCFE4F7)
-private val SteelContD    = Color(0xFFD6E7FA)
-private val SteelContOnD  = Color(0xFF00243F)
+private val Steel40       = Color(0xFF2B1F92)
+private val Steel80       = Color(0xFF8B7FF2)
+private val SteelContN    = Color(0xFF2A2270)
+private val SteelContOnN  = Color(0xFFCFCAF7)
+private val SteelContD    = Color(0xFFDCD7FA)
+private val SteelContOnD  = Color(0xFF221A5E)
 
 // Янтарь — третичный акцент
 private val Amber40       = Color(0xFF8F4A00)
 private val Amber80       = Color(0xFFFFB765)
 
 // Ночной navy
-private val NavyBg        = Color(0xFF081120)
-private val NavySurface   = Color(0xFF0C1830)
-private val NavySurfaceV  = Color(0xFF1B2C44)
-private val NavyOn        = Color(0xFFE2E9F4)
-private val NavyOnVar     = Color(0xFFB9C6DA)
-private val NavyOutline   = Color(0xFF3D5271)
-private val NavyOutlineV  = Color(0xFF243852)
+private val NavyBg        = Color(0xFF0B0A22)
+private val NavySurface   = Color(0xFF12102E)
+private val NavySurfaceV  = Color(0xFF232060)
+private val NavyOn        = Color(0xFFE6E4F8)
+private val NavyOnVar     = Color(0xFFB7B2D8)
+private val NavyOutline   = Color(0xFF453D82)
+private val NavyOutlineV  = Color(0xFF282262)
 
 // Дневная слоновая кость
 private val IvoryBg       = Color(0xFFFAF7F0)
@@ -68,10 +68,10 @@ private val IvoryOutline  = Color(0xFF7B7668)
 private val IvoryOutlineV = Color(0xFFD8D2C2)
 
 // Error40 и Error80 уже объявлены в Color.kt — здесь только контейнеры.
-private val ErrorContD    = Color(0xFFFFDAD6)
-private val ErrorContOnD  = Color(0xFF410002)
+private val ErrorContD    = Color(0xFFFFE0D9)
+private val ErrorContOnD  = Color(0xFF450907)
 private val ErrorContN    = Color(0xFF93000A)
-private val ErrorContOnN  = Color(0xFFFFDAD6)
+private val ErrorContOnN  = Color(0xFFFFE0D9)
 
 private val DayIvoryScheme = lightColorScheme(
     primary             = ApuBrandGold,

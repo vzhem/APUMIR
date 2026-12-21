@@ -23,6 +23,8 @@ import com.vladimir.messenger.ui.components.ApuHeaderBubble
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuBubbleCard
 import com.vladimir.messenger.ui.components.ApuBubbleTextColor
+import com.vladimir.messenger.ui.components.ApuHeaderTextColor
+import com.vladimir.messenger.ui.components.ApuHeaderMutedColor
 import com.vladimir.messenger.ui.components.ApuHeaderButton
 import com.vladimir.messenger.ui.components.ApuFormTextField
 import com.vladimir.messenger.ui.components.ApuBubbleMutedColor
@@ -296,12 +298,12 @@ fun ChannelScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = ApuBubbleTextColor,
+                                    color = ApuHeaderTextColor,
                                 )
                                 Text(
                                     stringResource(R.string.ch_subscribers_tpl, uiState.channel?.memberCount ?: 0),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = ApuBubbleMutedColor,
+                                    color = ApuHeaderMutedColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

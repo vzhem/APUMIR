@@ -184,7 +184,7 @@ private fun ConversationWallpaperTintSwatch(
     onClick: () -> Unit,
 ) {
     val fill = if (option == WallpaperTint.CLASSIC) {
-        if (dark) Brush.verticalGradient(listOf(Color(0xFF16233A), Color(0xFF0A1018)))
+        if (dark) Brush.verticalGradient(listOf(Color(0xFF262179), Color(0xFF0B0A22)))
         else Brush.verticalGradient(listOf(Color(0xFFB5D0AA), Color(0xFFD0DEB7)))
     } else Brush.verticalGradient(option.colorsFor(dark))
     Column(

@@ -47,9 +47,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 // Имя с префиксом Splash: в этом пакете теперь живёт общая золотая палитра
-// приложения (ApuPremium.kt, SplashGold = 0xFFF2B836) — совпадать имена не должны.
+// приложения (ApuPremium.kt, ApuGold = 0xFFF9C22E) — совпадать имена не должны.
 private val SplashGold = Color(0xFFE4B45A)
-private val SplashSteel = Color(0xFF91A8C5)
+private val SplashSteel = Color(0xFF97A2D8)
 private const val SPLASH_MAX_MILLIS = 10_000L
 private const val SPLASH_MIN_MILLIS = 900L
 private const val SPLASH_FADE_MILLIS = 420

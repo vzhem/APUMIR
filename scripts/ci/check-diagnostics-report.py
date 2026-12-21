@@ -731,17 +731,17 @@ class DiagnosticsContractsTest(unittest.TestCase):
             with self.subTest(button_stop=stop):
                 self.assertGreaterEqual(contrast(on_gold, palette(stop)), 4.5)
 
-        danger_ink = rgb("721D2B")
-        for danger_stop in ("FFFFEEF0", "FFEAB5BD"):
+        danger_ink = rgb("7C231F")
+        for danger_stop in ("FFFDDBDA", "FFEAB5BD"):
             with self.subTest(danger_button_stop=danger_stop):
                 self.assertGreaterEqual(contrast(danger_ink, rgb(danger_stop)), 4.5)
 
         # Modern secondary actions: dark ink on calm neutral surfaces.
-        for background in ("FFFFFF", "F7F8FA"):
-            self.assertGreaterEqual(contrast(rgb("25354A"), rgb(background)), 4.5)
+        for background in ("FFFFFF", "F7F7FB"):
+            self.assertGreaterEqual(contrast(rgb("2B2748"), rgb(background)), 4.5)
         self.assertIn("ApuBubbleMutedColor: Color = HintBubbleMutedColor", checks.source("components/ApuBubble.kt"))
         quiet_ink = checks.color(checks.source("components/HintBubble.kt"), "HintBubbleMutedColor")
-        self.assertGreaterEqual(contrast(quiet_ink, rgb("F1F3F7")), 4.5)
+        self.assertGreaterEqual(contrast(quiet_ink, rgb("F1F1F8")), 4.5)
 
         # 2) Тёмная консоль: светлый текст и яркие краски ошибок на её подложке.
         surface = palette("DiagConsoleSurface")
@@ -755,13 +755,13 @@ class DiagnosticsContractsTest(unittest.TestCase):
             (1, 1, 1),
             0.92,
         )
-        for ink in ("0xFF047857", "0xFF8A5A00", "0xFF9A3412", "0xFFA12D3A"):
+        for ink in ("0xFF0F7A52", "0xFF845808", "0xFFA64E12", "0xFFB23B32"):
             with self.subTest(level_ink=ink):
                 self.assertGreaterEqual(contrast(rgb(ink[2:]), card), 4.5)
 
         # 4) Чернила уровня в коде — те же самые: текстом идёт тёмный набор,
         #    яркий остаётся заливкам. Иначе «ярче» снова станет «бледнее».
-        for ink in ("Color(0xFF047857)", "Color(0xFF8A5A00)", "Color(0xFF9A3412)"):
+        for ink in ("Color(0xFF0F7A52)", "Color(0xFF845808)", "Color(0xFFA64E12)"):
             with self.subTest(ink_in_code=ink):
                 self.assertIn(ink, ui)
         self.assertIn("DiagnosticsLevel.BAD -> ApuSettingsDangerColor", ui)
@@ -830,7 +830,7 @@ class DiagnosticsContractsTest(unittest.TestCase):
                 self.assertIn(marker, ui)
         # Краски берутся у house style, а не выдумываются на месте.
         self.assertIn("diagnosticsLevelColor(level)", ui)
-        self.assertIn("Color(0xFF25354A)", ui)
+        self.assertIn("Color(0xFF2B2748)", ui)
         self.assertIn("ApuSettingsDangerColor", ui)
         # Яркое — в заливках, читаемое — в тексте: оба набора обязаны жить рядом.
         self.assertIn("fun diagnosticsLevelInkColor(", ui)

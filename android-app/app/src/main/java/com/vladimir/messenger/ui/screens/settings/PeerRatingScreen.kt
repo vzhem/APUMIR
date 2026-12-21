@@ -85,14 +85,14 @@ import com.vladimir.messenger.ui.components.swipeBack
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val PeerConsoleInk = Color(0xFFF4F7FB)
-private val PeerConsoleMuted = Color(0xFFAAB7C6)
-private val PeerConsoleSurface = Color(0xFF0D1520)
-private val PeerConsoleRaised = Color(0xFF192735)
+private val PeerConsoleInk = Color(0xFFF2F1FB)
+private val PeerConsoleMuted = Color(0xFFA7AECB)
+private val PeerConsoleSurface = Color(0xFF12102E)
+private val PeerConsoleRaised = Color(0xFF201D4E)
 private val PeerConsoleLine = Color.White.copy(alpha = 0.09f)
-private val PeerHealthy = Color(0xFF70DDB1)
-private val PeerCaution = Color(0xFFFFC76A)
-private val PeerWeak = Color(0xFFFF8A8A)
+private val PeerHealthy = Color(0xFF5FD98B)
+private val PeerCaution = Color(0xFFF7B354)
+private val PeerWeak = Color(0xFFFF9B8F)
 
 private enum class PeerFilter { ALL, DIRECT, RECOMMENDED }
 
@@ -247,7 +247,7 @@ fun PeerRatingScreen(onBackClick: () -> Unit) {
             Text(
                 stringResource(R.string.peer_reset_confirm_body),
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFF344252),
+                color = Color(0xFF2B2748),
             )
         }
     }

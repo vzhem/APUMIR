@@ -11,6 +11,11 @@ package com.vladimir.messenger.ui.components
 // важно: иначе «премиальный» вид разъедется по экранам на оттенки, и владелец
 // снова увидит «по-пенсионерски».
 //
+// Палитра 2026-12-21 («стеклянное золото + индиго»): тёплое золото [ApuGold] —
+// акценты, значки, чипы, прогресс; глубокое индиго [ApuIndigo] — действия
+// (кнопки, переключатели, метки табов, шапки). Светлым по индиго идёт золото
+// ([ApuGoldLight]), золотом по светлому — чернила ([ApuGoldInk]).
+//
 // Правила, которые соблюдаются везде, где это применяется:
 //   * ничего stock Material: заливки, рамки, блики и тени — свои;
 //   * яркость живёт в ЗАЛИВКАХ (золото, полосы, градиенты), а текст остаётся
@@ -48,13 +53,22 @@ import androidx.compose.ui.unit.dp
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Основное золото APU: заливки, кромки, акценты. */
-val ApuGold: Color = Color(0xFFF2B836)
+val ApuGold: Color = Color(0xFFF9C22E)
 
 /** Светлое золото: верх градиента, блики, «металл». */
-val ApuGoldLight: Color = Color(0xFFFFE9A8)
+val ApuGoldLight: Color = Color(0xFFFFE79B)
 
 /** Тёмное золото: низ градиента, тени золота. */
-val ApuGoldDeep: Color = Color(0xFFB87E08)
+val ApuGoldDeep: Color = Color(0xFFC58A12)
+
+/** Индиго APU: основа действий — кнопки, переключатели, метки табов, шапки. */
+val ApuIndigo: Color = Color(0xFF4231D8)
+
+/** Светлое индиго: верх градиента, свечение на кромке. */
+val ApuIndigoLight: Color = Color(0xFF5A4CE6)
+
+/** Тёмное индиго: низ градиента, тени индиго. */
+val ApuIndigoDeep: Color = Color(0xFF2B1F92)
 
 /**
  * Чернила для текста и значков НА золоте. Тёмно-коричневый, а не чёрный:
@@ -63,11 +77,11 @@ val ApuGoldDeep: Color = Color(0xFFB87E08)
 val ApuGoldInk: Color = Color(0xFF241703)
 
 /** Ночная пара окон-«баннеров»: шапки разделов в премиальном стиле. */
-val ApuPremiumNightTop: Color = Color(0xFF16233A)
-val ApuPremiumNightBottom: Color = Color(0xFF0A1018)
+val ApuPremiumNightTop: Color = Color(0xFF262179)
+val ApuPremiumNightBottom: Color = Color(0xFF0B0A22)
 
 /** Мягкая тень под «премиальными» элементами. */
-val ApuPremiumShadowColor: Color = Color(0xFF0A1018).copy(alpha = 0.35f)
+val ApuPremiumShadowColor: Color = Color(0xFF0B0A22).copy(alpha = 0.35f)
 
 /** Ровная золотая кисть: одна и та же на всех размерах — стиль не «плывёт». */
 fun apuGoldBrush(): Brush = Brush.linearGradient(
@@ -76,9 +90,16 @@ fun apuGoldBrush(): Brush = Brush.linearGradient(
     end = Offset(140f, 140f),
 )
 
+/** Ровная индиго-кисть действий: та же ступень «свет → металл → глубина», что у золота. */
+fun apuIndigoBrush(): Brush = Brush.linearGradient(
+    colors = listOf(ApuIndigoLight, ApuIndigo, ApuIndigoDeep),
+    start = Offset(0f, 0f),
+    end = Offset(140f, 140f),
+)
+
 /** Ночная кисть для тёмных «баннерных» поверхностей. */
 fun apuNightBrush(): Brush = Brush.linearGradient(
-    colors = listOf(ApuPremiumNightTop, Color(0xFF24344E), ApuPremiumNightBottom),
+    colors = listOf(ApuPremiumNightTop, Color(0xFF3A2F94), ApuPremiumNightBottom),
     start = Offset(0f, 0f),
     end = Offset(140f, 200f),
 )

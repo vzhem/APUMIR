@@ -37,7 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** Цвет опасного действия в меню пузыря (тот же, что у красных кнопок APU). */
-private val BubbleMenuDangerInk = Color(0xFFA12D3A)
+private val BubbleMenuDangerInk = Color(0xFFB23B32)
 
 /** Тип пузыря: подпись под именем и логика меню. */
 enum class BubbleKind(@androidx.annotation.StringRes val labelRes: Int) {

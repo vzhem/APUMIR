@@ -76,7 +76,7 @@ import androidx.compose.ui.window.DialogProperties
  * Красный акцент для опасных действий и предупреждений (удаление, блокировка,
  * жалоба): тот же тон, что у `error` в фирменной палитре ниже.
  */
-val ApuSettingsDangerColor: Color = Color(0xFFA12D3A)
+val ApuSettingsDangerColor: Color = Color(0xFFB23B32)
 
 /** Fixed, readable controls inside the light house bubble, including in night mode. */
 @Composable
@@ -84,7 +84,7 @@ private fun ApuSettingsPalette(content: @Composable () -> Unit) {
     val colours = MaterialTheme.colorScheme.copy(
         primary = ApuGold,
         onPrimary = ApuGoldInk,
-        primaryContainer = Color(0xFFFFE9A8),
+        primaryContainer = Color(0xFFFFE79B),
         onPrimaryContainer = Color(0xFF463205),
         secondary = ApuBubbleLinkColor,
         onSecondary = Color.White,
@@ -96,7 +96,7 @@ private fun ApuSettingsPalette(content: @Composable () -> Unit) {
         onSurfaceVariant = ApuBubbleMutedColor,
         outline = ApuBubbleAccentColor.copy(alpha = 0.38f),
         outlineVariant = ApuBubbleAccentColor.copy(alpha = 0.16f),
-        error = Color(0xFFA12D3A),
+        error = Color(0xFFB23B32),
         surfaceTint = ApuGold,
     )
     MaterialTheme(colorScheme = colours, content = content)
@@ -140,7 +140,7 @@ fun ApuSettingsHeader(title: String) {
                 title,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = ApuBubbleTextColor,
+                color = ApuHeaderTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

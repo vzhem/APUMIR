@@ -58,7 +58,7 @@ fun ApuVipBadge(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        Color(0xFFFFE9A8),
+                        Color(0xFFFFE79B),
                         Color(0xFFE7B93F),
                         Color(0xFFC08F1D),
                     ),

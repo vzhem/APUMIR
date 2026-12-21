@@ -930,9 +930,9 @@ internal fun StoryComposerDialog(onDismiss: () -> Unit, onPublish: (text: String
                 compact = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             if (preparing) Text(stringResource(R.string.story_photo_preparing), color = Color.White,
                 modifier = Modifier.padding(horizontal = 16.dp))
-            if (photoError) Text(stringResource(R.string.story_photo_failed), color = Color(0xFFFF8A80),
+            if (photoError) Text(stringResource(R.string.story_photo_failed), color = Color(0xFFFF9B8F),
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp))
-            if (editFailed) Text(stringResource(R.string.story_photo_edit_failed), color = Color(0xFFFF8A80),
+            if (editFailed) Text(stringResource(R.string.story_photo_edit_failed), color = Color(0xFFFF9B8F),
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp))
             if (photoMissing) ApuPremiumButton(stringResource(R.string.story_publish_without_photo),
                 { photoSkipped = true },

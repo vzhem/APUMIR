@@ -40,11 +40,11 @@ import java.util.Date
  */
 @Composable
 private fun heartWallpaperTextColor(): Color =
-    if (LocalAppDarkTheme.current) Color(0xFFE2E9F4) else ApuBubbleTextColor
+    if (LocalAppDarkTheme.current) Color(0xFFE6E4F8) else ApuBubbleTextColor
 
 @Composable
 private fun heartWallpaperMutedColor(): Color =
-    if (LocalAppDarkTheme.current) Color(0xFFB9C6DA) else ApuBubbleMutedColor
+    if (LocalAppDarkTheme.current) Color(0xFFB7B2D8) else ApuBubbleMutedColor
 
 @Composable
 private fun heartWallpaperAccentColor(): Color =

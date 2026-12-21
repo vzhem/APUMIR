@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 private val ApuFieldLabel = ApuBubbleMutedColor
 
 /** Цвет ошибки в поле: тот же тон, что у опасных действий. */
-private val ApuFieldError = Color(0xFFA12D3A)
+private val ApuFieldError = Color(0xFFB23B32)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

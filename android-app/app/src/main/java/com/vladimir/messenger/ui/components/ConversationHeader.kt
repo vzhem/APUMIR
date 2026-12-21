@@ -65,11 +65,11 @@ internal fun ConversationHeader(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(name, modifier = Modifier.weight(1f, fill = false).testTag("conversation-header-name"),
                             style = apuVipNameStyle(MaterialTheme.typography.titleMedium, vip), fontWeight = FontWeight.SemiBold,
-                            color = if (vip) Color(0xFF8A5F00) else ApuBubbleTextColor, softWrap = true)
+                            color = if (vip) ApuGold else ApuHeaderTextColor, softWrap = true)
                         if (vip) { Spacer(Modifier.width(6.dp)); ApuVipBadge(compact = true) }
                     }
                     Text(status, style = MaterialTheme.typography.labelSmall,
-                        color = if (active) ApuBubbleAccentColor else ApuBubbleMutedColor)
+                        color = if (active) ApuGold else ApuHeaderMutedColor)
                 }
             }
         }

@@ -23,26 +23,26 @@ import androidx.compose.ui.graphics.Color
 // =============================================================================
 
 // Основной синий — P2P ощущение, технологичность
-val Blue10  = Color(0xFF001F3F)
-val Blue20  = Color(0xFF003366)
-val Blue30  = Color(0xFF00509E)
-val Blue40  = Color(0xFF0070CC)  // Primary Light
-val Blue80  = Color(0xFF90C8FF)  // Primary Dark
-val Blue90  = Color(0xFFD0E8FF)
-val Blue95  = Color(0xFFEBF4FF)
+val Blue10  = Color(0xFF140F4D)
+val Blue20  = Color(0xFF221A84)
+val Blue30  = Color(0xFF2B1F92)
+val Blue40  = Color(0xFF4231D8)  // Primary Light
+val Blue80  = Color(0xFF5A4CE6)  // Primary Dark
+val Blue90  = Color(0xFFC8C2F8)
+val Blue95  = Color(0xFFE9E6FC)
 
 // Акцентный зелёный — онлайн статус, успешные операции
-val Green10 = Color(0xFF002108)
-val Green20 = Color(0xFF003910)
-val Green30 = Color(0xFF005318)
-val Green40 = Color(0xFF006E22)  // Secondary Light
-val Green80 = Color(0xFF7DDC74)  // Secondary Dark
-val Green90 = Color(0xFF9AEEA1)
+val Green10 = Color(0xFF04230F)
+val Green20 = Color(0xFF0C3A20)
+val Green30 = Color(0xFF125C33)
+val Green40 = Color(0xFF17875A)  // Secondary Light
+val Green80 = Color(0xFF5FD98B)  // Secondary Dark
+val Green90 = Color(0xFFA2EFC1)
 
 // Фиолетовый — каналы, групповые чаты (Фаза 2)
-val Purple10 = Color(0xFF1C0040)
-val Purple40 = Color(0xFF6B36FF)
-val Purple80 = Color(0xFFCCB7FF)
+val Purple10 = Color(0xFF171048)
+val Purple40 = Color(0xFF5B45E8)
+val Purple80 = Color(0xFFBDB3FA)
 
 // Нейтральные
 val Neutral10  = Color(0xFF1A1C1E)
@@ -64,17 +64,17 @@ val NeutralVariant80 = Color(0xFFC4C6D0)
 val NeutralVariant90 = Color(0xFFE1E2EC)
 
 // Ошибка
-val Error10 = Color(0xFF410002)
-val Error40 = Color(0xFFBA1A1A)
-val Error80 = Color(0xFFFFB4AB)
-val Error90 = Color(0xFFFFDAD6)
+val Error10 = Color(0xFF450907)
+val Error40 = Color(0xFFC6352F)
+val Error80 = Color(0xFFFFB3A8)
+val Error90 = Color(0xFFFFE0D9)
 
 // =============================================================================
 // СПЕЦИФИЧНЫЕ ЦВЕТА МЕССЕНДЖЕРА
 // =============================================================================
 
 // Фирменное золото APU (тот же оттенок, что в постах и премиальных элементах).
-val ApuBrandGold = Color(0xFFF2B836)
+val ApuBrandGold = Color(0xFFF9C22E)
 val ApuBrandGoldInk = Color(0xFF241703)
 
 // Пузыри сообщений
@@ -84,7 +84,7 @@ val MessageBubbleOwnDark  = ApuBrandGold      // Мои сообщения (тё
 val MessageBubbleOtherDark= Color(0xFF2D2D2D)   // Чужие сообщения (тёмная тема)
 
 // Статус соединения
-val StatusOnline      = Color(0xFF4CAF50)  // Онлайн
-val StatusOffline     = Color(0xFF9E9E9E)  // Оффлайн
-val StatusConnecting  = Color(0xFFFFC107)  // Подключение
-val StatusDegraded    = Color(0xFFFF9800)  // Деградированное соединение (через ретранслятор)
+val StatusOnline      = Color(0xFF34C77E)  // Онлайн
+val StatusOffline     = Color(0xFF9B98AC)  // Оффлайн
+val StatusConnecting  = Color(0xFFF9C22E)  // Подключение
+val StatusDegraded    = Color(0xFFF5892C)  // Деградированное соединение (через ретранслятор)

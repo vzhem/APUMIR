@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
  */
 private val ShimmerColors = listOf(
     Color(0xFFD4AF37), // золото APU
-    Color(0xFFFFE9A8), // светлое золото
+    Color(0xFFFFE79B), // светлое золото
     Color(0xFF7BD8C0), // бирюза
     Color(0xFF6FA8FF), // голубой
     Color(0xFFC792EA), // сирень
