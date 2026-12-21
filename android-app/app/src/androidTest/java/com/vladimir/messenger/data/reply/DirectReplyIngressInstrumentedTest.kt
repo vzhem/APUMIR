@@ -164,6 +164,8 @@ class DirectReplyIngressInstrumentedTest {
         db.groupDao().insertGroup(GroupEntity(id = "group", title = "Group", ownerId = ownerA))
         db.groupDao().insertMember(GroupMemberEntity(groupId = "group", nodeId = ownerA))
         db.groupDao().insertMember(GroupMemberEntity(groupId = "group", nodeId = ownerB))
+        db.groupDao().insertMember(GroupMemberEntity(groupId = "group", nodeId = peer))
+        db.groupDao().insertMember(GroupMemberEntity(groupId = "group", nodeId = other))
         val receiver = roomGroupReplyIngress(db.groupDao(), db.messageDao(), { owner }, 10, 1000L) { 0L }
         val valid = GroupWire.Packet.Reply("group", "parent", "target", "Alice", "correct")
         val conflicting = valid.copy(replyToId = "other-target", replyText = "wrong")
@@ -189,6 +191,7 @@ class DirectReplyIngressInstrumentedTest {
         val owner = "pk_" + "a".repeat(32)
         db.groupDao().insertGroup(GroupEntity(id = "group", title = "Group", ownerId = owner))
         db.groupDao().insertMember(GroupMemberEntity(groupId = "group", nodeId = owner))
+        db.groupDao().insertMember(GroupMemberEntity(groupId = "group", nodeId = peer))
         db.messageDao().insertMessage(row("parent", "group", peer).copy(channel = "GROUP"))
         var removeAfterLookup = true
         val updates = mutableListOf<Int>()
@@ -226,6 +229,7 @@ class DirectReplyIngressInstrumentedTest {
         db.groupDao().insertGroup(GroupEntity(id = "group", title = "Group", ownerId = owner))
         val member = GroupMemberEntity(groupId = "group", nodeId = owner)
         db.groupDao().insertMember(member)
+        db.groupDao().insertMember(GroupMemberEntity(groupId = "group", nodeId = peer))
         val receiver = roomGroupReplyIngress(db.groupDao(), db.messageDao(), { owner }, 10, 1000L) { 0L }
         val valid = GroupWire.Packet.Reply("group", "parent", "target", "Alice", "quote")
         val conflict = valid.copy(replyToId = "other", replyText = "other")
@@ -248,6 +252,7 @@ class DirectReplyIngressInstrumentedTest {
         val owner = "pk_" + "a".repeat(32)
         db.groupDao().insertGroup(GroupEntity(id = "group", title = "Group", ownerId = owner))
         db.groupDao().insertMember(GroupMemberEntity(groupId = "group", nodeId = owner))
+        db.groupDao().insertMember(GroupMemberEntity(groupId = "group", nodeId = peer))
         val receiver = roomGroupReplyIngress(db.groupDao(), db.messageDao(), { owner }, 10, 1000L) { 0L }
         val beforeLeave = GroupWire.Packet.Reply("group", "parent", "target", "Alice", "quote")
         receiver.receive(peer, beforeLeave) // early reply buffered while still a member
