@@ -81,6 +81,20 @@ class NotificationResultsTest(unittest.TestCase):
                      for i, (classname, name, _) in enumerate(self.all_cases())]
             self.assertEqual(1, self.run_report(cases))
 
+    def test_group_admin_cases_match_the_report_gate(self):
+        root = Path(__file__).resolve().parents[2] / "android-app/app/src/androidTest/java"
+        for classname in (
+            "com.vladimir.messenger.data.local.GroupMemberPermissionsInstrumentedTest",
+            "com.vladimir.messenger.data.local.GroupInviteAuthorizationInstrumentedTest",
+        ):
+            source = (root / (classname.replace(".", "/") + ".kt")).read_text(encoding="utf-8")
+            methods = re.findall(r"@Test\s+fun\s+([A-Za-z_]\w*)\s*\(", source)
+            self.assertEqual(checker.EXPECTED[classname], set(methods))
+            for name in methods:
+                key = (classname, name)
+                self.assertEqual(1, self.run_report([case for case in self.all_cases() if case[:2] != key]))
+                self.assertEqual(1, self.run_report([(*case[:2], "<skipped/>") if case[:2] == key else case for case in self.all_cases()]))
+
     def test_referral_and_score_cases_match_the_report_gate(self):
         root = Path(__file__).resolve().parents[2] / "android-app/app/src/androidTest/java"
         classes = (
