@@ -48,6 +48,13 @@ object GroupAuthority {
         groupOwnerId, actorId, actorRole, adminMask, GroupPermissions.Admin.MANAGE_TOPICS, isBanned,
     )
 
+    /** Changing public visibility is an administrative capability, not member profile editing. */
+    fun canChangeVisibility(
+        groupOwnerId: String, actorId: String?, actorRole: String?, adminMask: Long, isBanned: Boolean,
+    ): Boolean = hasAdminCapability(
+        groupOwnerId, actorId, actorRole, adminMask, GroupPermissions.Admin.CHANGE_INFO, isBanned,
+    )
+
     fun canManageInvites(
         groupOwnerId: String, actorId: String?, actorRole: String?, adminMask: Long, isBanned: Boolean,
     ): Boolean = hasAdminCapability(

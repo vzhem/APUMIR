@@ -5,6 +5,7 @@ import com.vladimir.messenger.data.local.dao.GroupDao
 import com.vladimir.messenger.data.local.entity.GroupEntity
 import com.vladimir.messenger.data.local.entity.GroupJoinRequestEntity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,10 +109,16 @@ internal class GroupJoinRequests(
         myJoinVersion.value = myJoinVersion.value + 1
     }
 
+    private fun rememberDecision(key: String): Boolean = synchronized(seenJoinDecisions) {
+        val fresh = seenJoinDecisions.add(key)
+        while (seenJoinDecisions.size > MAX_SEEN_JOIN_DECISIONS) seenJoinDecisions.remove(seenJoinDecisions.first())
+        fresh
+    }
+
     /** Решение владельца, которое этот телефон отправляет: помечаем ключ, чтобы не получить его эхо. */
     private suspend fun broadcastJoinDecision(groupId: String, nodeId: String, approved: Boolean) {
         val me = myNodeId() ?: return
-        synchronized(seenJoinDecisions) { seenJoinDecisions.add("$groupId|$nodeId|$approved") }
+        rememberDecision("$groupId|$nodeId|$approved")
         relayJoinDecision(groupId, nodeId, approved, exclude = setOf(me))
     }
 
@@ -122,15 +129,6 @@ internal class GroupJoinRequests(
      */
     suspend fun handleForeignDecision(packet: GroupWire.Packet.JoinDecision, senderId: String) {
         val me = myNodeId() ?: return
-        val key = "${packet.groupId}|${packet.nodeId}|${packet.approved}"
-        val fresh = synchronized(seenJoinDecisions) {
-            val added = seenJoinDecisions.add(key)
-            while (seenJoinDecisions.size > MAX_SEEN_JOIN_DECISIONS) {
-                seenJoinDecisions.remove(seenJoinDecisions.first())
-            }
-            added
-        }
-        if (!fresh) return
         val group = groupDao.getGroupById(packet.groupId) ?: return
         if (group.isLeft) return
         val localMember = groupDao.getMember(packet.groupId, me) ?: return
@@ -145,6 +143,7 @@ internal class GroupJoinRequests(
             memberMask = 0L, isBanned = senderMember?.isBanned == true,
         )
         if (!trustedSender) return
+        if (!rememberDecision("${packet.groupId}|${packet.nodeId}|${packet.approved}")) return
         groupDao.getJoinRequest(packet.groupId, packet.nodeId)?.takeIf { it.status == "PENDING" }?.let {
             groupDao.updateJoinRequestStatus(
                 packet.groupId, packet.nodeId, if (packet.approved) "APPROVED" else "REJECTED", clock(), senderId,
@@ -304,27 +303,22 @@ internal class GroupJoinRequests(
         groupId: String,
         nodeId: String,
         approve: Boolean,
+        expectedRequestedAtMs: Long,
     ): Result<Unit> {
         val me = myNodeId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupAuthority.canInvite(
-                group.ownerId, me, member.role, member.permissions, 0L, member.isBanned,
-            )) {
-            return Result.failure(SecurityException("Нет права одобрять заявки"))
-        }
-        val request = groupDao.getJoinRequest(groupId, nodeId)
-            ?: return Result.failure(IllegalStateException("Заявка не найдена"))
-        if (request.status != "PENDING") return Result.failure(IllegalStateException("Заявка уже решена"))
-
-        groupDao.updateJoinRequestStatus(
-            groupId, nodeId, if (approve) "APPROVED" else "REJECTED", clock(), me,
-        )
+        val decision = groupDao.decideLocalJoinRequest(groupId, me, nodeId, expectedRequestedAtMs, approve, clock())
+            ?: return Result.failure(IllegalStateException("Заявка изменилась или нет права её решать"))
+        val group = decision.group
+        val request = decision.request
         if (approve) {
-            admit(group, nodeId, request.displayName, "")
+            try {
+                admit(group, nodeId, request.displayName, "")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "local admission saved but newcomer delivery failed", error)
+                return Result.failure(IllegalStateException("Решение сохранено на этом устройстве, но доставка новичку не завершена", error))
+            }
             broadcastJoinDecision(groupId, nodeId, true)
             // р250: новичок не знает медленного режима - конверт об изменении
             // он пропустил (его здесь не было). Говорим сразу, иначе режим
@@ -404,7 +398,6 @@ internal class GroupJoinRequests(
 
     /** Очередь перестаёт досылать заявку, а история помечает решение владельца. */
     fun acceptMyDecision(groupId: String, senderId: String, approved: Boolean) {
-        joinOutbox?.remove(groupId)
         val store = myJoinStore ?: return
         if (store.get(groupId)?.let { senderId in it.recipients } != true) return
         store.update(groupId) { entry ->
@@ -413,6 +406,7 @@ internal class GroupJoinRequests(
                 decidedAtMs = clock(),
             )
         }
+        joinOutbox?.remove(groupId)
         touchMyJoin()
     }
 

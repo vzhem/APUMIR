@@ -119,10 +119,11 @@ data class InviteSummary(
      */
     val shareLink: String = link,
 ) {
-    val isActive: Boolean
-        get() = !revoked &&
-            (expiresAtMs == null || expiresAtMs > System.currentTimeMillis()) &&
-            (maxUses == 0 || useCount < maxUses)
+    fun isActiveAt(nowMs: Long): Boolean = !revoked &&
+        (expiresAtMs == null || expiresAtMs > nowMs) &&
+        (maxUses == 0 || useCount < maxUses)
+
+    val isActive: Boolean get() = isActiveAt(System.currentTimeMillis())
 }
 
 data class GroupStatDay(

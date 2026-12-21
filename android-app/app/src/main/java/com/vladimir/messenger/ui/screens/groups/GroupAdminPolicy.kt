@@ -6,6 +6,18 @@ import com.vladimir.messenger.data.group.MemberSummary
 
 /** UI affordance checks; GroupDao revalidates every action transactionally. */
 internal object GroupAdminPolicy {
+    fun canViewMembers(active: Boolean, isAdmin: Boolean, memberListVisible: Boolean): Boolean =
+        active && (isAdmin || memberListVisible)
+
+    fun visibleMembers(members: List<MemberSummary>, allowed: Boolean, isAdmin: Boolean): List<MemberSummary> = when {
+        !allowed -> emptyList()
+        isAdmin -> members
+        else -> members.filterNot { it.isBanned }
+    }
+
+    fun canTransferOwnership(isOwner: Boolean, members: List<MemberSummary>, nodeId: String): Boolean =
+        isOwner && members.any { it.nodeId == nodeId && !it.isMe && !it.isBanned && it.role == GroupRole.ADMIN }
+
     fun canEditAdmin(isOwner: Boolean, members: List<MemberSummary>, target: MemberSummary): Boolean {
         if (target.isMe || target.isBanned || target.role != GroupRole.ADMIN) return false
         if (isOwner) return true

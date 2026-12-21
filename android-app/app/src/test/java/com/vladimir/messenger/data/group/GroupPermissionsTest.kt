@@ -228,4 +228,20 @@ class GroupPermissionsTest {
             GroupPermissions.effectiveMemberPermissions(textOnly, groupDefault),
         )
     }
+    @Test
+    fun groupMemberPolicyDistinguishesLegacyAndExplicitZero() {
+        val permissions = GroupPermissions
+        val flag = GroupPermissions.Member.SEND_MESSAGES
+        assertEquals(GroupPermissions.Member.DEFAULT, permissions.decodedGroupMemberMask(0L))
+        assertEquals(0L, permissions.decodedGroupMemberMask(permissions.storedGroupMemberMask(0L)))
+        assertEquals(flag, permissions.decodedGroupMemberMask(permissions.storedGroupMemberMask(flag)))
+        assertEquals(0L, permissions.GROUP_MEMBER_EXPLICIT_ZERO_FLAG and GroupPermissions.Member.ALL)
+        assertEquals(0L, permissions.GROUP_MEMBER_EXPLICIT_ZERO_FLAG and permissions.INDIVIDUAL_MEMBER_MASK_FLAG)
+        assertEquals(0L, permissions.GROUP_MEMBER_EXPLICIT_ZERO_FLAG and permissions.ADMIN_EXPLICIT_ZERO_MASK_FLAG)
+        try {
+            permissions.storedGroupMemberMask(flag or permissions.GROUP_MEMBER_EXPLICIT_ZERO_FLAG)
+            org.junit.Assert.fail("unknown bits must be rejected")
+        } catch (_: IllegalArgumentException) { }
+    }
+
 }

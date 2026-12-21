@@ -78,6 +78,8 @@ data class ChannelUiState(
     val pinnedPostIds: List<String> = emptyList(),
     /** Писать посты может владелец и администраторы; комментарии - все. */
     val canPost: Boolean = false,
+    /** A possible heir may open restricted settings without being allowed to post. */
+    val canClaimOwnership: Boolean = false,
     /** Может ли этот пользователь модерировать публикации канала. */
     val canModerate: Boolean = false,
     val members: List<com.vladimir.messenger.data.group.MemberSummary> = emptyList(),
@@ -187,6 +189,17 @@ class ChannelViewModel @Inject constructor(
         // администраторам (рой, этап 3): сводные числа спрашиваем у них.
         viewModelScope.launch {
             runCatching { postCounters.requestCounters(channelId) }
+        }
+    }
+
+    /** Called while the channel screen is resumed; the DAO rechecks any eventual claim. */
+    suspend fun refreshOwnership() {
+        val before = _uiState.value
+        val ownership = groupRepository.ownershipState(channelId)
+        _uiState.update { state ->
+            if (state.channel?.ownerId == ownership.ownerId && state.channel == before.channel && state.members == before.members) {
+                state.copy(canClaimOwnership = ownership.canClaim)
+            } else state
         }
     }
 
@@ -531,6 +544,8 @@ class ChannelViewModel @Inject constructor(
                         pinnedPostIds = snapshot.posts.filter { it.isPinned }.map { post -> post.messageId },
                         error = MessagePinPolicy.visibleError(it.error, snapshot.posts.count { post -> post.isPinned }),
                         canPost = snapshot.canPost,
+                        canClaimOwnership = it.canClaimOwnership && it.channel?.ownerId == snapshot.channel?.ownerId &&
+                            it.members == snapshot.members && snapshot.channel?.isLeft == false,
                         canModerate = snapshot.canModerate,
                         myId = snapshot.myId,
                         isLoading = false,

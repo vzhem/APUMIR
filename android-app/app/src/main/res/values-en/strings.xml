@@ -548,6 +548,7 @@
     <string name="admin_avatar_hint">Visible to members and your contacts in the chat list</string>
     <string name="admin_change">Change</string>
     <string name="admin_join_approval_only">Join only with an approved request</string>
+    <string name="admin_topics_confirm_body">After enabling topics, you cannot return to a single chat. Continue?</string>
     <string name="admin_topics_title">Topics in the group</string>
     <string name="admin_topics_hint">Right now it is one shared chat without topics. Tap to turn topics on</string>
     <string name="admin_slow_mode">Slow mode</string>
@@ -1309,6 +1310,7 @@
     <string name="mp_found_added">Found %1$s, added %2$s. Cleaning the pool...</string>
     <!-- Пакет 38: уведомления администрирования групп (ViewModel) -->
     <string name="ga_stats_failed">Couldn’t update the statistics</string>
+    <string name="ga_request_local_decision">The decision is saved on this device. Delivery to the participant is not yet confirmed.</string>
     <string name="ga_member_added">Member added</string>
     <string name="ga_request_declined">Request declined</string>
     <string name="ga_link_created">Link created</string>
@@ -1316,7 +1318,7 @@
     <string name="ga_link_deleted">Link deleted</string>
     <string name="ga_public">The group is public</string>
     <string name="ga_private">The group is private</string>
-    <string name="ga_topics_on">Topics enabled</string>
+    <string name="ga_topics_on">Topics enabled on this device. Synchronization with other participants is not yet confirmed.</string>
     <string name="ga_slow_off">Slow mode is off</string>
     <string name="ga_image_read">Couldn’t read the image</string>
     <string name="ga_avatar_updated">Group avatar updated</string>
@@ -1473,8 +1475,8 @@
     <string name="gifref_loading">GIF from our network, loading…</string>
     <string name="mr_remove">Remove reaction</string>
     <string name="scd_no_others">There are no other contacts yet. Add someone and try again.</string>
-    <string name="gqr_channel_no_link">The invitation is unavailable: the channel has no permanent link yet. Create one in channel management, on the “Links” tab.</string>
-    <string name="gqr_group_no_link">The invitation is unavailable: the group has no permanent link yet. Create one in group management, on the “Links” tab.</string>
+    <string name="gqr_channel_no_link">The invitation is unavailable: there is no active primary link or you cannot invite. Contact the channel owner.</string>
+    <string name="gqr_group_no_link">The invitation is unavailable: there is no active primary link or you cannot invite. Contact the group owner.</string>
     <string name="gqr_channel_hint">Show this code to your contact: any QR scanner will open the invitation. You can subscribe to the channel. If your contact does not have APU yet, they will be offered to download and install the app there.</string>
     <string name="gqr_group_hint">Show this code to your contact: any QR scanner will open the invitation. You can join the group. If your contact does not have APU yet, they will be offered to download and install the app there.</string>
     <string name="bm_menu">Menu</string>
@@ -1857,7 +1859,13 @@ Last attempt failed: %1$s</string>
     <string name="ga_invite_request">by request</string>
     <string name="ga_invite_direct">direct join</string>
     <string name="ga_invite_uses"> • uses: </string>
+    <string name="ga_operation_failed">Could not complete the action. Please try again.</string>
+    <string name="ga_schedule_saved">Schedule saved</string>
+    <string name="ga_owner_leave_requires_transfer">To leave, first transfer ownership to another administrator.</string>
+    <string name="ga_owner_open_admins">Open administrators</string>
     <string name="ga_invite_revoked"> • revoked</string>
+    <string name="ga_invite_expired"> • expired</string>
+    <string name="ga_invite_limit_reached"> • usage limit reached</string>
     <string name="fwd_file_missing_line">
 The file is not on this phone</string>
     <string name="fwd_default_chat">chat</string>

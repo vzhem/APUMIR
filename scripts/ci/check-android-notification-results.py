@@ -42,7 +42,19 @@ EXPECTED_NOTIFICATION = {
     "backupMergeRollsBackEveryTableWhenAnInsertFails",
     "stagedBackupSanitizerReadsWalAndLeavesTheOriginalUntouched",
 }
-EXPECTED = {"com.vladimir.messenger.data.referral.ReferralAttributionInstrumentedTest": {
+EXPECTED = {"com.vladimir.messenger.data.local.GroupMemberPermissionsInstrumentedTest": {
+    "observeOneMembershipIncludesBanAndRespectsGroupAndNode",
+    "enablingTopicsRequiresCapabilityAndAtomicallyPreservesOrCreatesGeneral",
+    "enablingTopicsAndFlatCreationCannotCreateTwoTopics",
+    "localRequestDecisionChecksVersionAuthorityAndCommitsMembershipOnce",
+    "explicitZeroSurvivesReopenAndPreservesDependentRows",
+    "concurrentChangesOfDifferentFlagsDoNotOverwriteEachOther",
+}, "com.vladimir.messenger.data.local.GroupInviteAuthorizationInstrumentedTest": {
+    "openInviteAdmissionReservesLastUseOnlyOnceUnderConcurrency",
+    "requestInspectionKeepsExistingMembershipRegardlessOfRequestStatus",
+    "mutationRequiresMatchingGroupCurrentAuthorityAndCorrectLinkState",
+    "visibilityChangesOnlyTheActivePrimaryLinkAndRechecksAuthority",
+}, "com.vladimir.messenger.data.referral.ReferralAttributionInstrumentedTest": {
     "interruptedLegacyCreditAndStaleMirrorAreRecoveredOnce",
     "preservesHigherLegacyTotalAndCapsNewCredits",
     "creditUsesLegacyBaselineAndUpdatesBothStoresOnce",

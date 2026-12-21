@@ -44,7 +44,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.transform
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
@@ -322,7 +321,7 @@ class GroupRepository(
             myName = { myDisplayName() },
             backgroundScope = backgroundScope,
             deliver = { groupId, envelope, recipients -> delivery.deliver(groupId, envelope, recipients) },
-            admit = { group, nodeId, displayName, slug -> admitMember(group, nodeId, displayName, slug) },
+            admit = { group, nodeId, displayName, slug -> admitMember(group, nodeId, displayName, slug, alreadyAdmitted = true) },
             noteLimit = MAX_NOTE_CHARS,
         )
     }
@@ -994,7 +993,7 @@ class GroupRepository(
             isPublic = g.isPublic,
             topicsEnabled = g.topicsEnabled,
             isChannel = g.isChannel,
-            memberPermissions = g.memberPermissions,
+            memberPermissions = GroupPermissions.decodedGroupMemberMask(g.memberPermissions),
             memberCount = g.memberCount,
             unreadCount = g.unreadCount,
             lastMessagePreview = g.lastMessagePreview,
@@ -3614,16 +3613,10 @@ class GroupRepository(
                     (invite.maxUses <= 0 || invite.useCount < invite.maxUses)
 
                 if (admitAtOnce) {
-                    admitMember(group, senderId, packet.displayName, packet.slug)
-                    GroupMembershipTransitions.recordAutomaticApproval(
-                        groupDao, packet.groupId, senderId, existing != null, clock(), me,
-                    )
+                    val admitted = groupDao.admitLocalOpenInvite(packet.groupId, me, senderId, packet.slug,
+                        packet.displayName, packet.requestedAtMs, clock()) ?: return
+                    admitMember(admitted, senderId, packet.displayName, packet.slug, alreadyAdmitted = true)
                 } else {
-                    if (rejoin.staleApprovedMember) {
-                        GroupMembershipTransitions.removeStaleMemberForReentry(
-                            groupDao, packet.groupId, senderId,
-                        ) { publishRoster(packet.groupId) }
-                    }
                     groupDao.insertJoinRequest(
                         GroupJoinRequestEntity(
                             groupId = packet.groupId,
@@ -4199,8 +4192,6 @@ class GroupRepository(
     fun observeTopicMessages(groupId: String, topicId: String): Flow<List<MessageEntity>> =
         messageDao.observeTopicMessages(groupId, topicId)
 
-    // ── Заявки на вступление: правила живут в GroupJoinRequests ──────────────
-
     fun observeJoinRequests(groupId: String): Flow<List<JoinRequestSummary>> =
         joinRequests.observeJoinRequests(groupId)
 
@@ -4212,21 +4203,14 @@ class GroupRepository(
         groupId: String,
         nodeId: String,
         approve: Boolean,
-    ): Result<Unit> = joinRequests.decideJoinRequest(groupId, nodeId, approve)
+        expectedRequestedAtMs: Long,
+    ): Result<Unit> = joinRequests.decideJoinRequest(groupId, nodeId, approve, expectedRequestedAtMs)
 
     // ── Ссылки-приглашения и QR ───────────────────────────────────────────────
 
     fun observeInvites(groupId: String): Flow<List<InviteSummary>> =
-        groupDao.observeInvites(groupId).transform { list ->
-            val group = groupDao.getGroupById(groupId)
-            val plain = list.map { toInviteSummary(it, group?.ownerId, group?.isChannel == true, group?.title) }
-            // Список - сразу, с основными ссылками; короткие ссылки для
-            // пересылки - вторым заходом: за ними нужен сервис, и без сети
-            // экран не должен ждать таймаута.
-            emit(plain)
-            val shortened = plain.map { it.copy(shareLink = shareLinkFor(it.link)) }
-            if (shortened != plain) emit(shortened)
-        }.flowOn(Dispatchers.IO)
+        observeGroupInvites(groupDao.observeGroup(groupId), groupDao.observeInvites(groupId), ::toInviteSummary, ::shareLinkFor)
+            .flowOn(Dispatchers.IO)
 
     /**
      * Ссылка-приглашение. Кроме slug несёт id группы и адрес владельца — иначе
@@ -4289,36 +4273,15 @@ class GroupRepository(
 
     suspend fun revokeInvite(groupId: String, slug: String): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        // Управление ссылками - только текущий владелец или администратор с
-        // правом приглашать. Маска OWNER не заменяет ownerId.
-        if (!GroupAuthority.canManageInvites(group.ownerId, me, member.role, member.permissions, member.isBanned)) {
-            return Result.failure(SecurityException("Ссылками управляют только администраторы"))
-        }
-        groupDao.revokeInvite(slug)
-        return Result.success(Unit)
+        return if (groupDao.manageInvite(groupId, me, slug, delete = false) == 1) Result.success(Unit)
+        else Result.failure(IllegalStateException("Не удалось отозвать ссылку: она недоступна или у вас нет права управления"))
     }
 
-    /**
-     * Убрать ссылку из списка совсем. Отзыв только помечает её недействующей,
-     * а владельцу нужно ещё и очистить список от мертвых строк.
-     */
+    /** Удаляется только уже отозванная ссылка этой группы. */
     suspend fun deleteInvite(groupId: String, slug: String): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupAuthority.canManageInvites(group.ownerId, me, member.role, member.permissions, member.isBanned)) {
-            return Result.failure(SecurityException("Ссылками управляют только администраторы"))
-        }
-        groupDao.deleteInvite(slug)
-        return Result.success(Unit)
+        return if (groupDao.manageInvite(groupId, me, slug, delete = true) == 1) Result.success(Unit)
+        else Result.failure(IllegalStateException("Не удалось удалить ссылку: она не отозвана, недоступна или у вас нет права управления"))
     }
 
     /**
@@ -4436,8 +4399,7 @@ class GroupRepository(
         }
     }
 
-    // ── Участники: поиск, роли, права, баны ───────────────────────────────────
-
+    fun observeOwnMembership(groupId: String): Flow<MemberSummary?> = observeOwnMembership(::myId, observe = { groupDao.observeMember(groupId, it) }).flowOn(Dispatchers.IO)
     fun observeMembers(groupId: String, includeBanned: Boolean = false): Flow<List<MemberSummary>> =
         (if (includeBanned) groupDao.observeModerationMembers(groupId) else groupDao.observeMembers(groupId))
             .map { list -> list.map { toMemberSummary(it) } }.flowOn(Dispatchers.IO)
@@ -4484,27 +4446,12 @@ class GroupRepository(
         return Result.success(Unit)
     }
 
-    /** Разрешения для участников — общая политика группы. */
-    suspend fun setMemberPermissions(groupId: String, mask: Long): Result<Unit> {
+    /** Разрешения участников: полная замена или транзакционное изменение одного флага. */
+    suspend fun setMemberPermissions(groupId: String, mask: Long = 0L, flag: Long? = null, enabled: Boolean = false): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        val actor = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        // Смена разрешений участников — это изменение информации о группе,
-        // поэтому требуется право CHANGE_INFO (владелец определяется по ownerId).
-        if (!GroupAuthority.canChangeInfo(
-                group.ownerId, me, actor.role, actor.permissions, 0L, actor.isBanned,
-            )) {
-            return Result.failure(SecurityException("Нет права менять разрешения группы"))
-        }
-        // Только точечный UPDATE. Перезапись строки группы (INSERT OR REPLACE)
-        // удаляет её, а внешний ключ с ON DELETE CASCADE стирает участников,
-        // темы, ссылки и заявки - именно так группа «теряла» темы и владельца.
-        if (!groupDao.changeGroupMemberPermissions(groupId, me, mask)) {
-            return Result.failure(SecurityException("Нет права менять разрешения группы"))
-        }
-        return Result.success(Unit)
+        val changed = if (flag == null) groupDao.changeGroupMemberPermissions(groupId, me, mask)
+            else groupDao.changeGroupMemberPermissionFlag(groupId, me, flag, enabled)
+        return if (changed) Result.success(Unit) else Result.failure(SecurityException("Нет права менять разрешения группы"))
     }
 
     suspend fun setMemberBlocked(groupId: String, nodeId: String, banned: Boolean): Result<Unit> {
@@ -4727,65 +4674,18 @@ class GroupRepository(
 
     suspend fun setPublic(groupId: String, isPublic: Boolean): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupAuthority.canChangeInfo(
-                group.ownerId, me, member.role, member.permissions, effectiveMemberMask(group), member.isBanned,
-            )) {
-            return Result.failure(SecurityException("Нет права менять тип группы"))
-        }
-        groupDao.updateGroupVisibility(groupId, isPublic)
-        return Result.success(Unit)
+        return if (groupDao.changeGroupVisibility(groupId, me, isPublic, clock())) Result.success(Unit)
+        else Result.failure(SecurityException("Нет права менять тип группы"))
     }
 
-    /**
-     * Раунд 153: перевести группу «без тем» в группу с темами (владелец:
-     * «нужно в настройках переводить»). Включаем флаг; если тем ещё нет -
-     * создаём General и объявляем участникам, как обычное создание темы.
-     * Если General уже материализован (плоский режим, см. ensureFlatTopic) -
-     * он и становится общей темой, старые сообщения остаются на месте.
-     */
+    /** Enable topics locally, preserving an existing flat topic and its messages. */
     suspend fun enableTopics(groupId: String): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupAuthority.canChangeInfo(
-                group.ownerId, me, member.role, member.permissions, effectiveMemberMask(group), member.isBanned,
-            )) {
-            return Result.failure(SecurityException("Нет права менять настройки группы"))
-        }
-        if (group.topicsEnabled) return Result.success(Unit)
-        groupDao.setTopicsEnabled(groupId)
-        val existing = groupDao.getGeneralTopic(groupId) ?: groupDao.getTopics(groupId).firstOrNull()
-        if (existing == null) {
-            val topicId = idFactory()
-            groupDao.insertTopic(
-                GroupTopicEntity(
-                    id = topicId,
-                    groupId = groupId,
-                    name = GENERAL_TOPIC_NAME,
-                    ownerId = me,
-                    ownerName = member.displayName,
-                    createdAtMs = clock(),
-                    isGeneral = true,
-                )
-            )
-            broadcast(
-                groupId,
-                GroupWire.buildTopicCreated(groupId, topicId, GENERAL_TOPIC_NAME, ""),
-                excludeSelf = true,
-            )
-        }
+        val result = groupDao.enableGroupTopics(groupId, me, idFactory(), clock())
+            ?: return Result.failure(SecurityException("Не удалось включить темы: группа недоступна или нет права управлять темами"))
+        if (result.created) broadcast(groupId, GroupWire.buildTopicCreated(groupId, result.topic.id, result.topic.name, ""), excludeSelf = true)
         return Result.success(Unit)
     }
-
-    
 
     suspend fun updateProfile(groupId: String, title: String, about: String): Result<Unit> {
         val clean = title.trim()
@@ -4823,30 +4723,8 @@ class GroupRepository(
      * чужих мессенджерах кликабельны только http(s); идентификаторы группы и
      * владельца короткая ссылка не показывает.
      */
-    suspend fun inviteLinkFor(groupId: String): Pair<String, String>? {
-        val me = myId() ?: return null
-        val group = groupDao.getGroupById(groupId) ?: return null
-        if (group.isLeft) return null
-        val member = groupDao.getMember(groupId, me) ?: return null
-        if (!GroupAuthority.canInvite(
-                group.ownerId, me, member.role, member.permissions,
-                effectiveMemberMask(group), member.isBanned,
-            )) return null
-        val slug = group.inviteSlug
-        if (slug.isBlank()) return null
-        return group.title to shareLinkFor(
-            GroupInviteLinks.build(
-                slug = slug,
-                groupId = group.id,
-                ownerId = group.ownerId,
-                isChannel = group.isChannel,
-                // Частная группа принимает по заявке: вступающий телефон должен
-                // честно написать «заявка отправлена».
-                requestApproval = !group.isPublic,
-                title = group.title,
-            )
-        )
-    }
+    suspend fun inviteLinkFor(groupId: String): Pair<String, String>? =
+        myId()?.let { primaryInviteForSharing(groupDao, groupId, it, clock, shareLink = ::shareLinkFor) }
 
     /**
      * Ссылки для «Поделиться» сразу несколькими группами или каналами:
@@ -4868,83 +4746,14 @@ class GroupRepository(
             }.getOrNull()
         }
 
-    /**
-     * Ссылка для QR при личной встрече: вход БЕЗ одобрения.
-     *
-     * Когда люди стоят рядом и показывают друг другу телефоны, подтверждать
-     * нечего - они уже видят, кого пускают. Поэтому создаётся отдельное
-     * приглашение с выключенным одобрением, а обычная ссылка «поделиться»
-     * остаётся строгой: её могут переслать кому угодно.
-     */
-    suspend fun qrInviteLinkFor(groupId: String): Pair<String, String>? {
-        val group = groupDao.getGroupById(groupId) ?: return null
-        val invite = createInvite(groupId, requestApproval = false).getOrNull() ?: return null
-        return group.title to invite.link
-    }
+    /** QR uses the same locally checked primary invitation and approval mode as sharing. */
+    suspend fun qrInviteLinkFor(groupId: String): Pair<String, String>? = inviteLinkFor(groupId)
 
-    /**
-     * Ссылка на конкретный пост канала.
-     *
-     * Это обычное приглашение в канал плюс тема поста: получатель подпишется
-     * и попадёт сразу на нужную запись, а не в начало ленты. Ссылку понимает
-     * и сам APU, и любой чужой мессенджер - переход вернёт человека в APU.
-     */
-    suspend fun postLinkFor(channelId: String, topicId: String): String? {
-        val channel = groupDao.getGroupById(channelId) ?: return null
-        // Одно бессрочное приглашение «вход сразу» на канал, а не новое на
-        // каждый репост: иначе список ссылок в админке рос с каждым нажатием,
-        // а короткий код у одного и того же поста менялся от репоста к репосту.
-        val invite = openInviteFor(channelId) ?: return null
-        // Веб-адрес, а не p2pmessenger://: чужие мессенджеры подсвечивают
-        // только http(s), поэтому пересланная ссылка была мёртвым текстом.
-        // Короткий вид прячет канал, владельца и запись за кодом; если сервис
-        // недоступен - длинная веб-ссылка, как раньше.
-        return shareLinkFor(
-            GroupInviteLinks.build(
-                slug = invite.slug,
-                groupId = channelId,
-                ownerId = channel.ownerId,
-                isChannel = channel.isChannel,
-                postTopicId = topicId,
-                title = channel.title,
-            )
-        )
-    }
+    /** Channel post links use the checked primary invitation; no invite is created implicitly. */
+    suspend fun postLinkFor(channelId: String, topicId: String): String? =
+        myId()?.let { primaryInviteForSharing(groupDao, channelId, it, clock, topicId, ::shareLinkFor)?.second }
 
-    /**
-     * Действующее бессрочное приглашение без одобрения и без лимита - для
-     * ссылок на посты. Если такого ещё нет, создаётся одно и переиспользуется.
-     */
-    /**
-     * Раунд 213: короткая ссылка-приглашение для «Пригласить по QR коду»
-     * в шапке группы/канала. Берём бессрочное открытое приглашение (то же,
-     * что у «поделиться постом») и прячем его за кодом /s/<код>: такой QR
-     * открывается любым сканером, а без APU показывает страницу сервиса
-     * «Группа/Канал в APU» с кнопкой установки. Null - пригласить нельзя
-     * (нет группы или нет бессрочной ссылки).
-     */
-    suspend fun inviteQrLink(groupId: String): String? {
-        val group = groupDao.getGroupById(groupId) ?: return null
-        val invite = openInviteFor(groupId) ?: return null
-        return shareLinkFor(
-            GroupInviteLinks.build(
-                slug = invite.slug,
-                groupId = groupId,
-                ownerId = group.ownerId,
-                isChannel = group.isChannel,
-                title = group.title,
-            )
-        )
-    }
-
-    private suspend fun openInviteFor(groupId: String): InviteSummary? {
-        val group = groupDao.getGroupById(groupId) ?: return null
-        val existing = groupDao.getInvites(groupId).firstOrNull {
-            !it.revoked && !it.requestApproval && it.maxUses <= 0 && it.expiresAtMs == null
-        }
-        if (existing != null) return toInviteSummary(existing, group.ownerId, group.isChannel, group.title)
-        return createInvite(groupId, requestApproval = false).getOrNull()
-    }
+    suspend fun inviteQrLink(groupId: String): String? = inviteLinkFor(groupId)?.second
 
     /**
      * Ссылка для пересылки наружу: короткая `https://<хост>/s/<код>`, а если
@@ -5118,7 +4927,7 @@ class GroupRepository(
      * иначе участники потеряли бы возможность писать.
      */
     private fun effectiveMemberMask(group: GroupEntity): Long =
-        if (group.memberPermissions == 0L) GroupPermissions.Member.DEFAULT else group.memberPermissions
+        GroupPermissions.decodedGroupMemberMask(group.memberPermissions)
 
     /**
      * Принять человека в группу и прислать ему всё, без чего группа у него не
@@ -5130,8 +4939,9 @@ class GroupRepository(
         nodeId: String,
         displayName: String,
         slug: String,
+        alreadyAdmitted: Boolean = false,
     ) {
-        groupDao.insertMember(
+        if (!alreadyAdmitted) groupDao.insertMember(
             GroupMemberEntity(
                 groupId = group.id,
                 nodeId = nodeId,
@@ -5140,8 +4950,8 @@ class GroupRepository(
                 joinedAtMs = clock(),
             )
         )
-        if (slug.isNotBlank()) groupDao.registerInviteUse(slug)
-        groupDao.refreshMemberCount(group.id)
+        if (!alreadyAdmitted && slug.isNotBlank()) groupDao.registerInviteUse(slug)
+        if (!alreadyAdmitted) groupDao.refreshMemberCount(group.id)
         infoResync.sendGroupInfo(group, nodeId)
         delivery.deliver(group.id, GroupWire.buildMemberListVisibility(group.id, group.memberListVisible), listOf(nodeId))
         sendWallpaper(group, nodeId)
@@ -5600,26 +5410,9 @@ class GroupRepository(
     fun flatGeneralTopicId(groupId: String): String = groupId + ":general"
 
     /** Id общей темы группы без тем, создав её при необходимости. */
-    suspend fun ensureFlatTopic(groupId: String): String? {
-        val group = groupDao.getGroupById(groupId) ?: return null
-        if (group.topicsEnabled) return null
-        groupDao.getGeneralTopic(groupId)?.let { return it.id }
-        groupDao.getTopics(groupId).firstOrNull()?.let { return it.id }
-        val me = myId() ?: return null
-        val member = groupDao.getMember(groupId, me)
-        groupDao.insertTopic(
-            GroupTopicEntity(
-                id = flatGeneralTopicId(groupId),
-                groupId = groupId,
-                name = GENERAL_TOPIC_NAME,
-                ownerId = me,
-                ownerName = member?.displayName.orEmpty(),
-                createdAtMs = clock(),
-                isGeneral = true,
-            )
-        )
-        return flatGeneralTopicId(groupId)
-    }
+    suspend fun ensureFlatTopic(groupId: String): String? =
+        groupDao.ensureFlatGroupTopic(groupId, myId(), flatGeneralTopicId(groupId), clock())
+
 
 companion object {
         /** Раунд 137: как часто очередь пытается донести «удалить у всех». */

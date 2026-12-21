@@ -65,6 +65,17 @@ class GroupAuthorityTest {
             GroupPermissions.Member.CHANGE_INFO, false))
     }
 
+    @Test fun publicVisibilityRequiresActiveOwnerOrAdminChangeInfo() {
+        val flag = GroupPermissions.Admin.CHANGE_INFO
+        assertTrue(GroupAuthority.canChangeVisibility("o", "o", GroupRole.OWNER, 0L, false))
+        assertTrue(GroupAuthority.canChangeVisibility("o", "a", GroupRole.ADMIN, flag, false))
+        assertFalse(GroupAuthority.canChangeVisibility("o", "a", GroupRole.ADMIN, 0L, false))
+        assertFalse(GroupAuthority.canChangeVisibility("o", "a", GroupRole.ADMIN, flag, true))
+        assertFalse(GroupAuthority.canChangeVisibility("o", "m", GroupRole.MEMBER, GroupPermissions.Member.CHANGE_INFO, false))
+        assertFalse(GroupAuthority.canChangeVisibility("o", "a", GroupRole.OWNER, flag, false))
+        assertFalse(GroupAuthority.canChangeVisibility("o", "o", GroupRole.OWNER, flag, true))
+    }
+
     @Test fun managingInvitesUsesCurrentOwnerOrActiveAdminCapability() {
         assertTrue(GroupAuthority.canManageInvites("o", "o", GroupRole.MEMBER, 0L, false))
         assertTrue(GroupAuthority.canManageInvites(

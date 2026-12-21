@@ -283,6 +283,33 @@ class GroupAuthorityDaoTest {
         assertEquals(GroupPermissions.Member.ALL, group.memberPermissions)
     }
 
+    @Test fun groupPolicyStoresExplicitZeroAndRejectsUnknownBits() = runBlocking {
+        rows["a"] = rows.getValue("a").copy(isBanned = false, permissions = GroupPermissions.Admin.CHANGE_INFO)
+        assertTrue(dao.changeGroupMemberPermissions("g", "a", 0L))
+        assertEquals(GroupPermissions.GROUP_MEMBER_EXPLICIT_ZERO_FLAG, group.memberPermissions)
+        assertEquals(0L, GroupPermissions.decodedGroupMemberMask(group.memberPermissions))
+        assertFalse(dao.changeGroupMemberPermissions("g", "a", 1L shl 40))
+        assertEquals(GroupPermissions.GROUP_MEMBER_EXPLICIT_ZERO_FLAG, group.memberPermissions)
+        assertTrue(dao.changeGroupMemberPermissions("g", "a", GroupPermissions.Member.SEND_MESSAGES))
+        assertEquals(GroupPermissions.Member.SEND_MESSAGES, group.memberPermissions)
+    }
+
+    @Test fun groupPolicyFlagChangesUseCurrentMaskAndValidateAuthority() = runBlocking {
+        rows["a"] = rows.getValue("a").copy(permissions = GroupPermissions.Admin.CHANGE_INFO)
+        val first = GroupPermissions.Member.SEND_MESSAGES
+        val second = GroupPermissions.Member.SEND_MEDIA
+        group = group.copy(memberPermissions = GroupPermissions.storedGroupMemberMask(0L))
+        assertTrue(dao.changeGroupMemberPermissionFlag("g", "a", first, true))
+        assertTrue(dao.changeGroupMemberPermissionFlag("g", "a", second, true))
+        assertEquals(first or second, GroupPermissions.decodedGroupMemberMask(group.memberPermissions))
+        assertFalse(dao.changeGroupMemberPermissionFlag("g", "a", first or second, false))
+        assertFalse(dao.changeGroupMemberPermissionFlag("g", "a", 0L, false))
+        assertFalse(dao.changeGroupMemberPermissionFlag("g", "a", 1L shl 40, false))
+        rows["a"] = rows.getValue("a").copy(isBanned = true)
+        assertFalse(dao.changeGroupMemberPermissionFlag("g", "a", first, false))
+        assertEquals(first or second, GroupPermissions.decodedGroupMemberMask(group.memberPermissions))
+    }
+
     @Test fun localAdminEditCannotExceedDelegatorsCeiling() = runBlocking {
         val ceiling = GroupPermissions.Admin.ADD_ADMINS or GroupPermissions.Admin.CHANGE_INFO
         rows["a"] = rows.getValue("a").copy(permissions = ceiling)

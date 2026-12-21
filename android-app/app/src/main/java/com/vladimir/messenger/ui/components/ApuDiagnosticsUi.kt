@@ -106,11 +106,11 @@ private val DiagGoldLight = Color(0xFFFFE9A8)
 private val DiagGold = Color(0xFFF2B836)
 private val DiagGoldDeep = Color(0xFFB87E08)
 
-/** Тёмная основа шапки и консоли: полуночный синий. */
-private val DiagNightTop = Color(0xFF16233A)
-private val DiagNightBottom = Color(0xFF0A1018)
-private val DiagConsoleSurface = Color(0xFF0D1520)
-private val DiagConsoleBar = Color(0xFF182636)
+/** Глубокое сине-фиолетовое стекло шапки и консоли. */
+private val DiagNightTop = Color(0xFF302078)
+private val DiagNightBottom = Color(0xFF0C0733)
+private val DiagConsoleSurface = Color(0xFF100B31)
+private val DiagConsoleBar = Color(0xFF21124E)
 
 /** Чернила на золоте и светлом: контраст ≥ 4.5 на всех стопах градиента. */
 private val DiagOnGold = Color(0xFF241703)
@@ -191,8 +191,6 @@ private fun Modifier.diagnosticsGloss(
     /** 0..1 — где стоит «бегущая» световая полоса; null — блик на месте. */
     sweep: Float? = null,
 ): Modifier = clip(shape).drawWithCache {
-    // Верхнее свечение: узкая светлая полоса у кромки — «полированный
-    // пластик» премиальных приложений. Стоит ноль перерисовок (drawWithCache).
     val topSheen = Brush.linearGradient(
         colors = listOf(
             Color.White.copy(alpha = 0.34f * intensity),
@@ -290,7 +288,7 @@ fun ApuDiagnosticsHero(
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    colors = listOf(DiagNightTop, Color(0xFF2A3C5A), DiagNightBottom),
+                    colors = listOf(DiagNightTop, Color(0xFF251168), DiagNightBottom),
                     start = Offset(0f, 0f),
                     end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
                 ),
@@ -420,7 +418,7 @@ private fun ApuDiagnosticsEmblem() {
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(Color(0xFF22334C), Color(0xFF0B1220))))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF47318E), Color(0xFF120A3D))))
                     .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1073,7 +1071,7 @@ fun diagnosticsReportAnnotated(text: String): AnnotatedString = buildAnnotatedSt
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Назначение кнопки: золотая основная, стеклянная вторичная, тихая третья, опасная красная. */
-enum class DiagnosticsActionStyle { PRIMARY, GLASS, QUIET, DANGER }
+enum class DiagnosticsActionStyle { PRIMARY, GLASS, QUIET, DANGER, INDIGO }
 
 /**
  * Общая кнопка действий: спокойная поверхность, мягкие углы и короткий отклик.
@@ -1103,12 +1101,14 @@ fun ApuDiagnosticsActionButton(
     val shape = RoundedCornerShape(16.dp)
     val fill = when (style) {
         DiagnosticsActionStyle.PRIMARY -> Brush.verticalGradient(listOf(DiagGoldLight, DiagGold))
+        DiagnosticsActionStyle.INDIGO -> Brush.verticalGradient(listOf(Color(0xFF6B56B9), Color(0xFF3C277C), Color(0xFF160C47)))
         DiagnosticsActionStyle.GLASS -> Brush.verticalGradient(listOf(Color.White, Color(0xFFF7F8FA)))
         DiagnosticsActionStyle.QUIET -> Brush.verticalGradient(listOf(Color(0xFFF1F3F7), Color(0xFFF1F3F7)))
         DiagnosticsActionStyle.DANGER -> Brush.verticalGradient(listOf(Color(0xFFFFEEF0), Color(0xFFF8D8DC)))
     }
     val ink = when (style) {
         DiagnosticsActionStyle.PRIMARY -> DiagOnGold
+        DiagnosticsActionStyle.INDIGO -> Color.White
         DiagnosticsActionStyle.GLASS -> Color(0xFF25354A)
         DiagnosticsActionStyle.QUIET -> ApuBubbleMutedColor
         DiagnosticsActionStyle.DANGER -> Color(0xFF721D2B)
@@ -1116,7 +1116,7 @@ fun ApuDiagnosticsActionButton(
     val outline = when (style) {
         DiagnosticsActionStyle.PRIMARY -> DiagGoldDeep.copy(alpha = 0.24f)
         DiagnosticsActionStyle.DANGER -> Color(0xFFA12D3A).copy(alpha = 0.18f)
-        else -> Color(0xFFDCE0E6)
+        else -> if (style == DiagnosticsActionStyle.INDIGO) Color(0xFFB8A3FF) else Color(0xFFDCE0E6)
     }
     val surface = modifier
         .graphicsLayer {
@@ -1218,7 +1218,7 @@ fun ApuDiagnosticsPrivacyStrip(text: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Brush.horizontalGradient(listOf(Color(0xFF17253A), Color(0xFF0E1725))))
+            .background(Brush.horizontalGradient(listOf(Color(0xFF2B1A67), Color(0xFF100B31))))
             .border(1.dp, DiagGold.copy(alpha = 0.35f), shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Top,

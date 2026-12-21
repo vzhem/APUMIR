@@ -1,6 +1,7 @@
 package com.vladimir.messenger.ui.screens.groups
 
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import com.vladimir.messenger.R
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -57,15 +58,11 @@ import com.vladimir.messenger.ui.components.apuPremiumGloss
 import com.vladimir.messenger.ui.components.apuPremiumLift
 import com.vladimir.messenger.ui.components.TopicIconCatalog
 import com.vladimir.messenger.ui.components.TopicIconView
-import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private val StatisticsGold = Color(0xFFE4B45A)
 private val StatisticsGoldDark = Color(0xFF9A7123)
-private val StatisticsLocale = Locale.forLanguageTag("ru")
-private val StatisticsDateFormat = DateTimeFormatter.ofPattern("d MMMM", StatisticsLocale)
 
 /** Общий дашборд групп и каналов. Источник цифр — существующие локальные счётчики. */
 @Composable
@@ -454,7 +451,10 @@ private fun StatisticsHint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = ApuBubbleMutedColor)
 }
 
-private fun count(value: Number): String = NumberFormat.getIntegerInstance(StatisticsLocale).format(value)
-private fun decimal(value: Double): String = String.format(StatisticsLocale, "%.1f", value)
+@Composable
+private fun count(value: Number): String = GroupStatisticsFormat.count(value, LocalConfiguration.current.locales[0])
+@Composable
+private fun decimal(value: Double): String = GroupStatisticsFormat.decimal(value, LocalConfiguration.current.locales[0])
 private fun shortDay(key: String): String = runCatching { LocalDate.parse(key).format(DateTimeFormatter.ofPattern("dd.MM")) }.getOrDefault(key)
-private fun longDay(key: String): String = runCatching { LocalDate.parse(key).format(StatisticsDateFormat) }.getOrDefault(key)
+@Composable
+private fun longDay(key: String): String = GroupStatisticsFormat.longDay(key, LocalConfiguration.current.locales[0])

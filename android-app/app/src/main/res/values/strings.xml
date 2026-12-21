@@ -640,6 +640,7 @@
     <string name="admin_avatar_hint">Видят участники и Ваши контакты в списке чатов</string>
     <string name="admin_change">Сменить</string>
     <string name="admin_join_approval_only">Вход только по одобрению заявки</string>
+    <string name="admin_topics_confirm_body">После включения вернуться к режиму одного чата нельзя. Продолжить?</string>
     <string name="admin_topics_title">Темы в группе</string>
     <string name="admin_topics_hint">Сейчас один общий чат без тем. Нажмите, чтобы включить темы</string>
     <string name="admin_slow_mode">Медленный режим</string>
@@ -1402,6 +1403,7 @@
     <string name="mp_found_added">Найдено %1$s, добавлено %2$s. Чистим пул...</string>
     <!-- Пакет 38: уведомления администрирования групп (ViewModel) -->
     <string name="ga_stats_failed">Не удалось обновить статистику</string>
+    <string name="ga_request_local_decision">Решение сохранено на этом устройстве. Доставка участнику ещё не подтверждена.</string>
     <string name="ga_member_added">Участник добавлен</string>
     <string name="ga_request_declined">Заявка отклонена</string>
     <string name="ga_link_created">Ссылка создана</string>
@@ -1409,7 +1411,7 @@
     <string name="ga_link_deleted">Ссылка удалена</string>
     <string name="ga_public">Группа публичная</string>
     <string name="ga_private">Группа частная</string>
-    <string name="ga_topics_on">Темы включены</string>
+    <string name="ga_topics_on">Темы включены на этом устройстве. Синхронизация с другими участниками ещё не подтверждена.</string>
     <string name="ga_slow_off">Медленный режим выключен</string>
     <string name="ga_image_read">Не удалось прочитать картинку</string>
     <string name="ga_avatar_updated">Аватар группы обновлён</string>
@@ -1586,8 +1588,8 @@
     <string name="mr_limit_hint">Уже стоит 5 ваших реакций. Снимите одну, чтобы поставить другую.</string>
     <string name="mr_yours_count">Ваши реакции: %1$d из 5</string>
     <string name="scd_no_others">Пока нет других абонентов - добавьте ещё кого-нибудь и попробуйте снова.</string>
-    <string name="gqr_channel_no_link">Приглашение недоступно: у канала ещё нет бессрочной ссылки. Создайте её в управлении каналом, вкладка «Ссылки».</string>
-    <string name="gqr_group_no_link">Приглашение недоступно: у группы ещё нет бессрочной ссылки. Создайте её в управлении группой, вкладка «Ссылки».</string>
+    <string name="gqr_channel_no_link">Приглашение недоступно: нет действующей основной ссылки или права приглашать. Обратитесь к владельцу канала.</string>
+    <string name="gqr_group_no_link">Приглашение недоступно: нет действующей основной ссылки или права приглашать. Обратитесь к владельцу группы.</string>
     <string name="gqr_channel_hint">Покажите этот код собеседнику: любой сканер QR откроет приглашение - можно подписаться на канал. Если у собеседника ещё нет APU, там же предложат скачать и установить приложение.</string>
     <string name="gqr_group_hint">Покажите этот код собеседнику: любой сканер QR откроет приглашение - можно войти в группу. Если у собеседника ещё нет APU, там же предложат скачать и установить приложение.</string>
     <string name="bm_menu">Меню</string>
@@ -1974,7 +1976,13 @@
     <string name="ga_invite_request">по заявке</string>
     <string name="ga_invite_direct">вход сразу</string>
     <string name="ga_invite_uses"> • использований: </string>
+    <string name="ga_operation_failed">Не удалось выполнить действие. Попробуйте ещё раз.</string>
+    <string name="ga_schedule_saved">Расписание сохранено</string>
+    <string name="ga_owner_leave_requires_transfer">Чтобы выйти, сначала передайте владение другому администратору.</string>
+    <string name="ga_owner_open_admins">Открыть администраторов</string>
     <string name="ga_invite_revoked"> • отозвана</string>
+    <string name="ga_invite_expired"> • срок истёк</string>
+    <string name="ga_invite_limit_reached"> • лимит исчерпан</string>
     <string name="fwd_file_missing_line">
 файла нет на этом телефоне</string>
     <string name="fwd_default_chat">чат</string>

@@ -410,7 +410,7 @@ fun GroupChatScreen(
                 if (total > 0) authorMsgCount = total
             }
         }
-        val baseGroupMask = uiState.group?.memberPermissions?.takeIf { it != 0L }
+        val baseGroupMask = uiState.group?.memberPermissions
             ?: com.vladimir.messenger.data.group.GroupPermissions.Member.DEFAULT
         val initialAuthorMask = if (targetMember != null) {
             com.vladimir.messenger.data.group.GroupPermissions.effectiveMemberPermissions(
@@ -1619,8 +1619,8 @@ fun GroupChatScreen(
             requests = joinRequests,
             query = requestQuery,
             onQuery = { requestQuery = it },
-            onDecide = { nodeId, approve ->
-                viewModel.decideJoinRequest(nodeId, approve)
+            onDecide = { nodeId, approve, requestedAtMs ->
+                viewModel.decideJoinRequest(nodeId, approve, requestedAtMs)
                 if (joinRequests.size <= 1) showRequestsSheet = false
             },
             onDismiss = { showRequestsSheet = false },
@@ -1939,7 +1939,7 @@ private fun JoinRequestsSheet(
     requests: List<com.vladimir.messenger.data.group.JoinRequestSummary>,
     query: String,
     onQuery: (String) -> Unit,
-    onDecide: (String, Boolean) -> Unit,
+    onDecide: (String, Boolean, Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1997,7 +1997,7 @@ private fun JoinRequestsSheet(
 @Composable
 private fun JoinRequestRow(
     request: com.vladimir.messenger.data.group.JoinRequestSummary,
-    onDecide: (String, Boolean) -> Unit,
+    onDecide: (String, Boolean, Long) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2029,12 +2029,12 @@ private fun JoinRequestRow(
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ApuPremiumContentButton(
-                onClick = { onDecide(request.nodeId, true) },
+                onClick = { onDecide(request.nodeId, true, request.requestedAtMs) },
                 style = DiagnosticsActionStyle.PRIMARY,
             ) {
                 Text(stringResource(R.string.group_accept))
             }
-            ApuTextAction(label = stringResource(R.string.admin_reject), onClick = { onDecide(request.nodeId, false) })
+            ApuTextAction(label = stringResource(R.string.admin_reject), onClick = { onDecide(request.nodeId, false, request.requestedAtMs) })
         }
     }
 }

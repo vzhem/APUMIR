@@ -41,7 +41,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
@@ -70,7 +69,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
@@ -80,24 +78,22 @@ import com.vladimir.messenger.ui.components.ApuBubbleAccentColor
 import com.vladimir.messenger.ui.components.ApuBubbleMutedColor
 import com.vladimir.messenger.ui.components.ApuBubbleTextColor
 import com.vladimir.messenger.ui.components.AvatarPickerDialog
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupRepository
 import com.vladimir.messenger.data.group.GroupRole
-import com.vladimir.messenger.data.group.InviteSummary
 import com.vladimir.messenger.data.group.JoinRequestSummary
 import com.vladimir.messenger.data.group.MemberSummary
 import com.vladimir.messenger.data.textcolor.TextColorPalette
 import com.vladimir.messenger.data.textcolor.TextColorSettingsStore
-import com.vladimir.messenger.util.AppShare
-import com.vladimir.messenger.util.QrCodeGenerator
-import com.vladimir.messenger.ui.components.ApuPremiumCheckbox
 import com.vladimir.messenger.ui.components.ApuPremiumSwitch
 
 /**
@@ -124,9 +120,18 @@ fun GroupAdminScreen(
     viewModel: GroupAdminViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, viewModel) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                viewModel.refreshOwnership()
+                delay(60_000L)
+            }
+        }
+    }
     val visibleTabs = if (uiState.isAdmin) {
         AdminTab.entries.filterNot {
-            (it == AdminTab.Requests && !uiState.canManageInvites) || (it == AdminTab.Permissions && !uiState.canChangeInfo)
+            ((it == AdminTab.Requests || it == AdminTab.Invites) && !uiState.canManageInvites) || (it == AdminTab.Permissions && !uiState.canChangeInfo)
         }
     } else {
         listOf(AdminTab.Overview, AdminTab.Members)
@@ -196,14 +201,11 @@ fun GroupAdminScreen(
                 .fillMaxSize(),
         ) {
 
-            uiState.error?.let {
+            (uiState.error ?: uiState.notice)?.let { message ->
+                val version = uiState.messageVersion
                 ApuBubble(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(it, color = MaterialTheme.colorScheme.error)
-                }
-            }
-            uiState.notice?.let {
-                ApuBubble(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    Text(it, color = MaterialTheme.colorScheme.primary)
+                    Text(message, color = if (uiState.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                    ApuTextAction(label = stringResource(R.string.action_close), onClick = { viewModel.dismissMessages(version) })
                 }
             }
 
@@ -231,8 +233,13 @@ fun GroupAdminScreen(
                     isPublic = uiState.group?.isPublic == true,
                     isChannel = uiState.group?.isChannel == true,
                     isOwner = uiState.isOwner,
+                    ownership = uiState.ownership,
+                    onClaimOwnership = viewModel::claimOwnership,
                     canChangeInfo = uiState.canChangeInfo,
-                    canChangeVisibility = uiState.isAdmin,
+                    canChangeVisibility = uiState.canChangeVisibility,
+                    canManageTopics = uiState.canManageTopics,
+                    isEnablingTopics = uiState.isEnablingTopics,
+                    canManageOtherSettings = uiState.isAdmin,
                     topicsEnabled = uiState.group?.topicsEnabled == true,
                     // р250: медленный режим - сколько секунд участник ждёт
                     // между сообщениями (0 - выключен).
@@ -254,6 +261,7 @@ fun GroupAdminScreen(
                     onSetQuietHours = viewModel::setQuietHours,
                     memberListVisible = uiState.group?.memberListVisible != false,
                     onSetMemberListVisible = viewModel::setMemberListVisible,
+                    onOpenAdmins = { tab = AdminTab.Admins },
                     onLeave = { viewModel.leaveGroup(onLeftGroup) },
                     onDeleteGroup = { viewModel.deleteGroup(onLeftGroup) },
                 )
@@ -284,10 +292,11 @@ fun GroupAdminScreen(
                     lastResyncLabel = uiState.lastResyncLabel,
                 )
 
-                AdminTab.Requests -> RequestsTab(requests = uiState.requests, onDecide = viewModel::decideRequest)
+                AdminTab.Requests -> RequestsTab(requests = uiState.requests, deciding = uiState.decidingRequests, onDecide = viewModel::decideRequest)
 
                 AdminTab.Invites -> InvitesTab(
                     invites = uiState.invites,
+                    groupId = uiState.groupId,
                     groupTitle = uiState.group?.title.orEmpty(),
                     isChannel = uiState.group?.isChannel == true,
                     isPublic = uiState.group?.isPublic == true,
@@ -325,8 +334,13 @@ private fun OverviewTab(
     /** Канал или группа: от этого зависят все подписи на экране. */
     isChannel: Boolean,
     isOwner: Boolean,
+    ownership: GroupRepository.OwnershipState?,
+    onClaimOwnership: () -> Unit,
     canChangeInfo: Boolean,
     canChangeVisibility: Boolean,
+    canManageTopics: Boolean,
+    isEnablingTopics: Boolean,
+    canManageOtherSettings: Boolean,
     /** Раунд 153: у группы темы выключены - предлагаем включить. */
     topicsEnabled: Boolean,
     /** р250: медленный режим, секунд (0 - выключен). */
@@ -353,6 +367,7 @@ private fun OverviewTab(
     onSetQuietHours: (String) -> Unit,
     memberListVisible: Boolean,
     onSetMemberListVisible: (Boolean) -> Unit,
+    onOpenAdmins: () -> Unit,
     onLeave: () -> Unit,
     onDeleteGroup: () -> Unit,
 ) {
@@ -412,6 +427,7 @@ private fun OverviewTab(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        GroupOwnershipClaimCard(ownership, onClaimOwnership)
         // Каждый блок настроек - в своём светлом пузыре: экран рисуется поверх
         // обоев, и голый текст на тёмной подложке не читался.
         ApuBubble {
@@ -508,23 +524,8 @@ private fun OverviewTab(
             }
         }
 
-        // Раунд 153: перевод «без тем» -> «с темами» (владелец: «нужно
-        // в настройках переводить»). Односторонний: после включения
-        // переключатель исчезает - темы уже есть.
         if (!isChannel && !topicsEnabled) {
-            ApuBubble {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.admin_topics_title), fontWeight = FontWeight.Medium)
-                        Text(
-                            stringResource(R.string.admin_topics_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ApuBubbleMutedColor,
-                        )
-                    }
-                    ApuPremiumSwitch(checked = false, onCheckedChange = { onEnableTopics() })
-                }
-            }
+            GroupTopicsEnableCard(canManageTopics, isEnablingTopics, onEnableTopics)
         }
 
         ApuBubble {
@@ -535,12 +536,12 @@ private fun OverviewTab(
                         style = MaterialTheme.typography.bodySmall, color = ApuBubbleMutedColor)
                 }
                 ApuPremiumSwitch(checked = memberListVisible,
-                    enabled = canChangeInfo && canChangeVisibility,
+                    enabled = canChangeInfo && canManageOtherSettings,
                     onCheckedChange = onSetMemberListVisible)
             }
         }
 
-        GroupQuietHoursSettings(quietHours, canChangeInfo && canChangeVisibility, onSetQuietHours)
+        GroupQuietHoursSettings(quietHours, canChangeInfo && canManageOtherSettings, onSetQuietHours)
 
         // р250: медленный режим. Блок видят все - режим заметен в чате, и
         // скрывать его нет смысла; переключают только те, кто вправе менять
@@ -712,11 +713,20 @@ private fun OverviewTab(
         }
 
         ApuBubble {
-            ApuPremiumButton(
-                label = if (isChannel) stringResource(R.string.admin_unsubscribe_channel) else stringResource(R.string.admin_leave_group),
-                onClick = { showLeaveConfirm = true },
-                style = DiagnosticsActionStyle.DANGER,
-            )
+            if (isOwner) {
+                Text(stringResource(R.string.ga_owner_leave_requires_transfer), style = MaterialTheme.typography.bodySmall)
+                ApuPremiumButton(
+                    label = stringResource(R.string.ga_owner_open_admins),
+                    onClick = onOpenAdmins,
+                    style = DiagnosticsActionStyle.GLASS,
+                )
+            } else {
+                ApuPremiumButton(
+                    label = if (isChannel) stringResource(R.string.admin_unsubscribe_channel) else stringResource(R.string.admin_leave_group),
+                    onClick = { showLeaveConfirm = true },
+                    style = DiagnosticsActionStyle.DANGER,
+                )
+            }
 
             if (isOwner) {
                 ApuSettingsDivider(startPadding = 16.dp)
@@ -923,34 +933,8 @@ private fun AdminsTab(
     val textColorContext = LocalContext.current
     LaunchedEffect(Unit) { TextColorSettingsStore.initialize(textColorContext) }
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Наследование: владелец долго не выходил на связь - администратору
-        // (а без администраторов и участнику) предлагаем забрать права.
         if (ownership?.canClaim == true) {
-            item {
-                ApuBubble {
-                    Column {
-                        val silentDays = (ownership.silenceMs ?: 0L) / (24L * 60 * 60 * 1000)
-                        Text(
-                            if (ownership.noAdmins) {
-                                stringResource(R.string.ga_owner_silent_no_admins, silentDays.toInt())
-                            } else {
-                                stringResource(R.string.ga_owner_silent, silentDays.toInt())
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            stringResource(R.string.admin_claim_body),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ApuBubbleMutedColor,
-                        )
-                        ApuPremiumButton(
-                            label = stringResource(R.string.admin_claim_owner),
-                            onClick = onClaimOwnership,
-                            style = DiagnosticsActionStyle.PRIMARY,
-                        )
-                    }
-                }
-            }
+            item { GroupOwnershipClaimCard(ownership, onClaimOwnership) }
         }
         item {
             ApuBubble {
@@ -1051,7 +1035,7 @@ private fun AdminsTab(
                         // Передача владения: только владелец и только другому
                         // администратору (наследование после удаления владельца
                         // работает и без этой кнопки).
-                        if (isOwner && !admin.isMe) {
+                        if (GroupAdminPolicy.canTransferOwnership(isOwner, members, admin.nodeId)) {
                             ApuPremiumButton(
                                 label = stringResource(R.string.admin_transfer_ownership),
                                 onClick = { transferTarget = admin },
@@ -1073,9 +1057,12 @@ private fun AdminsTab(
             confirmButton = {
                 ApuTextAction(
                     label = stringResource(R.string.admin_transfer),
+                    enabled = GroupAdminPolicy.canTransferOwnership(isOwner, members, target.nodeId),
                     onClick = {
-                        transferTarget = null
-                        onTransferOwnership(target.nodeId)
+                        if (GroupAdminPolicy.canTransferOwnership(isOwner, members, target.nodeId)) {
+                            transferTarget = null
+                            onTransferOwnership(target.nodeId)
+                        }
                     },
                 )
             },
@@ -1087,7 +1074,7 @@ private fun AdminsTab(
 }
 
 @Composable
-private fun RequestsTab(requests: List<JoinRequestSummary>, onDecide: (String, Boolean) -> Unit) {
+private fun RequestsTab(requests: List<JoinRequestSummary>, deciding: Set<String>, onDecide: (String, Boolean, Long) -> Unit) {
     if (requests.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             ApuBubble(modifier = Modifier.padding(24.dp)) { Text(stringResource(R.string.admin_no_requests)) }
@@ -1123,197 +1110,15 @@ private fun RequestsTab(requests: List<JoinRequestSummary>, onDecide: (String, B
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ApuPremiumButton(
                             label = stringResource(R.string.admin_approve),
-                            onClick = { onDecide(request.nodeId, true) },
+                            enabled = request.nodeId !in deciding,
+                            onClick = { onDecide(request.nodeId, true, request.requestedAtMs) },
                             style = DiagnosticsActionStyle.PRIMARY,
                             modifier = Modifier.weight(1f),
                         )
                         ApuPremiumButton(
                             label = stringResource(R.string.admin_reject),
-                            onClick = { onDecide(request.nodeId, false) },
-                            style = DiagnosticsActionStyle.DANGER,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InvitesTab(
-    invites: List<InviteSummary>,
-    groupTitle: String,
-    /** Раунд 162: тексту «Поделиться» - честное «канал»/«группа». */
-    isChannel: Boolean,
-    isPublic: Boolean,
-    canManage: Boolean,
-    onCreate: (Boolean) -> Unit,
-    onRevoke: (String) -> Unit,
-    onDelete: (String) -> Unit,
-) {
-    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            ApuBubble {
-            if (canManage) {
-                // Одна ссылка и один понятный переключатель.
-                //
-                // Две кнопки («с одобрением» и «без одобрения») читались
-                // двояко: «с одобрением» можно понять и как «уже одобрено,
-                // заходи». Из-за этого создавалась ссылка не того типа, и
-                // владелец либо получал лишнюю заявку, либо не получал её вовсе.
-                var needsApproval by remember { mutableStateOf(!isPublic) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.admin_approval_only), fontWeight = FontWeight.Medium)
-                        Text(
-                            if (needsApproval) {
-                                stringResource(R.string.admin_by_link_request)
-                            } else {
-                                stringResource(R.string.admin_by_link_direct)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ApuBubbleMutedColor,
-                        )
-                    }
-                    ApuPremiumSwitch(checked = needsApproval, onCheckedChange = { needsApproval = it })
-                }
-                ApuPremiumButton(
-                    label = stringResource(R.string.chat_create_link),
-                    onClick = { onCreate(needsApproval) },
-                    style = DiagnosticsActionStyle.PRIMARY,
-                )
-            } else {
-                Text(
-                    stringResource(R.string.admin_links_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ApuBubbleMutedColor,
-                )
-            }
-            if (!isPublic) {
-                Text(
-                    stringResource(R.string.admin_private_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ApuBubbleMutedColor,
-                )
-            }
-            }
-        }
-        items(invites, key = { it.slug }) { invite ->
-            InviteCard(
-                invite = invite,
-                groupTitle = groupTitle,
-                isChannel = isChannel,
-                canManage = canManage,
-                onRevoke = { onRevoke(invite.slug) },
-                onDelete = { onDelete(invite.slug) },
-            )
-        }
-    }
-}
-
-/**
- * Ссылка-приглашение и QR-код того же текста рядом с ней.
- * Ссылку можно выделить пальцем, скопировать одной кнопкой и отдать в любое
- * приложение системным меню «Поделиться».
- */
-@Composable
-private fun InviteCard(
-    invite: InviteSummary,
-    groupTitle: String,
-    /** Раунд 162: «Поделиться» пишет честное «канал»/«группа». */
-    isChannel: Boolean,
-    canManage: Boolean,
-    onRevoke: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    // QR - по основной ссылке (сканер APU разбирает её без сети), а текст,
-    // «Копировать» и «Поделиться» - короткая ссылка для пересылки: она не
-    // показывает идентификаторы группы и владельца.
-    val bitmap = remember(invite.link) { QrCodeGenerator.generateQrCode(invite.link) }
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    // Раунд 198: получателя ссылки может не быть с APU - по умолчанию
-    // прикладываем установочный APK; галочка позволяет не таскать 40 МБ.
-    var attachApk by remember { mutableStateOf(true) }
-
-    ApuBubble {
-        Column {
-            Row {
-                Column(modifier = Modifier.weight(1f)) {
-                    // SelectionContainer делает текст выделяемым: без него
-                    // ссылку нельзя было ни отметить, ни скопировать.
-                    SelectionContainer {
-                        Text(invite.shareLink, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        buildString {
-                            append(if (invite.requestApproval) stringResource(R.string.ga_invite_request) else stringResource(R.string.ga_invite_direct))
-                            append(stringResource(R.string.ga_invite_uses)).append(invite.useCount)
-                            if (invite.maxUses > 0) append("/").append(invite.maxUses)
-                            if (invite.revoked) append(stringResource(R.string.ga_invite_revoked))
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ApuBubbleMutedColor,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = stringResource(R.string.admin_qr_desc),
-                        modifier = Modifier.size(120.dp),
-                    )
-                } else {
-                    Text(
-                        stringResource(R.string.admin_qr_unavailable),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ApuBubbleMutedColor,
-                    )
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { attachApk = !attachApk }
-                    .padding(horizontal = 4.dp),
-            ) {
-                ApuPremiumCheckbox(checked = attachApk, onCheckedChange = { attachApk = it })
-                Text(
-                    stringResource(R.string.contacts_attach_apk),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ApuPremiumButton(
-                    label = stringResource(R.string.action_copy),
-                    onClick = { clipboard.setText(AnnotatedString(invite.shareLink)) },
-                    style = DiagnosticsActionStyle.GLASS,
-                    modifier = Modifier.weight(1f),
-                )
-                ApuPremiumButton(
-                    label = stringResource(R.string.admin_share),
-                    onClick = { AppShare.shareGroupInvite(context, groupTitle, invite.shareLink, isChannel, attachApk) },
-                    style = DiagnosticsActionStyle.GLASS,
-                    modifier = Modifier.weight(1f),
-                )
-                // Отозвать и удалить ссылку может только администратор:
-                // участник без права приглашать этих кнопок не видит.
-                if (canManage) {
-                    if (invite.revoked) {
-                        ApuPremiumButton(
-                            label = stringResource(R.string.action_delete),
-                            onClick = onDelete,
-                            style = DiagnosticsActionStyle.DANGER,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        ApuPremiumButton(
-                            label = stringResource(R.string.admin_revoke),
-                            onClick = onRevoke,
+                            enabled = request.nodeId !in deciding,
+                            onClick = { onDecide(request.nodeId, false, request.requestedAtMs) },
                             style = DiagnosticsActionStyle.DANGER,
                             modifier = Modifier.weight(1f),
                         )

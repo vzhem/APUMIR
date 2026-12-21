@@ -23,7 +23,7 @@ internal object GroupContentPermissionPolicy {
 
     fun canSend(group: GroupEntity, actorId: String, actor: GroupMemberEntity?, content: String): Boolean {
         if (SosMessage.isSos(content)) return false
-        val groupMask = if (group.memberPermissions == 0L) GroupPermissions.Member.DEFAULT else group.memberPermissions
+        val groupMask = GroupPermissions.decodedGroupMemberMask(group.memberPermissions)
         val mask = GroupPermissions.effectiveMemberPermissions(actor?.permissions ?: 0L, groupMask)
         return allowsIncoming(group, actorId, actor, actorId, actor, mask, content, isCommentRelay = false)
     }

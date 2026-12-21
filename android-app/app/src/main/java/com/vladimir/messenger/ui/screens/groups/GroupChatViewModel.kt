@@ -249,7 +249,7 @@ class GroupChatViewModel @Inject constructor(
         // Видео и опросы открываются отдельно от остальных вложений.
         val byVideoRank = FeatureRankPolicy.isAllowed(qualified, RankCapability.SEND_VIDEO)
         val byPollRank = FeatureRankPolicy.isAllowed(qualified, RankCapability.CREATE_POLL)
-        val mask = group?.memberPermissions?.takeIf { it != 0L } ?: GroupPermissions.Member.DEFAULT
+        val mask = group?.memberPermissions ?: GroupPermissions.Member.DEFAULT
         val activeActor = group != null && !group.isLeft && me != null && !me.isBanned
         val admin = groupActorIsActiveOwnerOrAdmin(group?.ownerId, me)
         val byGroup = activeActor && (admin || GroupPermissions.has(mask, GroupPermissions.Member.SEND_MEDIA))
@@ -651,9 +651,9 @@ class GroupChatViewModel @Inject constructor(
     }
 
     /** Одобрить или отклонить заявку (решение уходит просителю). */
-    fun decideJoinRequest(nodeId: String, approve: Boolean) {
+    fun decideJoinRequest(nodeId: String, approve: Boolean, requestedAtMs: Long) {
         viewModelScope.launch {
-            groupRepository.decideJoinRequest(groupId, nodeId, approve)
+            groupRepository.decideJoinRequest(groupId, nodeId, approve, requestedAtMs)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
         }
     }
@@ -1317,7 +1317,7 @@ class GroupChatViewModel @Inject constructor(
 
     /**
      * Раунд 213: короткая ссылка-приглашение для QR в шапке группы/канала.
-     * Null - бессрочной ссылки нет (её создают в «Ссылках» управления).
+     * Null - нет доступной локально действующей основной ссылки или права приглашать.
      */
     suspend fun inviteQrLink(): String? =
         runCatching { groupRepository.inviteQrLink(groupId) }.getOrNull()

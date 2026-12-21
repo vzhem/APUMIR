@@ -6,6 +6,7 @@ import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupWire
 import com.vladimir.messenger.data.group.GroupRole
 import com.vladimir.messenger.data.group.GroupBlockMutationPolicy
+import com.vladimir.messenger.data.group.JoinRequestReplayPolicy
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -28,6 +29,9 @@ data class ChannelPostStatRow(
     val commentCount: Int,
     val viewCount: Int,
 )
+
+data class TopicEnableResult(val topic: GroupTopicEntity, val changed: Boolean, val created: Boolean)
+data class LocalJoinDecision(val group: GroupEntity, val request: GroupJoinRequestEntity)
 
 @Dao
 interface GroupDao {
@@ -243,7 +247,23 @@ interface GroupDao {
         if (group.isLeft || !GroupAuthority.canChangeInfo(
                 group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned,
             )) return false
-        updateGroupMemberPermissions(groupId, mask and GroupPermissions.Member.ALL)
+        if (mask != (mask and GroupPermissions.Member.ALL)) return false
+        updateGroupMemberPermissions(groupId, GroupPermissions.storedGroupMemberMask(mask))
+        return true
+    }
+
+    /** Read and edit one flag inside the same Room transaction. */
+    @Transaction
+    suspend fun changeGroupMemberPermissionFlag(groupId: String, actorId: String, flag: Long, enabled: Boolean): Boolean {
+        if (flag == 0L || (flag and (flag - 1)) != 0L || (flag and GroupPermissions.Member.ALL) != flag) return false
+        val group = getGroupById(groupId) ?: return false
+        val actor = getMember(groupId, actorId) ?: return false
+        if (group.isLeft || !GroupAuthority.canChangeInfo(
+                group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned,
+            )) return false
+        val current = GroupPermissions.decodedGroupMemberMask(group.memberPermissions)
+        val next = GroupPermissions.withFlag(current, flag, enabled)
+        updateGroupMemberPermissions(groupId, GroupPermissions.storedGroupMemberMask(next))
         return true
     }
 
@@ -421,6 +441,59 @@ interface GroupDao {
     @Query("UPDATE groups SET isPublic = :isPublic WHERE id = :groupId")
     suspend fun updateGroupVisibility(groupId: String, isPublic: Boolean)
 
+    @Query("UPDATE group_invites SET requestApproval = :requestApproval WHERE groupId = :groupId AND slug = :slug AND revoked = 0 AND (expiresAtMs IS NULL OR expiresAtMs > :nowMs) AND (maxUses = 0 OR useCount < maxUses)")
+    suspend fun updateActiveInviteApproval(groupId: String, slug: String, requestApproval: Boolean, nowMs: Long): Int
+
+    /** Local visibility and an existing active primary invite must commit together. */
+    @Transaction
+    suspend fun changeGroupVisibility(groupId: String, actorId: String, isPublic: Boolean, nowMs: Long): Boolean {
+        val group = getGroupById(groupId) ?: return false
+        val actor = getMember(groupId, actorId) ?: return false
+        if (group.isLeft || !GroupAuthority.canChangeVisibility(
+                group.ownerId, actorId, actor.role, actor.permissions, actor.isBanned,
+            )) return false
+        updateGroupVisibility(groupId, isPublic)
+        if (group.inviteSlug.isNotBlank()) updateActiveInviteApproval(groupId, group.inviteSlug, !isPublic, nowMs)
+        return true
+    }
+
+    /** Serialize flat-topic creation against switching to topics, without replacing messages. */
+    @Transaction
+    suspend fun ensureFlatGroupTopic(groupId: String, actorId: String?, topicId: String, now: Long): String? {
+        val group = getGroupById(groupId) ?: return null
+        if (group.topicsEnabled) return null
+        (getGeneralTopic(groupId) ?: getTopics(groupId).firstOrNull())?.let { return it.id }
+        if (actorId.isNullOrBlank()) return null
+        val member = getMember(groupId, actorId)
+        val topic = GroupTopicEntity(id = topicId, groupId = groupId, name = "General", ownerId = actorId,
+            ownerName = member?.displayName.orEmpty(), createdAtMs = now, isGeneral = true)
+        return if (insertTopicIfAbsent(topic) == -1L) null else topic.id
+    }
+
+    /** Authorize and create/reuse General in the same Room transaction as the mode switch. */
+    @Transaction
+    suspend fun enableGroupTopics(groupId: String, actorId: String, newId: String, now: Long): TopicEnableResult? {
+        val group = getGroupById(groupId) ?: return null
+        val member = getMember(groupId, actorId) ?: return null
+        if (group.isLeft || group.isChannel || !GroupAuthority.canManageTopics(
+                group.ownerId, actorId, member.role, member.permissions, member.isBanned,
+            )) return null
+        var topic = getGeneralTopic(groupId) ?: getTopics(groupId).firstOrNull()
+        if (group.topicsEnabled) return topic?.let { TopicEnableResult(it, false, false) }
+        var created = false
+        if (topic == null) {
+            topic = GroupTopicEntity(id = newId, groupId = groupId, name = "General", ownerId = actorId,
+                ownerName = member.displayName, createdAtMs = now, isGeneral = true)
+            if (insertTopicIfAbsent(topic) == -1L) return null
+            created = true
+        } else if (!topic.isGeneral) {
+            markTopicGeneral(topic.id)
+            topic = topic.copy(isGeneral = true)
+        }
+        setTopicsEnabled(groupId)
+        return TopicEnableResult(topic, true, created)
+    }
+
     // Раунд 153: перевод группы «без тем» в обычную группу с темами.
     @Query("UPDATE groups SET topicsEnabled = 1 WHERE id = :groupId")
     suspend fun setTopicsEnabled(groupId: String)
@@ -523,6 +596,9 @@ interface GroupDao {
     @Query("SELECT * FROM group_members WHERE groupId = :groupId AND nodeId = :nodeId")
     suspend fun getMember(groupId: String, nodeId: String): GroupMemberEntity?
 
+    @Query("SELECT * FROM group_members WHERE groupId = :groupId AND nodeId = :nodeId")
+    fun observeMember(groupId: String, nodeId: String): Flow<GroupMemberEntity?>
+
     @Query(
         "SELECT * FROM group_members WHERE groupId = :groupId AND role IN ('OWNER','ADMIN') " +
             "AND isBanned = 0 ORDER BY joinedAtMs ASC"
@@ -576,6 +652,9 @@ interface GroupDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMember(member: GroupMemberEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMemberIfAbsent(member: GroupMemberEntity): Long
+
     @Query("SELECT * FROM group_block_mutations WHERE groupId = :groupId AND nodeId = :nodeId")
     suspend fun getBlockMutation(groupId: String, nodeId: String): GroupBlockMutationEntity?
 
@@ -609,6 +688,12 @@ interface GroupDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTopic(topic: GroupTopicEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertTopicIfAbsent(topic: GroupTopicEntity): Long
+
+    @Query("UPDATE group_topics SET isGeneral = 1 WHERE id = :topicId")
+    suspend fun markTopicGeneral(topicId: String)
 
     @Query("UPDATE group_topics SET name = :name WHERE id = :topicId")
     suspend fun renameTopic(topicId: String, name: String)
@@ -687,6 +772,51 @@ interface GroupDao {
         decidedBy: String,
     )
 
+    /** Recheck authority and the displayed request version; commit membership and decision together. */
+    @Transaction
+    suspend fun decideLocalJoinRequest(groupId: String, actorId: String, nodeId: String,
+        expectedRequestedAtMs: Long, approve: Boolean, now: Long): LocalJoinDecision? {
+        val group = getGroupById(groupId) ?: return null
+        val actor = getMember(groupId, actorId) ?: return null
+        if (group.isLeft || !GroupAuthority.canInvite(group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned)) return null
+        val request = getJoinRequest(groupId, nodeId) ?: return null
+        if (request.status != "PENDING" || request.requestedAtMs != expectedRequestedAtMs) return null
+        if (approve) {
+            val member = getMember(groupId, nodeId)
+            if (member != null && !GroupAuthority.isActiveParticipant(group.ownerId, nodeId, member.role, member.isBanned)) return null
+            if (member == null && insertMemberIfAbsent(GroupMemberEntity(groupId, nodeId,
+                    displayName = request.displayName, role = GroupRole.MEMBER, joinedAtMs = now)) == -1L) return null
+            refreshMemberCount(groupId)
+        }
+        updateJoinRequestStatus(groupId, nodeId, if (approve) "APPROVED" else "REJECTED", now, actorId)
+        return LocalJoinDecision(getGroupById(groupId) ?: group, request)
+    }
+
+    /** Admit against a live open invite and reserve one use within the same transaction. */
+    @Transaction
+    suspend fun admitLocalOpenInvite(groupId: String, actorId: String, nodeId: String, slug: String,
+        displayName: String, requestedAtMs: Long, now: Long): GroupEntity? {
+        val group = getGroupById(groupId) ?: return null
+        val actor = getMember(groupId, actorId) ?: return null
+        if (group.isLeft || !GroupAuthority.canInvite(group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned)) return null
+        val member = getMember(groupId, nodeId)
+        if (member != null) return null // Do not reset roles, bans or count a repeated admission.
+        val previous = getJoinRequest(groupId, nodeId)
+        if (previous != null && JoinRequestReplayPolicy.shouldIgnore(previous.status, requestedAtMs, previous.decidedAtMs, false)) return null
+        if (consumeOpenInvite(groupId, slug, now) != 1) return null
+        check(insertMemberIfAbsent(GroupMemberEntity(groupId, nodeId, displayName = displayName,
+            role = GroupRole.MEMBER, joinedAtMs = now)) != -1L) { "member insertion raced" }
+        insertJoinRequest(GroupJoinRequestEntity(groupId, nodeId, displayName = displayName,
+            requestedAtMs = requestedAtMs, status = "APPROVED", decidedAtMs = now, decidedBy = actorId))
+        refreshMemberCount(groupId)
+        return getGroupById(groupId) ?: group
+    }
+
+    @Query("UPDATE group_invites SET useCount = useCount + 1 WHERE groupId = :groupId AND slug = :slug " +
+        "AND revoked = 0 AND requestApproval = 0 AND (expiresAtMs IS NULL OR expiresAtMs > :now) " +
+        "AND (maxUses <= 0 OR useCount < maxUses)")
+    suspend fun consumeOpenInvite(groupId: String, slug: String, now: Long): Int
+
     // ── Ссылки-приглашения ────────────────────────────────────────────────────
     @Query("SELECT * FROM group_invites WHERE groupId = :groupId ORDER BY createdAtMs DESC")
     fun observeInvites(groupId: String): Flow<List<GroupInviteEntity>>
@@ -700,12 +830,22 @@ interface GroupDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertInvite(invite: GroupInviteEntity)
 
-    @Query("UPDATE group_invites SET revoked = 1 WHERE slug = :slug")
-    suspend fun revokeInvite(slug: String)
+    @Query("UPDATE group_invites SET revoked = 1 WHERE groupId = :groupId AND slug = :slug AND revoked = 0")
+    suspend fun markInviteRevoked(groupId: String, slug: String): Int
 
-    /** Совсем убрать ссылку из списка: отозванная уже никого не пускает. */
-    @Query("DELETE FROM group_invites WHERE slug = :slug")
-    suspend fun deleteInvite(slug: String)
+    @Query("DELETE FROM group_invites WHERE groupId = :groupId AND slug = :slug AND revoked = 1")
+    suspend fun deleteRevokedInvite(groupId: String, slug: String): Int
+
+    /** Recheck group membership, authority and link scope in the same transaction as the mutation. */
+    @Transaction
+    suspend fun manageInvite(groupId: String, actorId: String, slug: String, delete: Boolean): Int {
+        val group = getGroupById(groupId) ?: return 0
+        val actor = getMember(groupId, actorId) ?: return 0
+        if (group.isLeft || !GroupAuthority.canManageInvites(
+                group.ownerId, actorId, actor.role, actor.permissions, actor.isBanned,
+            )) return 0
+        return if (delete) deleteRevokedInvite(groupId, slug) else markInviteRevoked(groupId, slug)
+    }
 
     @Query("UPDATE group_invites SET useCount = useCount + 1 WHERE slug = :slug")
     suspend fun registerInviteUse(slug: String)

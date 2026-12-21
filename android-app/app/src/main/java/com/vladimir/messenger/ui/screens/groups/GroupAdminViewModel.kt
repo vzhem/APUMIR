@@ -16,11 +16,19 @@ import com.vladimir.messenger.data.group.MemberSummary
 import com.vladimir.messenger.data.group.TopicSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import javax.inject.Inject
@@ -38,6 +46,7 @@ data class GroupAdminUiState(
     val searchQuery: String = "",
     val searchResults: List<MemberSummary> = emptyList(),
     val requests: List<JoinRequestSummary> = emptyList(),
+    val decidingRequests: Set<String> = emptySet(),
     val invites: List<InviteSummary> = emptyList(),
     val stats: GroupStats? = null,
     val isStatsRefreshing: Boolean = false,
@@ -45,9 +54,13 @@ data class GroupAdminUiState(
     val topics: List<TopicSummary> = emptyList(),
     val memberPermissions: Long = GroupPermissions.Member.DEFAULT,
     val isAdmin: Boolean = false,
+    val canViewMembers: Boolean = false,
     val isOwner: Boolean = false,
     /** Менять название и описание: владелец, админ с CHANGE_INFO или участник с таким правом группы. */
     val canChangeInfo: Boolean = false,
+    val canChangeVisibility: Boolean = false,
+    val canManageTopics: Boolean = false,
+    val isEnablingTopics: Boolean = false,
     /** Создавать, отзывать и удалять ссылки-приглашения: только владелец и админы с правом приглашать. */
     val canManageInvites: Boolean = false,
     /** Картина владения: молчит ли владелец и могу ли я забрать права (наследование). */
@@ -60,6 +73,7 @@ data class GroupAdminUiState(
     val lastResyncLabel: String? = null,
     val error: String? = null,
     val notice: String? = null,
+    val messageVersion: Long = 0L,
 )
 
 @HiltViewModel
@@ -89,6 +103,7 @@ class GroupAdminViewModel @Inject constructor(
     val uiState: StateFlow<GroupAdminUiState> = _uiState.asStateFlow()
 
     private var statsJob: Job? = null
+    private val memberPermissionMutex = Mutex()
 
     init {
         observePeerVip()
@@ -121,29 +136,50 @@ class GroupAdminViewModel @Inject constructor(
 
     private fun observeGroup() {
         viewModelScope.launch {
-            combine(groupRepository.observeGroup(groupId), groupRepository.observeMembers(groupId)) { summary, members ->
-                summary to members.firstOrNull { it.isMe }
+            combine(groupRepository.observeGroup(groupId), groupRepository.observeOwnMembership(groupId)) { summary, me ->
+                summary to me
             }.collect { (summary, me) ->
                 val role = me?.role ?: GroupRole.MEMBER
                 val myMask = me?.permissions ?: 0L
                 val memberMask = summary?.memberPermissions ?: GroupPermissions.Member.DEFAULT
                 val activeActor = summary?.isLeft == false && me != null && !me.isBanned
+                val activeAdmin = activeActor && GroupAuthority.isActiveOwnerOrAdmin(
+                    summary?.ownerId.orEmpty(), me?.nodeId, role, me?.isBanned == true,
+                )
+                if (!activeAdmin) { statsJob?.cancel(); statsJob = null }
+                val canViewMembers = GroupAdminPolicy.canViewMembers(
+                    activeActor, activeAdmin, summary?.memberListVisible != false,
+                )
+                val mayManageInvites = activeActor && GroupAuthority.canManageInvites(
+                    summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
+                )
                 // Владение смотрим вместе с составом: молчание владельца и
                 // право на наследование зависят от моей роли в группе.
                 val ownership = runCatching { groupRepository.ownershipState(groupId) }.getOrNull()
                 _uiState.update { state ->
+                    val members = GroupAdminPolicy.visibleMembers(state.members, canViewMembers, activeAdmin)
+                    val query = if (!canViewMembers || (state.isAdmin && !activeAdmin)) "" else state.searchQuery
                     state.copy(
                         group = summary,
-                        isAdmin = activeActor && GroupAuthority.isActiveOwnerOrAdmin(
-                            summary?.ownerId.orEmpty(), me?.nodeId, role, me?.isBanned == true,
-                        ),
+                        isAdmin = activeAdmin,
+                        canViewMembers = canViewMembers,
+                        members = members,
+                        searchQuery = query,
+                        searchResults = if (canViewMembers) applySearch(members, query) else emptyList(),
+                        stats = if (activeAdmin) state.stats else null,
                         isOwner = activeActor && me?.nodeId == summary?.ownerId,
                         canChangeInfo = activeActor && GroupAuthority.canChangeInfo(
                             summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, memberMask, me?.isBanned == true,
                         ),
-                        canManageInvites = activeActor && GroupAuthority.canManageInvites(
+                        canChangeVisibility = activeActor && GroupAuthority.canChangeVisibility(
                             summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
                         ),
+                        canManageTopics = activeActor && GroupAuthority.canManageTopics(
+                            summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
+                        ),
+                        canManageInvites = mayManageInvites,
+                        requests = if (mayManageInvites) state.requests else emptyList(),
+                        invites = if (mayManageInvites) state.invites else emptyList(),
                         ownership = ownership,
                         // Берём сохранённую политику группы: раньше здесь всегда
                         // подставлялся DEFAULT, и вкладка «Разрешения» показывала
@@ -152,19 +188,24 @@ class GroupAdminViewModel @Inject constructor(
                             ?: GroupPermissions.Member.DEFAULT,
                     )
                 }
-                refreshStats()
             }
         }
     }
 
     private fun observeMembers() {
         viewModelScope.launch {
-            groupRepository.observeMembers(groupId, includeBanned = true).collect { members ->
-                _uiState.update { state ->
-                    state.copy(
-                        members = members,
-                        searchResults = applySearch(members, state.searchQuery),
-                    )
+            _uiState.map { it.canViewMembers to it.isAdmin }.distinctUntilChanged().collectLatest { (allowed, admin) ->
+                if (!allowed) {
+                    _uiState.update { if (!it.canViewMembers) it.copy(members = emptyList(), searchResults = emptyList(), searchQuery = "") else it }
+                } else {
+                    groupRepository.observeMembers(groupId, includeBanned = admin).collect { members ->
+                        _uiState.update { state ->
+                            if (!state.canViewMembers || state.isAdmin != admin) state else {
+                                val visible = GroupAdminPolicy.visibleMembers(members, allowed = true, isAdmin = admin)
+                                state.copy(members = visible, searchResults = applySearch(visible, state.searchQuery))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -172,14 +213,17 @@ class GroupAdminViewModel @Inject constructor(
 
     private fun observeRequests() {
         viewModelScope.launch {
-            groupRepository.observeJoinRequests(groupId).collect { list ->
-                _uiState.update { it.copy(requests = list) }
-                // Заявитель ещё не участник и может отсутствовать в контактах.
-                // WHOIS адресно возвращает аватар; репозиторий ограничивает
-                // частоту запросов. Не задерживаем публикацию списка в UI.
-                list.map { it.nodeId }.distinct().forEach { nodeId ->
-                    if (com.vladimir.messenger.ui.theme.AvatarStore.avatars.value[nodeId].isNullOrBlank()) {
-                        launch { groupRepository.requestIdentity(nodeId) }
+            _uiState.map { it.canManageInvites }.distinctUntilChanged().collectLatest { allowed ->
+                if (!allowed) {
+                    _uiState.update { if (!it.canManageInvites) it.copy(requests = emptyList()) else it }
+                } else coroutineScope {
+                    groupRepository.observeJoinRequests(groupId).collect { list ->
+                        _uiState.update { if (it.canManageInvites) it.copy(requests = list) else it }
+                        list.map { it.nodeId }.distinct().forEach { nodeId ->
+                            if (_uiState.value.canManageInvites && com.vladimir.messenger.ui.theme.AvatarStore.avatars.value[nodeId].isNullOrBlank()) {
+                                launch { if (_uiState.value.canManageInvites) groupRepository.requestIdentity(nodeId) }
+                            }
+                        }
                     }
                 }
             }
@@ -188,8 +232,14 @@ class GroupAdminViewModel @Inject constructor(
 
     private fun observeInvites() {
         viewModelScope.launch {
-            groupRepository.observeInvites(groupId).collect { list ->
-                _uiState.update { it.copy(invites = list) }
+            _uiState.map { it.canManageInvites }.distinctUntilChanged().collectLatest { allowed ->
+                if (!allowed) {
+                    _uiState.update { if (!it.canManageInvites) it.copy(invites = emptyList()) else it }
+                } else {
+                    groupRepository.observeInvites(groupId).collect { list ->
+                        _uiState.update { if (it.canManageInvites) it.copy(invites = list) else it }
+                    }
+                }
             }
         }
     }
@@ -218,7 +268,7 @@ class GroupAdminViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { state ->
-                    if (state.isAdmin) state.copy(error = e.message ?: appContext.getString(R.string.ga_stats_failed))
+                    if (state.isAdmin) state.withError(e.message?.takeIf { it.isNotBlank() } ?: appContext.getString(R.string.ga_stats_failed))
                     else state.copy(stats = null)
                 }
             } finally {
@@ -228,25 +278,31 @@ class GroupAdminViewModel @Inject constructor(
     }
 
     fun onSearchQueryChanged(query: String) {
-        viewModelScope.launch {
-            val results = groupRepository.searchMembers(groupId, query, includeBanned = true)
-            _uiState.update { it.copy(searchQuery = query, searchResults = results) }
+        _uiState.update { state ->
+            if (state.canViewMembers) state.copy(searchQuery = query, searchResults = applySearch(state.members, query))
+            else state.copy(searchQuery = "", searchResults = emptyList())
         }
     }
 
-    fun decideRequest(nodeId: String, approve: Boolean) {
+    fun decideRequest(nodeId: String, approve: Boolean, requestedAtMs: Long) {
+        val previous = _uiState.getAndUpdate { it.copy(decidingRequests = it.decidingRequests + nodeId) }
+        if (nodeId in previous.decidingRequests) return
         viewModelScope.launch {
-            groupRepository.decideJoinRequest(groupId, nodeId, approve)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = if (approve) appContext.getString(R.string.ga_member_added) else appContext.getString(R.string.ga_request_declined)) } }
+            try {
+                groupRepository.decideJoinRequest(groupId, nodeId, approve, requestedAtMs)
+                    .onFailure { e -> showError(e) }
+                    .onSuccess { showNotice(appContext.getString(R.string.ga_request_local_decision)) }
+            } finally {
+                _uiState.update { it.copy(decidingRequests = it.decidingRequests - nodeId) }
+            }
         }
     }
 
     fun createInvite(requestApproval: Boolean) {
         viewModelScope.launch {
             groupRepository.createInvite(groupId, requestApproval = requestApproval)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.ga_link_created)) } }
+                .onFailure { e -> showError(e) }
+                .onSuccess { showNotice(appContext.getString(R.string.ga_link_created)) }
         }
     }
 
@@ -257,10 +313,10 @@ class GroupAdminViewModel @Inject constructor(
     fun resyncMembers() {
         viewModelScope.launch {
             groupRepository.resyncMembers(groupId)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onFailure { e -> showError(e) }
                 .onSuccess { count ->
                     refreshResyncLabel()
-                    _uiState.update { it.copy(notice = appContext.getString(R.string.ga_sent_to_members, count)) }
+                    showNotice(appContext.getString(R.string.ga_sent_to_members, count))
                 }
         }
     }
@@ -268,8 +324,8 @@ class GroupAdminViewModel @Inject constructor(
     fun revokeInvite(slug: String) {
         viewModelScope.launch {
             groupRepository.revokeInvite(groupId, slug)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.ga_link_revoked)) } }
+                .onFailure { e -> showError(e) }
+                .onSuccess { showNotice(appContext.getString(R.string.ga_link_revoked)) }
         }
     }
 
@@ -277,48 +333,57 @@ class GroupAdminViewModel @Inject constructor(
     fun deleteInvite(slug: String) {
         viewModelScope.launch {
             groupRepository.deleteInvite(groupId, slug)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.ga_link_deleted)) } }
+                .onFailure { e -> showError(e) }
+                .onSuccess { showNotice(appContext.getString(R.string.ga_link_deleted)) }
         }
     }
 
     fun toggleAdmin(nodeId: String, admin: Boolean) {
         viewModelScope.launch {
             groupRepository.setAdminRole(groupId, nodeId, admin)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onFailure { e -> showError(e) }
         }
     }
 
     fun setAdminPermission(nodeId: String, flag: Long, enabled: Boolean) {
         viewModelScope.launch {
             groupRepository.toggleAdminFlag(groupId, nodeId, flag, enabled)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onFailure { e -> showError(e) }
         }
     }
 
     fun setMemberPermission(flag: Long, enabled: Boolean) {
-        val next = GroupPermissions.withFlag(_uiState.value.memberPermissions, flag, enabled)
-        viewModelScope.launch {
-            groupRepository.setMemberPermissions(groupId, next)
-                .onSuccess { _uiState.update { it.copy(memberPermissions = next) } }
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        // Enter the mutex queue immediately, in click order, before Room or identity lookup suspend.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            memberPermissionMutex.withLock {
+                groupRepository.setMemberPermissions(groupId, flag = flag, enabled = enabled)
+                    .onFailure { e -> showError(e) }
+            }
         }
     }
 
     fun setPublic(isPublic: Boolean) {
         viewModelScope.launch {
             groupRepository.setPublic(groupId, isPublic)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = if (isPublic) appContext.getString(R.string.ga_public) else appContext.getString(R.string.ga_private)) } }
+                .onFailure { e -> showError(e) }
+                .onSuccess { showNotice(if (isPublic) appContext.getString(R.string.ga_public) else appContext.getString(R.string.ga_private)) }
         }
     }
 
     /** Раунд 153: перевести группу «без тем» в группу с темами. */
     fun enableTopics() {
+        val previous = _uiState.getAndUpdate { state ->
+            if (state.canManageTopics && !state.isEnablingTopics) state.copy(isEnablingTopics = true) else state
+        }
+        if (!previous.canManageTopics || previous.isEnablingTopics) return
         viewModelScope.launch {
-            groupRepository.enableTopics(groupId)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.ga_topics_on)) } }
+            try {
+                groupRepository.enableTopics(groupId)
+                    .onFailure { e -> showError(e) }
+                    .onSuccess { showNotice(appContext.getString(R.string.ga_topics_on)) }
+            } finally {
+                _uiState.update { it.copy(isEnablingTopics = false) }
+            }
         }
     }
 
@@ -331,15 +396,15 @@ class GroupAdminViewModel @Inject constructor(
     fun setMemberListVisible(visible: Boolean) {
         viewModelScope.launch {
             groupRepository.setMemberListVisible(groupId, visible)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onFailure { e -> showError(e) }
         }
     }
 
     fun setQuietHours(schedule: String) {
         viewModelScope.launch {
             groupRepository.setQuietHours(groupId, schedule)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = "Расписание сохранено") } }
+                .onFailure { e -> showError(e) }
+                .onSuccess { showNotice(appContext.getString(R.string.ga_schedule_saved)) }
         }
     }
 
@@ -352,8 +417,8 @@ class GroupAdminViewModel @Inject constructor(
     fun setSosSettings(enabled: Boolean, count: Int, pressRole: String) {
         viewModelScope.launch {
             groupRepository.setSosSettings(groupId, enabled, count, pressRole)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.sos_settings_saved)) } }
+                .onFailure { e -> showError(e) }
+                .onSuccess { showNotice(appContext.getString(R.string.sos_settings_saved)) }
         }
     }
 
@@ -365,25 +430,21 @@ class GroupAdminViewModel @Inject constructor(
     fun setSosText(text: String) {
         viewModelScope.launch {
             groupRepository.setSosText(groupId, text)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.sos_text_saved)) } }
+                .onFailure { e -> showError(e) }
+                .onSuccess { showNotice(appContext.getString(R.string.sos_text_saved)) }
         }
     }
 
     fun setSlowMode(seconds: Int) {
         viewModelScope.launch {
             groupRepository.setSlowMode(groupId, seconds)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onFailure { e -> showError(e) }
                 .onSuccess {
-                    _uiState.update {
-                        it.copy(
-                            notice = if (seconds <= 0) {
-                                appContext.getString(R.string.ga_slow_off)
-                            } else {
-                                appContext.getString(R.string.ga_slow_mode_notice, secondsWords(seconds))
-                            },
-                        )
-                    }
+                    showNotice(if (seconds <= 0) {
+                        appContext.getString(R.string.ga_slow_off)
+                    } else {
+                        appContext.getString(R.string.ga_slow_mode_notice, secondsWords(seconds))
+                    })
                 }
         }
     }
@@ -400,8 +461,8 @@ class GroupAdminViewModel @Inject constructor(
     fun updateProfile(title: String, about: String) {
         viewModelScope.launch {
             groupRepository.updateProfile(groupId, title, about)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.ga_saved)) } }
+                .onFailure { e -> showError(e) }
+                .onSuccess { showNotice(appContext.getString(R.string.ga_saved)) }
         }
     }
 
@@ -415,30 +476,30 @@ class GroupAdminViewModel @Inject constructor(
             val b64 = com.vladimir.messenger.util.AvatarCompress
                 .compressUri(appContext, uri.toString())
             if (b64 == null) {
-                _uiState.update { it.copy(error = appContext.getString(R.string.ga_image_read)) }
+                _uiState.update { it.withError(appContext.getString(R.string.ga_image_read)) }
                 return@launch
             }
             groupRepository.saveGroupAvatar(groupId, b64)
                 .onFailure { error ->
-                    _uiState.update { it.copy(error = error.message) }
+                    showError(error)
                     return@launch
                 }
             groupRepository.publishGroupAvatar(groupId, b64)
                 .onFailure { error ->
-                    _uiState.update { it.copy(error = error.message) }
+                    showError(error)
                     return@launch
                 }
-            _uiState.update { it.copy(notice = appContext.getString(R.string.ga_avatar_updated)) }
+            showNotice(appContext.getString(R.string.ga_avatar_updated))
         }
     }
 
     fun blockMember(nodeId: String, banned: Boolean) {
         viewModelScope.launch {
             groupRepository.setMemberBlocked(groupId, nodeId, banned)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onFailure { e -> showError(e) }
                 .onSuccess {
                     val notice = if (banned) R.string.ga_member_removed else R.string.ga_member_unbanned
-                    _uiState.update { it.copy(notice = appContext.getString(notice)) }
+                    showNotice(appContext.getString(notice))
                 }
         }
     }
@@ -451,17 +512,26 @@ class GroupAdminViewModel @Inject constructor(
     fun transferOwnership(nodeId: String) {
         viewModelScope.launch {
             groupRepository.transferOwnership(groupId, nodeId)
-                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.ga_ownership_moved)) } }
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onSuccess { showNotice(appContext.getString(R.string.ga_ownership_moved)) }
+                .onFailure { e -> showError(e) }
         }
     }
 
     /** Наследование: забрать владение у владельца, который долго молчал. */
+    /** Recheck while the settings screen is resumed even if the roster is unchanged. */
+    suspend fun refreshOwnership() {
+        val ownership = groupRepository.ownershipState(groupId)
+        _uiState.update { state ->
+            if (state.group?.let { it.ownerId == ownership.ownerId && !it.isLeft } == true) state.copy(ownership = ownership)
+            else state
+        }
+    }
+
     fun claimOwnership() {
         viewModelScope.launch {
             groupRepository.claimOwnership(groupId)
-                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.ga_now_owner)) } }
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onSuccess { showNotice(appContext.getString(R.string.ga_now_owner)) }
+                .onFailure { e -> showError(e) }
         }
     }
 
@@ -469,7 +539,7 @@ class GroupAdminViewModel @Inject constructor(
         viewModelScope.launch {
             groupRepository.leaveGroup(groupId)
                 .onSuccess { onLeft() }
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onFailure { e -> showError(e) }
         }
     }
 
@@ -482,12 +552,21 @@ class GroupAdminViewModel @Inject constructor(
         viewModelScope.launch {
             groupRepository.deleteGroup(groupId)
                 .onSuccess { onDeleted() }
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .onFailure { e -> showError(e) }
         }
     }
 
-    fun dismissMessages() {
-        _uiState.update { it.copy(error = null, notice = null) }
+    private fun showError(error: Throwable) {
+        if (error is CancellationException) throw error
+        _uiState.update { it.withError(error.message?.takeIf { it.isNotBlank() } ?: appContext.getString(R.string.ga_operation_failed)) }
+    }
+
+    private fun showNotice(message: String) {
+        _uiState.update { it.withNotice(message) }
+    }
+
+    fun dismissMessages(expectedVersion: Long) {
+        _uiState.update { it.dismissMessage(expectedVersion) }
     }
 
     private fun applySearch(members: List<MemberSummary>, query: String): List<MemberSummary> {
