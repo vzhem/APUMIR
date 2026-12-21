@@ -2,6 +2,10 @@ package com.vladimir.messenger.data.group
 
 import com.vladimir.messenger.data.local.dao.GroupDao
 import java.lang.reflect.Proxy
+import com.vladimir.messenger.data.local.entity.GroupEntity
+import com.vladimir.messenger.data.local.entity.GroupJoinRequestEntity
+import com.vladimir.messenger.data.local.entity.GroupMemberEntity
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -12,6 +16,38 @@ import org.junit.rules.TemporaryFolder
 
 class GroupJoinDecisionTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun unauthorizedDecisionDoesNotSuppressLaterAuthorizedDecision() = runBlocking {
+        val group = GroupEntity("g", "Group", ownerId = "owner")
+        val members = listOf(
+            GroupMemberEntity("g", "me", role = GroupRole.MEMBER),
+            GroupMemberEntity("g", "owner", role = GroupRole.OWNER),
+            GroupMemberEntity("g", "stranger", role = GroupRole.MEMBER),
+        )
+        var request = GroupJoinRequestEntity("g", "applicant", status = "PENDING")
+        var deliveries = 0
+        val dao = Proxy.newProxyInstance(GroupDao::class.java.classLoader, arrayOf(GroupDao::class.java)) { _, method, args ->
+            when (method.name) {
+                "getGroupById" -> group
+                "getMember" -> members.firstOrNull { it.nodeId == args[1] }
+                "getMembers" -> members
+                "getJoinRequest" -> request
+                "updateJoinRequestStatus" -> { request = request.copy(status = args[2] as String); Unit }
+                else -> error("Unexpected DAO call: ${method.name}")
+            }
+        } as GroupDao
+        val handler = GroupJoinRequests(dao, null, null, { 10 }, { "me" }, { "me" },
+            CoroutineScope(Dispatchers.Unconfined), { _, _, _ -> deliveries++ }, { _, _, _, _ -> }, 100)
+        val packet = GroupWire.Packet.JoinDecision("g", "applicant", true)
+        handler.handleForeignDecision(packet, "stranger")
+        assertEquals("PENDING", request.status)
+        assertEquals(0, deliveries)
+        handler.handleForeignDecision(packet, "owner")
+        assertEquals("APPROVED", request.status)
+        assertEquals(1, deliveries)
+        handler.handleForeignDecision(packet, "owner")
+        assertEquals(1, deliveries)
+    }
 
     @Test fun unauthorizedOrUnknownDecisionDoesNotRemoveQueuedRequest() {
         val store = MyJoinRequestStore(folder.root)

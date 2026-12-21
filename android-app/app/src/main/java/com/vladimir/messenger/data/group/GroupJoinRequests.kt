@@ -108,10 +108,16 @@ internal class GroupJoinRequests(
         myJoinVersion.value = myJoinVersion.value + 1
     }
 
+    private fun rememberDecision(key: String): Boolean = synchronized(seenJoinDecisions) {
+        val fresh = seenJoinDecisions.add(key)
+        while (seenJoinDecisions.size > MAX_SEEN_JOIN_DECISIONS) seenJoinDecisions.remove(seenJoinDecisions.first())
+        fresh
+    }
+
     /** Решение владельца, которое этот телефон отправляет: помечаем ключ, чтобы не получить его эхо. */
     private suspend fun broadcastJoinDecision(groupId: String, nodeId: String, approved: Boolean) {
         val me = myNodeId() ?: return
-        synchronized(seenJoinDecisions) { seenJoinDecisions.add("$groupId|$nodeId|$approved") }
+        rememberDecision("$groupId|$nodeId|$approved")
         relayJoinDecision(groupId, nodeId, approved, exclude = setOf(me))
     }
 
@@ -122,15 +128,6 @@ internal class GroupJoinRequests(
      */
     suspend fun handleForeignDecision(packet: GroupWire.Packet.JoinDecision, senderId: String) {
         val me = myNodeId() ?: return
-        val key = "${packet.groupId}|${packet.nodeId}|${packet.approved}"
-        val fresh = synchronized(seenJoinDecisions) {
-            val added = seenJoinDecisions.add(key)
-            while (seenJoinDecisions.size > MAX_SEEN_JOIN_DECISIONS) {
-                seenJoinDecisions.remove(seenJoinDecisions.first())
-            }
-            added
-        }
-        if (!fresh) return
         val group = groupDao.getGroupById(packet.groupId) ?: return
         if (group.isLeft) return
         val localMember = groupDao.getMember(packet.groupId, me) ?: return
@@ -145,6 +142,7 @@ internal class GroupJoinRequests(
             memberMask = 0L, isBanned = senderMember?.isBanned == true,
         )
         if (!trustedSender) return
+        if (!rememberDecision("${packet.groupId}|${packet.nodeId}|${packet.approved}")) return
         groupDao.getJoinRequest(packet.groupId, packet.nodeId)?.takeIf { it.status == "PENDING" }?.let {
             groupDao.updateJoinRequestStatus(
                 packet.groupId, packet.nodeId, if (packet.approved) "APPROVED" else "REJECTED", clock(), senderId,
