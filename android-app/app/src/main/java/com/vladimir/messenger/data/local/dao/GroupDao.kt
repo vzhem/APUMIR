@@ -455,6 +455,19 @@ interface GroupDao {
         return true
     }
 
+    /** Serialize flat-topic creation against switching to topics, without replacing messages. */
+    @Transaction
+    suspend fun ensureFlatGroupTopic(groupId: String, actorId: String?, topicId: String, now: Long): String? {
+        val group = getGroupById(groupId) ?: return null
+        if (group.topicsEnabled) return null
+        (getGeneralTopic(groupId) ?: getTopics(groupId).firstOrNull())?.let { return it.id }
+        if (actorId.isNullOrBlank()) return null
+        val member = getMember(groupId, actorId)
+        val topic = GroupTopicEntity(id = topicId, groupId = groupId, name = "General", ownerId = actorId,
+            ownerName = member?.displayName.orEmpty(), createdAtMs = now, isGeneral = true)
+        return if (insertTopicIfAbsent(topic) == -1L) null else topic.id
+    }
+
     /** Authorize and create/reuse General in the same Room transaction as the mode switch. */
     @Transaction
     suspend fun enableGroupTopics(groupId: String, actorId: String, newId: String, now: Long): TopicEnableResult? {

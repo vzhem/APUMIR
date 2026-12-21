@@ -736,6 +736,15 @@ class DiagnosticsContractsTest(unittest.TestCase):
             with self.subTest(danger_button_stop=danger_stop):
                 self.assertGreaterEqual(contrast(danger_ink, rgb(danger_stop)), 4.5)
 
+        # Logs-only indigo glass: white labels must remain readable at every gradient stop.
+        self.assertIn("DiagnosticsActionStyle.INDIGO", ui)
+        for background in ("6B56B9", "3C277C", "160C47"):
+            self.assertGreaterEqual(contrast(rgb("FFFFFF"), rgb(background)), 4.5)
+        logs = source(SCREEN)
+        logs = logs[logs.index("if (showTransferLogsDialog) {"):logs.index("muteScope?.let { scope ->")]
+        self.assertEqual(logs.count("style = DiagnosticsActionStyle.INDIGO"), 3)
+        self.assertIn("style = DiagnosticsActionStyle.PRIMARY", logs)
+
         # Modern secondary actions: dark ink on calm neutral surfaces.
         for background in ("FFFFFF", "F7F8FA"):
             self.assertGreaterEqual(contrast(rgb("25354A"), rgb(background)), 4.5)

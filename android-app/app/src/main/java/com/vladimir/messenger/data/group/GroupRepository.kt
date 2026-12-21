@@ -5416,26 +5416,9 @@ class GroupRepository(
     fun flatGeneralTopicId(groupId: String): String = groupId + ":general"
 
     /** Id общей темы группы без тем, создав её при необходимости. */
-    suspend fun ensureFlatTopic(groupId: String): String? {
-        val group = groupDao.getGroupById(groupId) ?: return null
-        if (group.topicsEnabled) return null
-        groupDao.getGeneralTopic(groupId)?.let { return it.id }
-        groupDao.getTopics(groupId).firstOrNull()?.let { return it.id }
-        val me = myId() ?: return null
-        val member = groupDao.getMember(groupId, me)
-        groupDao.insertTopic(
-            GroupTopicEntity(
-                id = flatGeneralTopicId(groupId),
-                groupId = groupId,
-                name = GENERAL_TOPIC_NAME,
-                ownerId = me,
-                ownerName = member?.displayName.orEmpty(),
-                createdAtMs = clock(),
-                isGeneral = true,
-            )
-        )
-        return flatGeneralTopicId(groupId)
-    }
+    suspend fun ensureFlatTopic(groupId: String): String? =
+        groupDao.ensureFlatGroupTopic(groupId, myId(), flatGeneralTopicId(groupId), clock())
+
 
 companion object {
         /** Раунд 137: как часто очередь пытается донести «удалить у всех». */

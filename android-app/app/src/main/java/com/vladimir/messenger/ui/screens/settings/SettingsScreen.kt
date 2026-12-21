@@ -1913,7 +1913,7 @@ private fun SettingsTabContent(
                         )
                         ApuDiagnosticsActionButton(
                             label = stringResource(R.string.action_copy),
-                            icon = DiagnosticsActionIcons.Copy,
+                            style = DiagnosticsActionStyle.INDIGO,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             compact = true,
                             onClick = {
@@ -1938,7 +1938,7 @@ private fun SettingsTabContent(
                             label = stringResource(R.string.action_refresh),
                             icon = DiagnosticsActionIcons.Refresh,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
-                            style = DiagnosticsActionStyle.QUIET,
+                            style = DiagnosticsActionStyle.INDIGO,
                             compact = true,
                             onClick = {
                                 transferLogsStage = TransferDiagnostics.STAGE_DEVICE
@@ -1949,7 +1949,7 @@ private fun SettingsTabContent(
                         ApuDiagnosticsActionButton(
                             label = stringResource(R.string.action_close),
                             modifier = Modifier.weight(1f).fillMaxHeight(),
-                            style = DiagnosticsActionStyle.QUIET,
+                            style = DiagnosticsActionStyle.INDIGO,
                             compact = true,
                             onClick = { showTransferLogsDialog = false },
                         )

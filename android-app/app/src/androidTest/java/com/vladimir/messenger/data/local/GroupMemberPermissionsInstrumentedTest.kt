@@ -31,6 +31,28 @@ class GroupMemberPermissionsInstrumentedTest {
     private val databaseName = "group_member_permissions_instrumented.db"
 
     @Test
+    fun enablingTopicsAndFlatCreationCannotCreateTwoTopics() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.groupDao()
+            repeat(20) { index ->
+                val groupId = "race$index"
+                dao.insertGroup(GroupEntity(id = groupId, title = "Group", ownerId = "owner", topicsEnabled = false))
+                dao.insertMember(GroupMemberEntity(groupId, "owner", role = GroupRole.OWNER))
+                val flat = async(Dispatchers.IO) { dao.ensureFlatGroupTopic(groupId, "owner", "$groupId:general", 10L) }
+                val enabled = async(Dispatchers.IO) { dao.enableGroupTopics(groupId, "owner", "$groupId:new", 10L) }
+                flat.await()
+                assertNotNull(enabled.await())
+                assertEquals(1, dao.getTopics(groupId).size)
+                assertEquals(dao.getTopics(groupId).single().id, dao.getGeneralTopic(groupId)!!.id)
+                assertTrue(dao.getGroupById(groupId)!!.topicsEnabled)
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun enablingTopicsRequiresCapabilityAndAtomicallyPreservesOrCreatesGeneral() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
