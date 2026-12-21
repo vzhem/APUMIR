@@ -138,6 +138,7 @@ GROUP_PERMS_TEST="$BASE/test/java/com/vladimir/messenger/data/group/GroupPermiss
 # телефоны обязаны молча пропускать незнакомые виды и понимать старые `msg`/`info`.
 POST_MANIFEST="$BASE/main/java/com/vladimir/messenger/data/swarm/PostManifest.kt"
 GROUP_WIRE="$BASE/main/java/com/vladimir/messenger/data/group/GroupWire.kt"
+GROUP_AUTHORITY_WIRE="$BASE/main/java/com/vladimir/messenger/data/group/GroupAuthorityWire.kt"
 # GroupWireTest ссылается на слияние ростера (частичные снимки участников).
 # Без файла компиляция падала «unresolved reference: GroupRosterMerger», и гейт
 # был красным на каждом PR, затрагивающем rust-core или scripts/ci.
@@ -155,6 +156,7 @@ SLOW_MODE="$BASE/main/java/com/vladimir/messenger/data/group/GroupSlowMode.kt"
 SLOW_MODE_TEST="$BASE/test/java/com/vladimir/messenger/data/group/GroupSlowModeTest.kt"
 QUIET_HOURS_TEST="$BASE/test/java/com/vladimir/messenger/data/group/GroupQuietHoursTest.kt"
 GROUP_WIRE_TEST="$BASE/test/java/com/vladimir/messenger/data/group/GroupWireTest.kt"
+GROUP_AUTHORITY_WIRE_TEST="$BASE/test/java/com/vladimir/messenger/data/group/GroupAuthorityWireTest.kt"
 GROUP_WIRE_UPDATE_TEST="$BASE/test/java/com/vladimir/messenger/data/group/GroupWireUpdateTest.kt"
 # Отчёт «Логи» и разбор строки MQTT: чистый Kotlin без Android. Здесь они
 # компилируются и проверяются на runner, то есть формат отчёта ловится до
@@ -345,7 +347,7 @@ PYGEN
     org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
     -no-stdlib -no-reflect -jvm-target 17 -classpath "$CP" -d "$OUT/classes" \
     "$STORY_VIDEO_DRAFT" "$STORY_VIDEO_DRAFT_TEST" "$VIDEO_AVATAR_POLICY" "$VIDEO_AVATAR_POLICY_TEST" "$AVATAR_VIDEO_WIRE" "$AVATAR_VIDEO_WIRE_TEST" "$MODEL/Message.kt" "$MODEL/MessageStatus.kt" "$MODEL/MessageChannel.kt" "$OBSERVER" "$TEST" "$PIN_POLICY" "$PIN_TEST" "$SPLASH_MATH" "$SPLASH_TEST" "$SETTINGS_LAYOUT" "$SETTINGS_TEST" "$HEART_WIRE" "$HEART_TEST" "$GROUP_PERMS" "$GROUP_PERMS_TEST" \
-    "$SLOW_MODE" "$SLOW_MODE_TEST" "$QUIET_HOURS" "$QUIET_HOURS_TEST" "$POST_MANIFEST" "$BASE/main/java/com/vladimir/messenger/data/group/GroupWallpaper.kt" "$BASE/test/java/com/vladimir/messenger/data/group/GroupWallpaperTest.kt" "$GROUP_WIRE" "$GROUP_ROSTER_MERGER" "$GROUP_SOS" "$SOS_MESSAGE" "$TEXT_COLOR_WIRE" "$STUB_DIR/TextColorPalette.kt" "$GROUP_WIRE_TEST" "$GROUP_WIRE_UPDATE_TEST" \
+    "$SLOW_MODE" "$SLOW_MODE_TEST" "$QUIET_HOURS" "$QUIET_HOURS_TEST" "$POST_MANIFEST" "$BASE/main/java/com/vladimir/messenger/data/group/GroupWallpaper.kt" "$BASE/test/java/com/vladimir/messenger/data/group/GroupWallpaperTest.kt" "$GROUP_WIRE" "$GROUP_AUTHORITY_WIRE" "$GROUP_ROSTER_MERGER" "$GROUP_SOS" "$SOS_MESSAGE" "$TEXT_COLOR_WIRE" "$STUB_DIR/TextColorPalette.kt" "$GROUP_WIRE_TEST" "$GROUP_AUTHORITY_WIRE_TEST" "$GROUP_WIRE_UPDATE_TEST" \
     "$OP_HEALTH" "$OP_BOUNDED_READ" "$OP_CLEANUP" "$OP_HEALTH_TEST" "$STORY_QUEUE" "$STORY_QUEUE_TEST" "$RUNTIME_HEALTH" "$RUNTIME_HEALTH_TEST" "$STUCK_WATCH" "$DIAG_REPORT" "$ENVIRONMENT_REPORT" "$PRESENCE_STRINGS" "$PUSH_DIAG_REPORT" "$PUSH_REGISTER_REASON" "$KEY_MISMATCH_REPORT" "$BROKER_SUMMARY" "$OWN_QUEUE_EXPLANATION" "$HELPER_ROUTE_REPORTS" "$CORE_DIAG_STAGE" "$STARTUP_PROGRESS" "$STARTUP_PROGRESS_TEST" "$APP_STARTUP_PROGRESS" "$APP_STARTUP_PROGRESS_TEST" "$RELAY_WAKE_YIELD" "$RELAY_WAKE_YIELD_TEST" "$CORE_LIFECYCLE_QUEUE" "$CORE_LIFECYCLE_QUEUE_TEST" "$CORE_ENGINE_SLOT" "$CORE_ENGINE_SLOT_TEST" "$PUSH_SCHEDULE_GATE" "$PUSH_SCHEDULE_GATE_TEST" "$CORE_SERVICE_GATE" "$CORE_SERVICE_GATE_TEST" "$PROCESS_HEARTBEAT" "$PROCESS_HEARTBEAT_TEST" "$DELIVERY_WAKE_POLICY" "$DELIVERY_WAKE_POLICY_TEST" "$UPDATE_DIAG_REPORT" "$RELAY_STORAGE" "$RELAY_STORAGE_TEST" "$DIAG_MQTT" "$DIAG_REPORT_TEST" "$DIAG_MQTT_TEST" \
     "$PUSH_INBOX_MODEL" "$PUSH_SOURCE/PushWakeQueue.kt" "$PUSH_SOURCE/PushWakeDrain.kt" "$PUSH_TESTS/PushWakeDrainTest.kt" \
     "$PUSH_SOURCE/PushEpochProtocol.kt" "$PUSH_SOURCE/PushRegistrationState.kt" "$PUSH_SOURCE/PushWakeAdmission.kt" "$PUSH_TESTS/PushWakeAdmissionTest.kt" \
@@ -384,6 +386,7 @@ PYGEN
     com.vladimir.messenger.data.group.GroupSlowModeTest \
     com.vladimir.messenger.data.group.GroupQuietHoursTest \
     com.vladimir.messenger.data.group.GroupWireTest \
+    com.vladimir.messenger.data.group.GroupAuthorityWireTest \
     com.vladimir.messenger.data.group.GroupWireUpdateTest \
     com.vladimir.messenger.data.diagnostics.DiagnosticsReportTest \
     com.vladimir.messenger.data.diagnostics.ServiceStartupProgressTest \

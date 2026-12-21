@@ -510,9 +510,9 @@ object GroupWire {
         ) : Packet()
 
         /**
-         * Автор (или владелец/администратор) стёр сообщение [messageId] у всех. [deleterId] -
-         * кто удалял; пусто в пакете старого образца (раунд 135), там
-         * удалявший - отправитель пакета.
+         * Команда удаления [messageId]. [deleterId] сохранён для wire-совместимости;
+         * это неподписанная подсказка и не является доказательством полномочий.
+         * Получатель авторизует только аутентифицированного транспортного отправителя.
          */
         data class MessageDelete(
             val groupId: String,
@@ -819,11 +819,13 @@ object GroupWire {
         data class WhoIs(val requesterId: String) : Packet()
 
         /**
-         * Участника исключили или ограничили. Без этого пакета он так и видит
-         * группу у себя: состав обновляется рассылкой, а самого исключённого
-         * она не касается.
+         * Участника исключили или ограничили. Активные участники фиксируют
+         * бан в своих копиях; адресат получает тот же пакет и помечает группу
+         * покинутой, чтобы она исчезла из его списка.
          */
         data class Kick(val groupId: String, val nodeId: String) : Packet()
+
+        data class BlockMutation(val groupId: String, val nodeId: String, val banned: Boolean, val eventAtMs: Long) : Packet()
 
         /** Добровольный выход участника; получатель сверяет nodeId с отправителем. */
         data class MemberLeft(val groupId: String, val nodeId: String) : Packet()
@@ -1067,7 +1069,7 @@ object GroupWire {
         ) : Packet()
     }
 
-    data class RosterEntry(val nodeId: String, val displayName: String, val role: String)
+    data class RosterEntry(val nodeId: String, val displayName: String, val role: String, val adminMask: Long? = null)
 
     /**
      * Сводка одного поста: сколько разных читателей его открыли и сколько
@@ -1125,11 +1127,10 @@ object GroupWire {
         "$PREFIX|$KIND_EDIT|$groupId|$topicId|${encode(messageId)}|${encode(text)}"
 
     /**
-     * «Удалить сообщение у всех»: группа, идентификатор и КТО удалял
-     * (раунд 137). Удалял нужен для проверки прав у получателей ретрансляции:
-     * пакет может привезти любой участник, а стереть вправе автор или
-     * владелец. Четырёхпольная форма (раунд 135) по-прежнему принимается -
-     * там удалявший считается по отправителю пакета.
+     * «Удалить сообщение у всех»: группа, идентификатор и совместимое поле
+     * [deleterId]. Получатели не используют это поле как proof: права
+     * проверяются по аутентифицированному отправителю текущего hop. Старые
+     * четырёхпольные пакеты (раунд 135) также остаются допустимыми.
      */
     fun buildMessageDelete(groupId: String, messageId: String, deleterId: String): String {
         require(groupId.isNotBlank()) { "bad group id" }
@@ -1622,6 +1623,7 @@ object GroupWire {
 
     fun buildTopicsRequest(groupId: String): String = "$PREFIX|$KIND_TOPICS_REQUEST|$groupId"
 
+    /** Authenticated block event for active group peers and the blocked target. */
     fun buildKick(groupId: String, nodeId: String): String = "$PREFIX|$KIND_KICK|$groupId|$nodeId"
 
     fun buildMemberLeft(groupId: String, nodeId: String): String =
@@ -2086,6 +2088,8 @@ object GroupWire {
                 null
             }
 
+            GroupAuthorityWire.KIND -> if (parts.size == 4) GroupAuthorityWire.parse(groupId, parts[3]) else null
+
             KIND_ROSTER -> if (parts.size == 4 || parts.size == 5) {
                 val entries = parseRoster(parts[3]) ?: return null
                 val memberCount = if (parts.size == 5) {
@@ -2111,6 +2115,7 @@ object GroupWire {
                 null
             }
 
+            GroupBlockMutationWire.KIND -> GroupBlockMutationWire.parse(groupId, parts)
             KIND_MEMBER_LEFT -> if (parts.size == 4) {
                 val nodeId = decode(parts[3]).orEmpty()
                 if (nodeId.isBlank()) null else Packet.MemberLeft(groupId, nodeId)

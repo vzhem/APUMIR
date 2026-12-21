@@ -26,16 +26,17 @@ class DirectReplyScopeTest(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.db.executescript("""
             CREATE TABLE chats(id TEXT PRIMARY KEY, contactId TEXT NOT NULL);
-            CREATE TABLE groups(id TEXT PRIMARY KEY, isLeft INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE groups(id TEXT PRIMARY KEY, isLeft INTEGER NOT NULL DEFAULT 0, ownerId TEXT NOT NULL);
             CREATE TABLE group_members(groupId TEXT NOT NULL, nodeId TEXT NOT NULL, isBanned INTEGER NOT NULL,
-                PRIMARY KEY(groupId, nodeId));
+                role TEXT NOT NULL, PRIMARY KEY(groupId, nodeId));
             CREATE TABLE messages(id TEXT PRIMARY KEY, chatId TEXT NOT NULL, senderId TEXT NOT NULL,
                 isFromMe INTEGER NOT NULL, channel TEXT NOT NULL, topicId TEXT,
                 replyToId TEXT, replyAuthor TEXT NOT NULL, replyText TEXT NOT NULL);
             INSERT INTO chats VALUES ('chat', 'pk_friend123'), ('other', 'pk_other456'),
                                      ('group', 'pk_friend123');
-            INSERT INTO groups(id) VALUES ('group');
-            INSERT INTO group_members VALUES ('group', 'pk_local123', 0);
+            INSERT INTO groups(id, ownerId) VALUES ('group', 'pk_local123');
+            INSERT INTO group_members VALUES ('group', 'pk_local123', 0, 'OWNER');
+            INSERT INTO group_members VALUES ('group', 'pk_friend123', 0, 'MEMBER');
         """)
 
     def tearDown(self):
@@ -144,7 +145,7 @@ class DirectReplyScopeTest(unittest.TestCase):
         self.assertIn("messageDao.applyGroupReply(", ingress)
         self.assertIn("pending.put(owner, packet.groupId, packet.messageId, sender", ingress)
         self.assertIn("pending.take(owner, groupId, messageId)", ingress)
-        self.assertIn("?.isBanned == false", ingress)
+        self.assertIn("GroupAuthority.isActiveParticipant(", ingress)
         self.assertIn("ownerId = owner", ingress)
         self.assertNotIn("applyDirectReplyFromPeer", group)
 
@@ -152,15 +153,17 @@ class DirectReplyScopeTest(unittest.TestCase):
         self.add("parent", chat="group", channel="GROUP")
         current = query("applyGroupReply")
         member_clause = ("AND EXISTS (SELECT 1 FROM group_members gm WHERE gm.groupId = messages.chatId "
-                         "AND gm.nodeId = :ownerId AND gm.isBanned = 0) ")
+                         "AND gm.nodeId = :ownerId AND gm.isBanned = 0 "
+                         "AND (gm.nodeId = (SELECT ownerId FROM groups WHERE id = messages.chatId) "
+                         "OR gm.role IN ('ADMIN','MEMBER'))) ")
         self.assertIn(member_clause, current)
         before_membership_guard = current.replace(member_clause, "")
-        self.db.execute("DELETE FROM group_members WHERE groupId='group'")
+        self.db.execute("DELETE FROM group_members WHERE groupId='group' AND nodeId='pk_local123'")
         self.assertEqual(0, self.update("parent", q=current))
         # The old scoped query changed a row after membership was removed.
         self.assertEqual(1, self.update("parent", q=before_membership_guard))
         self.db.execute("UPDATE messages SET replyToId=NULL, replyAuthor='', replyText='' WHERE id='parent'")
-        self.db.execute("INSERT INTO group_members VALUES ('group', 'pk_local123', 1)")
+        self.db.execute("INSERT INTO group_members VALUES ('group', 'pk_local123', 1, 'OWNER')")
         self.assertEqual(0, self.update("parent", q=current))
         self.db.execute("UPDATE group_members SET isBanned=0 WHERE groupId='group'")
         self.assertEqual(0, self.update("parent", q=current, owner="pk_other456"))
@@ -184,7 +187,7 @@ class DirectReplyScopeTest(unittest.TestCase):
         self.db.execute("UPDATE groups SET isLeft=1 WHERE id='group'")
         self.assertEqual(0, self.update("parent", q=current))  # even an identical replay
         ingress = (BASE / "data/group/GroupReplyIngress.kt").read_text(encoding="utf-8")
-        self.assertIn("groupDao.getGroupById(groupId)?.isLeft == false", ingress)
+        self.assertIn("group != null && !group.isLeft", ingress)
 
     def test_conflicting_reply_cannot_replace_the_first_but_exact_duplicate_can_ack(self):
         self.add("parent")

@@ -93,7 +93,12 @@ class DeleteReadTest(unittest.TestCase):
         self.assertLess(gate, remote)
         self.assertNotRegex(actions, r'\.(?:status|isRead|readAt)\b')
         for path in ("ui/screens/groups/GroupChatScreen.kt", "ui/screens/channels/ChannelScreen.kt"):
-            self.assertIn("canDeleteForAll = uiState.canModerate || isAuthorMe", source(path))
+            dialog_call = source(path).split("ApuMessageModerationDialog(", 1)[1].split("onOpenAuthorProfile", 1)[0]
+            self.assertIn("permissions = uiState.moderationPermissions()", dialog_call)
+            self.assertIn("isAuthorMe = isAuthorMe", dialog_call)
+        dialog = source("ui/components/ApuModerationDialog.kt")
+        self.assertIn("val canModerate = permissions.canModerate", dialog)
+        self.assertIn("val canDeleteForAll = canModerate || isAuthorMe", dialog)
 
 
     def test_delete_retry_keeps_one_identity_and_counts_only_what_left(self):

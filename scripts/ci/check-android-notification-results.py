@@ -33,8 +33,8 @@ CORE_LIFECYCLE_CLASS = "com.vladimir.messenger.data.CoreLifecycleOwnershipInstru
 HEARTBEAT_CLASS = "com.vladimir.messenger.service.DeliveryHeartbeatInstrumentedTest"
 PERMISSION_CLASS = "com.vladimir.messenger.service.NotificationPermissionRecoveryInstrumentedTest"
 EXPECTED_NOTIFICATION = {
-    "migrationFortyToFortyOnePreservesHistoryAndRoomValidatesSchema",
-    "migrationFortyOneToFortyTwoPreservesRowsAndIndexesSentRetries",
+    "migrationFortyToFortyThreePreservesHistoryAndRoomValidatesSchema",
+    "migrationFortyOneToFortyThreePreservesRowsAndIndexesSentRetries",
     "delayedArrivalsAreClaimedOnceAndSurviveRestartWithoutRearmingDuplicates",
     "boundedQueueContinuesAfterFirstBatchIsClaimed",
     "mirrorSnapshotsNeverExportOrApplyLocalNotificationWork",

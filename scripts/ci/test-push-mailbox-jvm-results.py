@@ -111,7 +111,7 @@ class MailboxResultsTest(unittest.TestCase):
         source = (Path(__file__).resolve().parents[2] /
                   "android-app/app/src/test/java/com/vladimir/messenger/data/repository/DeletionOutboxTest.kt").read_text(encoding="utf-8")
         methods = re.findall(r"@Test\s+fun\s+([A-Za-z_]\w*)\s*\(", source)
-        self.assertEqual(8, len(methods))
+        self.assertEqual(9, len(methods))
         self.assertEqual(checker.DELETION_OUTBOX_EXPECTED, set(methods))
         for name in checker.DELETION_OUTBOX_EXPECTED:
             key = (checker.DELETION_OUTBOX_CLASS, name)

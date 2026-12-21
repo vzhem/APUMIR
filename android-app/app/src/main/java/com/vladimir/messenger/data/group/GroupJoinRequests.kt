@@ -131,12 +131,21 @@ internal class GroupJoinRequests(
             added
         }
         if (!fresh) return
-        groupDao.getMember(packet.groupId, me) ?: return
-        // Свою копию заявки меняем только по решению от владельца или админа (ретрансляции
-        // случайных участников не меняют статус), но передаём дальше, как и раньше.
+        val group = groupDao.getGroupById(packet.groupId) ?: return
+        if (group.isLeft) return
+        val localMember = groupDao.getMember(packet.groupId, me) ?: return
+        if (!GroupAuthority.isActiveParticipant(
+                group.ownerId, me, localMember.role, localMember.isBanned,
+            )) return
+        // Свою копию заявки меняем только по решению от текущего владельца
+        // или admin с INVITE_USERS; заявленный OWNER role сам по себе не proof.
         val senderMember = groupDao.getMember(packet.groupId, senderId)
-        val trustedSender = senderMember != null && GroupPermissions.canInvite(senderMember.role, senderMember.permissions, 0L)
-        if (trustedSender) groupDao.getJoinRequest(packet.groupId, packet.nodeId)?.takeIf { it.status == "PENDING" }?.let {
+        val trustedSender = GroupAuthority.canInvite(
+            group.ownerId, senderId, senderMember?.role, senderMember?.permissions ?: 0L,
+            memberMask = 0L, isBanned = senderMember?.isBanned == true,
+        )
+        if (!trustedSender) return
+        groupDao.getJoinRequest(packet.groupId, packet.nodeId)?.takeIf { it.status == "PENDING" }?.let {
             groupDao.updateJoinRequestStatus(
                 packet.groupId, packet.nodeId, if (packet.approved) "APPROVED" else "REJECTED", clock(), senderId,
             )
@@ -146,8 +155,17 @@ internal class GroupJoinRequests(
 
     /** Решение уходит адресату и не больше чем трём участникам группы. */
     private suspend fun relayJoinDecision(groupId: String, nodeId: String, approved: Boolean, exclude: Set<String>) {
+        val group = groupDao.getGroupById(groupId) ?: return
+        if (group.isLeft) return
+        val me = myNodeId() ?: return
+        val local = groupDao.getMember(groupId, me) ?: return
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, local.role, local.isBanned)) return
         val members = groupDao.getMembers(groupId)
-            .filter { !it.isBanned && it.nodeId !in exclude && it.nodeId != nodeId }
+            .filter {
+                it.nodeId !in exclude && it.nodeId != nodeId && GroupAuthority.isActiveParticipant(
+                    group.ownerId, it.nodeId, it.role, it.isBanned,
+                )
+            }
             .map { it.nodeId }
             .take(MAX_JOIN_DECISION_RELAY)
         val targets = (listOf(nodeId) + members).filter { it.isNotBlank() && it !in exclude }.distinct()
@@ -288,9 +306,14 @@ internal class GroupJoinRequests(
         approve: Boolean,
     ): Result<Unit> {
         val me = myNodeId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
+        val group = groupDao.getGroupById(groupId)
+            ?: return Result.failure(IllegalStateException("Группа не найдена"))
+        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
         val member = groupDao.getMember(groupId, me)
             ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupPermissions.canInvite(member.role, member.permissions, 0L)) {
+        if (!GroupAuthority.canInvite(
+                group.ownerId, me, member.role, member.permissions, 0L, member.isBanned,
+            )) {
             return Result.failure(SecurityException("Нет права одобрять заявки"))
         }
         val request = groupDao.getJoinRequest(groupId, nodeId)
@@ -301,8 +324,6 @@ internal class GroupJoinRequests(
             groupId, nodeId, if (approve) "APPROVED" else "REJECTED", clock(), me,
         )
         if (approve) {
-            val group = groupDao.getGroupById(groupId)
-                ?: return Result.failure(IllegalStateException("Группа не найдена"))
             admit(group, nodeId, request.displayName, "")
             broadcastJoinDecision(groupId, nodeId, true)
             // р250: новичок не знает медленного режима - конверт об изменении

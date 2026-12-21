@@ -14,6 +14,24 @@ class GroupOwnershipTest {
 
     private val day = 24L * 60 * 60 * 1000
 
+    // ── activeCandidateRole ──────────────────────────────────────────────────
+
+    @Test
+    fun candidateRoleUsesCurrentOwnerIdentityAndRejectsInactiveRows() {
+        assertNull(GroupOwnership.activeCandidateRole("owner", "owner", GroupRole.ADMIN, false))
+        assertNull(GroupOwnership.activeCandidateRole("owner", "former", GroupRole.OWNER, false))
+        assertNull(GroupOwnership.activeCandidateRole("owner", "admin", GroupRole.ADMIN, true))
+        assertNull(GroupOwnership.activeCandidateRole("owner", null, GroupRole.ADMIN, false))
+        assertEquals(
+            GroupRole.ADMIN,
+            GroupOwnership.activeCandidateRole("owner", "admin", GroupRole.ADMIN, false),
+        )
+        assertEquals(
+            GroupRole.MEMBER,
+            GroupOwnership.activeCandidateRole("owner", "member", GroupRole.MEMBER, false),
+        )
+    }
+
     // ── requiredSilenceMs ────────────────────────────────────────────────────
 
     /** Администратору - короткий срок, участнику без админов - длинный. */
@@ -91,14 +109,10 @@ class GroupOwnershipTest {
         )
     }
 
-    // ── shouldReplaceClaimer ────────────────────────────────────────────────
-
-    /** Спор двух наследников решает меньший nodeId. */
     @Test
     fun smallerNodeIdWinsDispute() {
         assertTrue(GroupOwnership.shouldReplaceClaimer("pk_bbb", "pk_aaa"))
         assertFalse(GroupOwnership.shouldReplaceClaimer("pk_aaa", "pk_bbb"))
-        // Одинаковые претенденты - уже применён, менять ничего не надо.
         assertFalse(GroupOwnership.shouldReplaceClaimer("pk_aaa", "pk_aaa"))
         assertFalse(GroupOwnership.shouldReplaceClaimer("pk_aaa", ""))
     }

@@ -11,10 +11,22 @@ import com.vladimir.messenger.data.diagnostics.ingressStageSuspend
 import com.vladimir.messenger.data.security.DeviceIdentityCoordinator
 import com.vladimir.messenger.data.security.DeviceProfileAnchor
 
-internal fun shouldApplyEarlyAvatarVideoControl(
+internal fun hasVerifiedGroupSenderIdentity(
     senderAuthenticated: Boolean,
     pairedMirrorSourceAuthenticated: Boolean = false,
 ): Boolean = senderAuthenticated || pairedMirrorSourceAuthenticated
+
+internal fun shouldApplyEarlyAvatarVideoControl(
+    senderAuthenticated: Boolean,
+    pairedMirrorSourceAuthenticated: Boolean = false,
+): Boolean = hasVerifiedGroupSenderIdentity(senderAuthenticated, pairedMirrorSourceAuthenticated)
+
+internal fun shouldApplyEarlyDeviceProfileControl(
+    text: String,
+    senderAuthenticated: Boolean,
+    pairedMirrorSourceAuthenticated: Boolean = false,
+): Boolean = !DeviceProfileAnchor.Wire.requiresAuthenticatedTransport(text) ||
+    hasVerifiedGroupSenderIdentity(senderAuthenticated, pairedMirrorSourceAuthenticated)
 
 /**
  * Приём групповых событий из общего потока сообщений.
@@ -50,6 +62,8 @@ class GroupRouter(
         // этого служебные конверты (видеоаватары и прочее), а что запись в
         // базу. Сумма подшагов и есть `msg_group`.
         if (ingressStage("grp_reset") { ContactResetWire.isPacket(text) }) {
+            // ContactReset authenticates inside the payload: its short-lived signed referral token
+            // must name senderId and its exchange binding is pinned before a contact is restored.
             return ingressStage("grp_reset_apply") { contactReset.receive(senderId, text) }
         }
         // Видеоаватары собеседников тем же конвертом APUGRP1|: свой вид
@@ -63,7 +77,19 @@ class GroupRouter(
             return ingressStage("grp_avv_apply") { avatarVideos.receive(senderId, text) }
         }
         if (ingressStage("grp_profile") { DeviceProfileAnchor.Wire.isPacket(text) }) {
-            return ingressStage("grp_profile_apply") { deviceIdentities?.receive(senderId, text) ?: true }
+            val verifiedIdentity = hasVerifiedGroupSenderIdentity(
+                senderAuthenticated,
+                pairedMirrorSourceAuthenticated,
+            )
+            if (!shouldApplyEarlyDeviceProfileControl(text, senderAuthenticated, pairedMirrorSourceAuthenticated)) {
+                Log.w(TAG, "device profile bind without verified sender identity dropped sender=$senderId")
+                return true
+            }
+            // Replace packets also require the old owner's pinned device anchor inside the handler;
+            // the first-bind TOFU pin above is the case that cannot trust a self-signature alone.
+            return ingressStage("grp_profile_apply") {
+                deviceIdentities?.receive(senderId, text, senderAuthenticated = verifiedIdentity) ?: true
+            }
         }
         if (!ingressStage("grp_kind") { GroupWire.isGroupPacket(text) }) return false
 
@@ -79,7 +105,7 @@ class GroupRouter(
         // or the authenticated paired device forwarded this already-accepted frame.
         // Consume without dispatch so unauthenticated legacy frames cannot fall
         // through and appear as ordinary chat text.
-        if (!senderAuthenticated && !pairedMirrorSourceAuthenticated) {
+        if (!hasVerifiedGroupSenderIdentity(senderAuthenticated, pairedMirrorSourceAuthenticated)) {
             Log.w(TAG, "group packet without verified sender identity dropped sender=$senderId")
             return true
         }

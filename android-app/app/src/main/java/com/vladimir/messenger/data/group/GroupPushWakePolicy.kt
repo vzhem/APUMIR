@@ -229,6 +229,7 @@ object GroupPushWakePolicy {
         is GroupWire.Packet.RosterRequest -> packet.groupId
         is GroupWire.Packet.GroupInfoRequest -> packet.groupId
         is GroupWire.Packet.Kick -> packet.groupId
+        is GroupWire.Packet.BlockMutation -> packet.groupId
         is GroupWire.Packet.MemberLeft -> packet.groupId
         is GroupWire.Packet.Edit -> packet.groupId
         is GroupWire.Packet.MessageDelete -> packet.groupId

@@ -23,8 +23,20 @@ object GroupWallpaper {
     fun validRevision(revision: String, now: Long): Boolean =
         Regex("[0-9]{13}-[0-9a-f]{32}").matches(revision) &&
             (revision.substringBefore('-').toLongOrNull() ?: Long.MAX_VALUE) <= now + 300_000
-    fun canChange(role: String, permissions: Long, memberMask: Long, banned: Boolean): Boolean =
-        !banned && GroupRole.isAdminOrOwner(role) && GroupPermissions.canChangeInfo(role, permissions, memberMask)
+    fun canChange(
+        groupOwnerId: String,
+        actorId: String?,
+        role: String?,
+        permissions: Long,
+        banned: Boolean,
+    ): Boolean = GroupPermissions.hasAdminCapability(
+        groupOwnerId = groupOwnerId,
+        actorId = actorId,
+        actorRole = role,
+        adminMask = permissions,
+        capability = GroupPermissions.Admin.CHANGE_INFO,
+        isBanned = banned,
+    )
     /** Empty personal value explicitly follows app settings; null follows the group. */
     fun resolve(personal: String?, shared: String?): String? = if (personal != null) personal.takeIf { it.isNotEmpty() } else shared?.takeIf { it.isNotEmpty() }
 }

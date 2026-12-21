@@ -42,7 +42,7 @@ class DeviceProfileBindingContract(unittest.TestCase):
         self.assertIn("syncCurrentProfileToVault", binding)
         self.assertIn("DeviceProfileAnchor.Wire.PREFIX", ephemeral)
         self.assertIn("DeviceProfileAnchor.Wire.parseVerified(text)", policy)
-        self.assertIn("deviceIdentities?.receive(senderId, text)", router)
+        self.assertIn("deviceIdentities?.receive(senderId, text, senderAuthenticated = verifiedIdentity)", router)
         self.assertIn("deviceIdentities.start()", app)
         self.assertIn("DeviceProfileBinding.saveCurrentProfile(", backup)
         self.assertIn(".areSameVerifiedDevice(", contacts)

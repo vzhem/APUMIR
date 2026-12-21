@@ -7,8 +7,9 @@ import com.vladimir.messenger.data.repository.forwardFriendUsernames
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vladimir.messenger.data.group.GroupAuthority
+import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupRepository
-import com.vladimir.messenger.data.group.GroupRole
 import com.vladimir.messenger.data.group.GroupSummary
 import com.vladimir.messenger.data.local.MessagePinPolicy
 import com.vladimir.messenger.data.local.dao.MessageDao
@@ -77,7 +78,7 @@ data class ChannelUiState(
     val pinnedPostIds: List<String> = emptyList(),
     /** Писать посты может владелец и администраторы; комментарии - все. */
     val canPost: Boolean = false,
-    /** Может ли этот пользователь модерировать публикации и участников канала. */
+    /** Может ли этот пользователь модерировать публикации канала. */
     val canModerate: Boolean = false,
     val members: List<com.vladimir.messenger.data.group.MemberSummary> = emptyList(),
     val antiRatings: Map<String, Int> = emptyMap(),
@@ -488,15 +489,21 @@ class ChannelViewModel @Inject constructor(
                     )
                 }.sortedBy { it.timeMs }
 
-                val role = me?.role ?: GroupRole.MEMBER
                 val perms = me?.permissions ?: 0L
-                val isOwner = channel?.ownerId != null && channel.ownerId == me?.nodeId
                 ChannelSnapshot(
                     channel = channel,
                     posts = posts,
                     members = members,
-                    canPost = GroupRole.isAdminOrOwner(role),
-                    canModerate = isOwner || com.vladimir.messenger.data.group.GroupPermissions.canModerateMessages(role, perms),
+                    canPost = GroupAuthority.isActiveOwnerOrAdmin(
+                        channel?.ownerId.orEmpty(), me?.nodeId, me?.role, me?.isBanned == true,
+                    ),
+                    canModerate = GroupAuthority.canModerateMessages(
+                        groupOwnerId = channel?.ownerId.orEmpty(),
+                        actorId = me?.nodeId,
+                        actorRole = me?.role,
+                        adminMask = perms,
+                        isBanned = me?.isBanned == true,
+                    ),
                     myId = me?.nodeId.orEmpty(),
                 )
             }

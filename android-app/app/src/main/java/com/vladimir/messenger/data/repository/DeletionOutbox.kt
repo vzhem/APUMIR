@@ -49,6 +49,8 @@ class DeletionOutbox internal constructor(private val root: File) {
         var attempts: Int,
         /** Кому уже досылали (группа): повторно не дёргаем. */
         var tried: List<String>,
+        /** Group-delete target author, retained so queued sends can recheck current rights. */
+        val targetAuthorId: String = "",
     )
 
     @Synchronized
@@ -145,11 +147,13 @@ class DeletionOutbox internal constructor(private val root: File) {
         HEADER + "|" + entry.kind + "|" + encode(entry.chatId) + "|" + encode(entry.targetId) + "|" +
             encode(entry.peerId) + "|" + encode(entry.deleterId) + "|" + entry.atMs + "|" +
             entry.lastTryMs + "|" + entry.attempts + "|" +
-            entry.tried.joinToString(";") { encode(it) }
+            entry.tried.joinToString(";") { encode(it) } + "|" + encode(entry.targetAuthorId)
 
     private fun parse(line: String): Entry? {
         val parts = line.split('|')
-        if (parts.size != 10) return null
+        // 10-field rows are the previous format: missing author metadata is
+        // intentionally blank, so a queued group delete will require moderation.
+        if (parts.size !in 10..11) return null
         val kind = parts[1]
         if (kind != KIND_DIRECT && kind != KIND_GROUP) return null
         val chatId = decode(parts[2]) ?: return null
@@ -161,7 +165,8 @@ class DeletionOutbox internal constructor(private val root: File) {
         val attempts = parts[8].toIntOrNull() ?: return null
         val tried = parts[9].split(';').filter { it.isNotBlank() }.mapNotNull { decode(it) }
         if (chatId.isBlank() || targetId.isBlank() || at < 0L || lastTry < 0L || attempts < 0) return null
-        return Entry(targetId, kind, chatId, peerId, deleterId, at, lastTry, attempts, tried)
+        val targetAuthor = if (parts.size == 11) decode(parts[10]) ?: return null else ""
+        return Entry(targetId, kind, chatId, peerId, deleterId, at, lastTry, attempts, tried, targetAuthor)
     }
 
     private fun encode(value: String): String =

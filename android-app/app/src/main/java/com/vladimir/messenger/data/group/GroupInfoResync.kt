@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.vladimir.messenger.data.local.dao.GroupDao
 import com.vladimir.messenger.data.local.entity.GroupEntity
+import com.vladimir.messenger.data.local.entity.GroupMemberEntity
 import kotlinx.coroutines.delay
 
 /**
@@ -55,7 +56,7 @@ internal class GroupInfoResync(
         val autoPassGapMs: Long = 6L * 60 * 60 * 1000,
         /** Сколько участников обходим за один проход. */
         val membersPerPass: Int = 15,
-        /** Пауза между пакетами авто-прохода: один участник — до трёх конвертов. */
+        /** Пауза между пакетами авто-прохода, включая части authority-снимка. */
         val packetGapMs: Long = 180L,
         /** Только что принятому участнику досылка не нужна: он получил всё при вступлении. */
         val justJoinedGraceMs: Long = 60L * 60 * 1000,
@@ -139,7 +140,7 @@ internal class GroupInfoResync(
         // Вышел из группы — досылать нечего и некому: строка истории остаётся.
         if (group.isLeft) return 0
         val mine = groupDao.getMember(groupId, me) ?: return 0
-        if (mine.isBanned || !GroupRole.isAdminOrOwner(mine.role)) return 0
+        if (!GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, mine.role, mine.isBanned)) return 0
         val now = clock()
         val last = store.lastPassAt(groupId)
         // Часы могли перевести назад: тогда считаем срок истёкшим, иначе
@@ -161,7 +162,7 @@ internal class GroupInfoResync(
         groupDao.getGroups().forEach { group ->
             if (group.isLeft) return@forEach
             val mine = groupDao.getMember(group.id, me) ?: return@forEach
-            if (mine.isBanned || !GroupRole.isAdminOrOwner(mine.role)) return@forEach
+            if (!GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, mine.role, mine.isBanned)) return@forEach
             sent += runCatching { autoPass(group.id) }
                 .onFailure { Log.w(TAG, "auto pass failed group=${group.id}: ${it.message}") }
                 .getOrDefault(0)
@@ -175,9 +176,26 @@ internal class GroupInfoResync(
      * по времени вступления, поэтому новички (их досылает и само вступление)
      * попадают в хвост, а давно молчащие — первыми.
      */
+    private suspend fun publishAuthorityRoster(
+        group: GroupEntity,
+        members: List<GroupMemberEntity>,
+        me: String,
+        recipient: String,
+    ) {
+        var sent = 0
+        publishGroupAuthorityResync(group.id, group.ownerId, members, me, recipient) { id, envelope, target ->
+            if (sent++ > 0) delay(limits.packetGapMs)
+            deliver(id, envelope, listOf(target))
+        }
+    }
+
     private suspend fun sendPass(group: GroupEntity, me: String, now: Long): Int {
         val members = groupDao.getMembers(group.id)
-            .filter { !it.isBanned && it.nodeId != me }
+            .filter {
+                it.nodeId != me && GroupAuthority.isActiveParticipant(
+                    group.ownerId, it.nodeId, it.role, it.isBanned,
+                )
+            }
             .sortedWith(compareBy({ it.joinedAtMs }, { it.nodeId }))
         if (members.isEmpty()) return 0
         val info = buildGroupInfo(group)
@@ -206,6 +224,7 @@ internal class GroupInfoResync(
                 deliver(group.id, roster, listOf(member.nodeId))
                 packets++
             }
+            publishAuthorityRoster(group, members, me, member.nodeId)
             sent++
         }
         // Курсор двигаем на всю просмотренную порцию, а не на число
@@ -226,15 +245,18 @@ internal class GroupInfoResync(
      */
     suspend fun resyncAll(groupId: String): Result<Int> = runCatching {
         val me = myNodeId() ?: throw IllegalStateException("Идентичность узла ещё не готова")
-        val actor = groupDao.getMember(groupId, me)
-            ?: throw IllegalStateException("Вы не участник этой группы")
-        if (!GroupRole.isAdminOrOwner(actor.role)) {
-            throw SecurityException("Рассылка доступна только администраторам")
-        }
         val group = groupDao.getGroupById(groupId)
             ?: throw IllegalStateException("Группа не найдена")
+        if (group.isLeft) throw IllegalStateException("Вы не состоите в этой группе")
+        val actor = groupDao.getMember(groupId, me)
+            ?: throw IllegalStateException("Вы не участник этой группы")
+        if (!GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, actor.role, actor.isBanned)) {
+            throw SecurityException("Рассылка доступна только активным владельцу или администраторам")
+        }
         val others = groupDao.getMembers(groupId)
-            .filter { !it.isBanned }
+            .filter {
+                GroupAuthority.isActiveParticipant(group.ownerId, it.nodeId, it.role, it.isBanned)
+            }
             .map { it.nodeId }
             .filter { it != me }
         val info = buildGroupInfo(group)
@@ -268,11 +290,17 @@ internal class GroupInfoResync(
         val me = myNodeId() ?: return
         val group = groupDao.getGroupById(groupId) ?: return
         val mine = groupDao.getMember(groupId, me) ?: return
-        if (mine.isBanned || group.ownerId == me) return
+        if (group.isLeft || group.ownerId == me || !GroupAuthority.isActiveParticipant(
+                group.ownerId, me, mine.role, mine.isBanned,
+            )) return
         if (!dueForRequest(groupId, KIND_TOPICS, limits.topicsRequestGapMs)) return
         val targets = groupDao.getMembers(groupId)
             .asSequence()
-            .filter { !it.isBanned && it.nodeId != me }
+            .filter {
+                it.nodeId != me && GroupAuthority.isActiveParticipant(
+                    group.ownerId, it.nodeId, it.role, it.isBanned,
+                )
+            }
             .map { it.nodeId }
             .distinct()
             .toList()
@@ -288,8 +316,12 @@ internal class GroupInfoResync(
         val requester = groupDao.getMember(groupId, requesterId) ?: return
         val actor = groupDao.getMember(groupId, localNodeId) ?: return
         val memberMask = group.memberPermissions.takeIf { it != 0L } ?: GroupPermissions.Member.DEFAULT
-        if (requester.isBanned || actor.isBanned ||
-            !GroupPermissions.canChangeInfo(actor.role, actor.permissions, memberMask)
+        if (group.isLeft ||
+            !GroupAuthority.isActiveParticipant(group.ownerId, requesterId, requester.role, requester.isBanned) ||
+            !GroupAuthority.isActiveParticipant(group.ownerId, localNodeId, actor.role, actor.isBanned) ||
+            !GroupAuthority.canChangeInfo(
+                group.ownerId, localNodeId, actor.role, actor.permissions, memberMask, actor.isBanned,
+            )
         ) return
         runCatching { sendGroupInfo(group, requesterId) }
             .onFailure { Log.w(TAG, "group profile reply failed: ${it.message}") }
@@ -305,9 +337,14 @@ internal class GroupInfoResync(
         val me = myNodeId() ?: return
         val group = groupDao.getGroupById(groupId) ?: return
         val mine = groupDao.getMember(groupId, me) ?: return
-        if (mine.isBanned || group.ownerId == me) return
+        if (group.isLeft || group.ownerId == me || !GroupAuthority.isActiveParticipant(
+                group.ownerId, me, mine.role, mine.isBanned,
+            )) return
         if (!dueForRequest(groupId, KIND_GROUP_INFO, limits.groupInfoRequestGapMs)) return
-        val targets = (listOf(group.ownerId) + groupDao.getAdmins(groupId).map { it.nodeId })
+        val targets = (listOf(group.ownerId) + groupDao.getAdmins(groupId)
+            .filter {
+                GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, it.nodeId, it.role, it.isBanned)
+            }.map { it.nodeId })
             .filter { it.isNotBlank() && it != me }
             .distinct()
         if (targets.isEmpty()) return
@@ -328,11 +365,16 @@ internal class GroupInfoResync(
         val me = myNodeId() ?: return
         val group = groupDao.getGroupById(groupId) ?: return
         val mine = groupDao.getMember(groupId, me) ?: return
-        if (mine.isBanned || group.ownerId == me) return
+        if (group.isLeft || group.ownerId == me || !GroupAuthority.isActiveParticipant(
+                group.ownerId, me, mine.role, mine.isBanned,
+            )) return
         if (!dueForRequest(groupId, KIND_ROSTER, limits.rosterRequestGapMs)) return
-        val targets = (
-            listOf(group.ownerId) + groupDao.getAdmins(groupId).map { it.nodeId }
-        ).filter { it.isNotBlank() && it != me }.distinct()
+        val targets = (listOf(group.ownerId) + groupDao.getAdmins(groupId)
+            .filter {
+                GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, it.nodeId, it.role, it.isBanned)
+            }.map { it.nodeId })
+            .filter { it.isNotBlank() && it != me }
+            .distinct()
         if (targets.isEmpty()) return
         runCatching { deliver(groupId, GroupWire.buildRosterRequest(groupId), targets) }
             .onFailure { Log.w(TAG, "roster request failed group=$groupId: ${it.message}") }
@@ -407,12 +449,13 @@ internal class GroupInfoResync(
      * шлём только администраторов, как и обычный `publishRoster`.
      */
     private suspend fun buildRoster(groupId: String): String? {
-        val members = groupDao.getMembers(groupId)
+        val group = groupDao.getGroupById(groupId) ?: return null
+        val members = groupDao.getMembers(groupId).filterNot { it.isBanned }
         if (members.isEmpty()) return null
         val entries = if (members.size <= limits.rosterLimit) {
             members
         } else {
-            members.filter { GroupRole.isAdminOrOwner(it.role) }
+            members.filter { it.nodeId == group.ownerId || it.role == GroupRole.ADMIN }
         }
         if (entries.isEmpty()) return null
         return GroupWire.buildRoster(

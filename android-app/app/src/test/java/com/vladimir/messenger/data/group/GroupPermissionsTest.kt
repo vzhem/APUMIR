@@ -188,10 +188,32 @@ class GroupPermissionsTest {
     }
 
     @Test
-    fun ownerAndAdminsCanModerateMessagesAndIndividualRestrictionsApply() {
+    fun adminAuthorityWireAcceptsOnlyLegacyOrExplicitZeroMarkerWithoutMixedHiddenBits() {
+        val marker = GroupPermissions.ADMIN_EXPLICIT_ZERO_MASK_FLAG
+        assertEquals(0L, GroupPermissions.validatedAdminAuthorityMask(0L))
+        assertEquals(GroupPermissions.Admin.DEFAULT,
+            GroupPermissions.validatedAdminAuthorityMask(GroupPermissions.Admin.DEFAULT))
+        assertEquals(marker, GroupPermissions.validatedAdminAuthorityMask(marker))
+        assertEquals(null, GroupPermissions.validatedAdminAuthorityMask(marker or GroupPermissions.Admin.CHANGE_INFO))
+        assertEquals(null, GroupPermissions.validatedAdminAuthorityMask(1L shl 30))
+    }
+
+    @Test
+    fun deletingOtherMessagesRequiresDeleteMessagesAndIndividualRestrictionsApply() {
         assertTrue(GroupPermissions.canModerateMessages(GroupRole.OWNER, 0L))
-        assertTrue(GroupPermissions.canModerateMessages(GroupRole.ADMIN, 0L))
-        assertTrue(GroupPermissions.canModerateMessages(GroupRole.ADMIN, GroupPermissions.Admin.DEFAULT))
+        for (mask in listOf(
+            0L,
+            GroupPermissions.Admin.DEFAULT,
+            GroupPermissions.Admin.BAN_USERS,
+            GroupPermissions.storedAdminMask(0L),
+        )) {
+            assertFalse("mask without DELETE_MESSAGES must not authorize deletion: $mask",
+                GroupPermissions.canModerateMessages(GroupRole.ADMIN, mask))
+        }
+        assertTrue(GroupPermissions.canModerateMessages(GroupRole.ADMIN, GroupPermissions.Admin.DELETE_MESSAGES))
+        assertTrue(GroupPermissions.canModerateMessages(
+            GroupRole.ADMIN, GroupPermissions.Admin.DELETE_MESSAGES or GroupPermissions.Admin.BAN_USERS,
+        ))
         assertFalse(GroupPermissions.canModerateMessages(GroupRole.MEMBER, GroupPermissions.Member.ALL))
 
         val groupDefault = GroupPermissions.Member.DEFAULT

@@ -25,6 +25,21 @@ object GroupRole {
  */
 object GroupPermissions {
 
+    /** Admin-only capability checks; OWNER role alone is never an identity proof. */
+    fun hasAdminCapability(
+        groupOwnerId: String,
+        actorId: String?,
+        actorRole: String?,
+        adminMask: Long,
+        capability: Long,
+        isBanned: Boolean,
+    ): Boolean {
+        if (actorId.isNullOrBlank() || isBanned || capability == 0L ||
+            Admin.visibleMask(capability) != capability) return false
+        if (actorId == groupOwnerId) return true
+        return actorRole == GroupRole.ADMIN && has(adminMask, capability)
+    }
+
     data class Entry(val flag: Long, val title: String, val hint: String)
 
     object Admin {
@@ -45,6 +60,9 @@ object GroupPermissions {
          * всё кроме удаления чужих сообщений, банов и назначения админов.
          */
         val DEFAULT: Long = CHANGE_INFO or INVITE_USERS or PIN_MESSAGES or MANAGE_TOPICS
+
+        /** Drop unknown bits before crossing the admin-mask trust boundary. */
+        fun visibleMask(mask: Long): Long = mask and ALL
 
         val entries: List<Entry> = listOf(
             Entry(CHANGE_INFO, "Изменять информацию", "Название, описание и ссылку группы"),
@@ -156,16 +174,33 @@ object GroupPermissions {
         !isBanned && has(memberMask, Member.SEND_MESSAGES)
 
     /**
-     * Модерация сообщений и участников в группе/канале (удаление сообщения,
-     * удаление всех сообщений автора, жалоба в анти-рейтинг, блокировка и ограничение прав).
-     * Доступно владельцу и администраторам (в том числе синхронизированным по составу
-     * с маской по умолчанию).
+     * Удаление чужих сообщений в группе/канале требует отдельного
+     * DELETE_MESSAGES. BAN_USERS, DEFAULT и legacy-маска 0 не наследуют это
+     * право; блокировка участников проверяется независимо по BAN_USERS.
      */
     fun canModerateMessages(role: String, adminMask: Long): Boolean = when (role) {
         GroupRole.OWNER -> true
-        GroupRole.ADMIN -> adminMask == 0L || adminMask == Admin.DEFAULT ||
-            has(adminMask, Admin.DELETE_MESSAGES) || has(adminMask, Admin.BAN_USERS)
+        GroupRole.ADMIN -> has(adminMask, Admin.DELETE_MESSAGES)
         else -> false
+    }
+
+    /**
+     * Legacy roster rows can still carry mask zero; it is preserved as data,
+     * but it grants no message-moderation right. The marker distinguishes an
+     * explicitly assigned zero from an omitted legacy mask during roster merges.
+     */
+    const val ADMIN_EXPLICIT_ZERO_MASK_FLAG = 1L shl 29
+
+    /** Accept known admin bits, legacy zero, or the exact explicit-zero marker. */
+    fun validatedAdminAuthorityMask(mask: Long): Long? = when {
+        mask == ADMIN_EXPLICIT_ZERO_MASK_FLAG -> mask
+        Admin.visibleMask(mask) == mask -> mask
+        else -> null
+    }
+
+    fun storedAdminMask(mask: Long): Long {
+        val visible = Admin.visibleMask(mask)
+        return if (visible == 0L) ADMIN_EXPLICIT_ZERO_MASK_FLAG else visible
     }
 
     /** Признак того, что у участника задана индивидуальная маска ограничений в группе/канале. */

@@ -67,9 +67,17 @@ internal class GroupComments(
         group.isChannel && SwarmPolicy.commentsViaHubs(maxOf(group.memberCount, groupDao.countMembers(group.id)))
 
     /** Владелец и администраторы канала (сборщики комментариев и счётчиков), кроме меня. */
-    private suspend fun hubsOf(group: GroupEntity, me: String): List<String> =
-        (listOf(group.ownerId) + groupDao.getAdmins(group.id).map { it.nodeId })
-            .filter { it.isNotBlank() && it != me }.distinct()
+    private suspend fun hubsOf(group: GroupEntity, me: String): List<String> {
+        val owner = groupDao.getMember(group.id, group.ownerId)
+        val ownerIds = if (owner?.isBanned == true) emptyList() else listOf(group.ownerId)
+        val admins = groupDao.getAdmins(group.id).filter {
+            GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, it.nodeId, it.role, it.isBanned)
+        }.map { it.nodeId }
+        return (ownerIds + admins).filter { it.isNotBlank() && it != me }.distinct()
+    }
+
+    private suspend fun commentPeerAllowed(group: GroupEntity, peerId: String): Boolean =
+        GroupPeerAccessPolicy.peerAllowed(group, peerId, groupDao.getMember(group.id, peerId))
 
     /**
      * Кому уходит мой комментарий: null - всем (маленький канал, по-старому).
@@ -79,10 +87,15 @@ internal class GroupComments(
      * передаёт его дальше своим читателям ветки ([relayComment]).
      */
     suspend fun commentTargets(group: GroupEntity, me: String, topicId: String): List<String>? {
-        if (!commentsViaHubs(group)) return null
-        val hubs = hubsOf(group, me)
-        val readers = recentReaders(group.id, topicId).filter { it != me && it !in hubs }
-        val pool = recipients(group.id, me).filter { it !in hubs && it !in readers }
+        val current = groupDao.getGroupById(group.id) ?: return emptyList()
+        if (current.isLeft) return emptyList()
+        val actor = groupDao.getMember(current.id, me) ?: return emptyList()
+        if (!GroupAuthority.isActiveParticipant(current.ownerId, me, actor.role, actor.isBanned)) return emptyList()
+        if (!commentsViaHubs(current)) return null
+        val hubs = hubsOf(current, me)
+        val readers = recentReaders(current.id, topicId)
+            .filter { it != me && it !in hubs && commentPeerAllowed(current, it) }
+        val pool = recipients(current.id, me).filter { it !in hubs && it !in readers }
         val neighbours = orderPeers(pool).take(relayFanout * 2).shuffled().take(commentNeighbours)
         return (hubs + readers + neighbours).distinct()
     }
@@ -214,9 +227,9 @@ internal class GroupComments(
     suspend fun requestComments(groupId: String, topicId: String, older: Boolean = false) {
         val me = nodeId() ?: return
         val group = groupDao.getGroupById(groupId) ?: return
-        if (!commentsViaHubs(group)) return
+        if (group.isLeft || !commentsViaHubs(group)) return
         val mine = groupDao.getMember(groupId, me) ?: return
-        if (mine.isBanned) return
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, mine.role, mine.isBanned)) return
         // Сборщик тоже спрашивает - у других сборщиков: пока он был не в
         // сети, комментарии шли мимо него, а у остальных они есть. Владелец
         // без администраторов спрашивать не у кого.
@@ -265,10 +278,8 @@ internal class GroupComments(
         val group = groupDao.getGroupById(packet.groupId) ?: return
         if (!group.isChannel) return
         val mine = groupDao.getMember(group.id, me) ?: return
-        if (!GroupRole.isAdminOrOwner(mine.role) && group.ownerId != me) return
-        val requester = groupDao.getMember(group.id, senderId)
-        if (requester?.isBanned == true) return
-        if (requester == null && !group.isPublic) return
+        if (group.isLeft || !GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, mine.role, mine.isBanned)) return
+        if (!commentPeerAllowed(group, senderId)) return
         val topic = groupDao.getTopicById(packet.topicId) ?: return
         if (topic.groupId != group.id) return
         val now = clock()
@@ -357,9 +368,15 @@ internal class GroupComments(
         sentAt: Long,
     ) {
         val me = nodeId() ?: return
-        val hubs = hubsOf(group, me)
-        val readers = recentReaders(group.id, packet.topicId)
-            .filter { it != authorId && it != from && it != me && it !in hubs }
+        val current = groupDao.getGroupById(group.id) ?: return
+        if (current.isLeft) return
+        val actor = groupDao.getMember(current.id, me) ?: return
+        if (!GroupAuthority.isActiveOwnerOrAdmin(current.ownerId, me, actor.role, actor.isBanned)) return
+        val hubs = hubsOf(current, me)
+        val readers = recentReaders(current.id, packet.topicId)
+            .filter {
+                it != authorId && it != from && it != me && it !in hubs && commentPeerAllowed(current, it)
+            }
         if (readers.isEmpty()) return
         val authorName = packet.senderName.ifBlank { groupDao.getMember(group.id, authorId)?.displayName.orEmpty() }
         deliverWakeable(
@@ -400,10 +417,13 @@ internal class GroupComments(
     /** Доверяем ли пакету о комментариях: от владельца или администратора канала, где я состою. */
     private suspend fun trustedHub(groupId: String, senderId: String, me: String): GroupEntity? {
         val group = groupDao.getGroupById(groupId) ?: return null
-        if (!group.isChannel || groupDao.getMember(group.id, me) == null) return null
-        if (senderId == group.ownerId) return group
-        val sender = groupDao.getMember(group.id, senderId) ?: return null
-        return if (GroupRole.isAdminOrOwner(sender.role)) group else null
+        if (!group.isChannel || group.isLeft) return null
+        val local = groupDao.getMember(group.id, me) ?: return null
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, local.role, local.isBanned)) return null
+        val sender = groupDao.getMember(group.id, senderId)
+        return group.takeIf {
+            GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, senderId, sender?.role, sender?.isBanned == true)
+        }
     }
 
     suspend fun applyCommentCounts(senderId: String, packet: GroupWire.Packet.CommentCounts) {
@@ -460,10 +480,8 @@ internal class GroupComments(
         val group = groupDao.getGroupById(packet.groupId) ?: return
         if (!commentsViaHubs(group)) return
         val mine = groupDao.getMember(group.id, me) ?: return
-        if (!GroupRole.isAdminOrOwner(mine.role) && group.ownerId != me) return
-        val requester = groupDao.getMember(group.id, senderId)
-        if (requester?.isBanned == true) return
-        if (requester == null && !group.isPublic) return
+        if (group.isLeft || !GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, mine.role, mine.isBanned)) return
+        if (!commentPeerAllowed(group, senderId)) return
         if (!commentCountRate.allow(clock())) return
         val counts = ArrayList<Pair<String, Int>>()
         for (topicId in packet.topicIds.take(GroupWire.MAX_COUNTER_TOPICS)) {
