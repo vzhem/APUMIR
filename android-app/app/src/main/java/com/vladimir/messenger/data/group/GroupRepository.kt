@@ -4685,51 +4685,14 @@ class GroupRepository(
         else Result.failure(SecurityException("Нет права менять тип группы"))
     }
 
-    /**
-     * Раунд 153: перевести группу «без тем» в группу с темами (владелец:
-     * «нужно в настройках переводить»). Включаем флаг; если тем ещё нет -
-     * создаём General и объявляем участникам, как обычное создание темы.
-     * Если General уже материализован (плоский режим, см. ensureFlatTopic) -
-     * он и становится общей темой, старые сообщения остаются на месте.
-     */
+    /** Enable topics locally, preserving an existing flat topic and its messages. */
     suspend fun enableTopics(groupId: String): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupAuthority.canChangeInfo(
-                group.ownerId, me, member.role, member.permissions, effectiveMemberMask(group), member.isBanned,
-            )) {
-            return Result.failure(SecurityException("Нет права менять настройки группы"))
-        }
-        if (group.topicsEnabled) return Result.success(Unit)
-        groupDao.setTopicsEnabled(groupId)
-        val existing = groupDao.getGeneralTopic(groupId) ?: groupDao.getTopics(groupId).firstOrNull()
-        if (existing == null) {
-            val topicId = idFactory()
-            groupDao.insertTopic(
-                GroupTopicEntity(
-                    id = topicId,
-                    groupId = groupId,
-                    name = GENERAL_TOPIC_NAME,
-                    ownerId = me,
-                    ownerName = member.displayName,
-                    createdAtMs = clock(),
-                    isGeneral = true,
-                )
-            )
-            broadcast(
-                groupId,
-                GroupWire.buildTopicCreated(groupId, topicId, GENERAL_TOPIC_NAME, ""),
-                excludeSelf = true,
-            )
-        }
+        val result = groupDao.enableGroupTopics(groupId, me, idFactory(), clock())
+            ?: return Result.failure(SecurityException("Не удалось включить темы: группа недоступна или нет права управлять темами"))
+        if (result.created) broadcast(groupId, GroupWire.buildTopicCreated(groupId, result.topic.id, result.topic.name, ""), excludeSelf = true)
         return Result.success(Unit)
     }
-
-    
 
     suspend fun updateProfile(groupId: String, title: String, about: String): Result<Unit> {
         val clean = title.trim()

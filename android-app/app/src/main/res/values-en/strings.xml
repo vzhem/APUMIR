@@ -548,6 +548,7 @@
     <string name="admin_avatar_hint">Visible to members and your contacts in the chat list</string>
     <string name="admin_change">Change</string>
     <string name="admin_join_approval_only">Join only with an approved request</string>
+    <string name="admin_topics_confirm_body">After enabling topics, you cannot return to a single chat. Continue?</string>
     <string name="admin_topics_title">Topics in the group</string>
     <string name="admin_topics_hint">Right now it is one shared chat without topics. Tap to turn topics on</string>
     <string name="admin_slow_mode">Slow mode</string>
@@ -1316,7 +1317,7 @@
     <string name="ga_link_deleted">Link deleted</string>
     <string name="ga_public">The group is public</string>
     <string name="ga_private">The group is private</string>
-    <string name="ga_topics_on">Topics enabled</string>
+    <string name="ga_topics_on">Topics enabled on this device. Synchronization with other participants is not yet confirmed.</string>
     <string name="ga_slow_off">Slow mode is off</string>
     <string name="ga_image_read">Couldn’t read the image</string>
     <string name="ga_avatar_updated">Group avatar updated</string>

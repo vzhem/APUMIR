@@ -237,6 +237,8 @@ fun GroupAdminScreen(
                     onClaimOwnership = viewModel::claimOwnership,
                     canChangeInfo = uiState.canChangeInfo,
                     canChangeVisibility = uiState.canChangeVisibility,
+                    canManageTopics = uiState.canManageTopics,
+                    isEnablingTopics = uiState.isEnablingTopics,
                     canManageOtherSettings = uiState.isAdmin,
                     topicsEnabled = uiState.group?.topicsEnabled == true,
                     // р250: медленный режим - сколько секунд участник ждёт
@@ -336,6 +338,8 @@ private fun OverviewTab(
     onClaimOwnership: () -> Unit,
     canChangeInfo: Boolean,
     canChangeVisibility: Boolean,
+    canManageTopics: Boolean,
+    isEnablingTopics: Boolean,
     canManageOtherSettings: Boolean,
     /** Раунд 153: у группы темы выключены - предлагаем включить. */
     topicsEnabled: Boolean,
@@ -520,23 +524,8 @@ private fun OverviewTab(
             }
         }
 
-        // Раунд 153: перевод «без тем» -> «с темами» (владелец: «нужно
-        // в настройках переводить»). Односторонний: после включения
-        // переключатель исчезает - темы уже есть.
         if (!isChannel && !topicsEnabled) {
-            ApuBubble {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.admin_topics_title), fontWeight = FontWeight.Medium)
-                        Text(
-                            stringResource(R.string.admin_topics_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ApuBubbleMutedColor,
-                        )
-                    }
-                    ApuPremiumSwitch(checked = false, onCheckedChange = { onEnableTopics() })
-                }
-            }
+            GroupTopicsEnableCard(canManageTopics, isEnablingTopics, onEnableTopics)
         }
 
         ApuBubble {

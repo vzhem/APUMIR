@@ -59,6 +59,8 @@ data class GroupAdminUiState(
     /** Менять название и описание: владелец, админ с CHANGE_INFO или участник с таким правом группы. */
     val canChangeInfo: Boolean = false,
     val canChangeVisibility: Boolean = false,
+    val canManageTopics: Boolean = false,
+    val isEnablingTopics: Boolean = false,
     /** Создавать, отзывать и удалять ссылки-приглашения: только владелец и админы с правом приглашать. */
     val canManageInvites: Boolean = false,
     /** Картина владения: молчит ли владелец и могу ли я забрать права (наследование). */
@@ -170,6 +172,9 @@ class GroupAdminViewModel @Inject constructor(
                             summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, memberMask, me?.isBanned == true,
                         ),
                         canChangeVisibility = activeActor && GroupAuthority.canChangeVisibility(
+                            summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
+                        ),
+                        canManageTopics = activeActor && GroupAuthority.canManageTopics(
                             summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
                         ),
                         canManageInvites = mayManageInvites,
@@ -367,10 +372,18 @@ class GroupAdminViewModel @Inject constructor(
 
     /** Раунд 153: перевести группу «без тем» в группу с темами. */
     fun enableTopics() {
+        val previous = _uiState.getAndUpdate { state ->
+            if (state.canManageTopics && !state.isEnablingTopics) state.copy(isEnablingTopics = true) else state
+        }
+        if (!previous.canManageTopics || previous.isEnablingTopics) return
         viewModelScope.launch {
-            groupRepository.enableTopics(groupId)
-                .onFailure { e -> showError(e) }
-                .onSuccess { showNotice(appContext.getString(R.string.ga_topics_on)) }
+            try {
+                groupRepository.enableTopics(groupId)
+                    .onFailure { e -> showError(e) }
+                    .onSuccess { showNotice(appContext.getString(R.string.ga_topics_on)) }
+            } finally {
+                _uiState.update { it.copy(isEnablingTopics = false) }
+            }
         }
     }
 

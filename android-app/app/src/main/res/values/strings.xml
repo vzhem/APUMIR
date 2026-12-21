@@ -640,6 +640,7 @@
     <string name="admin_avatar_hint">Видят участники и Ваши контакты в списке чатов</string>
     <string name="admin_change">Сменить</string>
     <string name="admin_join_approval_only">Вход только по одобрению заявки</string>
+    <string name="admin_topics_confirm_body">После включения вернуться к режиму одного чата нельзя. Продолжить?</string>
     <string name="admin_topics_title">Темы в группе</string>
     <string name="admin_topics_hint">Сейчас один общий чат без тем. Нажмите, чтобы включить темы</string>
     <string name="admin_slow_mode">Медленный режим</string>
@@ -1409,7 +1410,7 @@
     <string name="ga_link_deleted">Ссылка удалена</string>
     <string name="ga_public">Группа публичная</string>
     <string name="ga_private">Группа частная</string>
-    <string name="ga_topics_on">Темы включены</string>
+    <string name="ga_topics_on">Темы включены на этом устройстве. Синхронизация с другими участниками ещё не подтверждена.</string>
     <string name="ga_slow_off">Медленный режим выключен</string>
     <string name="ga_image_read">Не удалось прочитать картинку</string>
     <string name="ga_avatar_updated">Аватар группы обновлён</string>

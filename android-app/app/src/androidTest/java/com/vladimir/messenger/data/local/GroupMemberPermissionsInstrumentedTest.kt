@@ -31,6 +31,48 @@ class GroupMemberPermissionsInstrumentedTest {
     private val databaseName = "group_member_permissions_instrumented.db"
 
     @Test
+    fun enablingTopicsRequiresCapabilityAndAtomicallyPreservesOrCreatesGeneral() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.groupDao()
+            dao.insertGroup(GroupEntity(id = "g", title = "Group", ownerId = "owner", topicsEnabled = false))
+            dao.insertMember(GroupMemberEntity("g", "owner", role = GroupRole.OWNER))
+            dao.insertMember(GroupMemberEntity("g", "info", role = GroupRole.ADMIN, permissions = GroupPermissions.Admin.CHANGE_INFO))
+            dao.insertMember(GroupMemberEntity("g", "topics", role = GroupRole.ADMIN, permissions = GroupPermissions.Admin.MANAGE_TOPICS))
+            dao.insertTopic(GroupTopicEntity(id = "flat", groupId = "g", name = "Old", messageCount = 17))
+            assertNull(dao.enableGroupTopics("g", "info", "unused", 10L))
+            assertFalse(dao.getGroupById("g")!!.topicsEnabled)
+            val result = dao.enableGroupTopics("g", "topics", "unused", 10L)!!
+            assertTrue(result.changed)
+            assertFalse(result.created)
+            assertEquals("flat", result.topic.id)
+            assertTrue(dao.getGeneralTopic("g")!!.isGeneral)
+            assertEquals(17, dao.getTopicById("flat")!!.messageCount)
+            assertFalse(dao.enableGroupTopics("g", "owner", "unused", 11L)!!.changed)
+
+            dao.insertGroup(GroupEntity(id = "channel", title = "Channel", ownerId = "owner", topicsEnabled = false, isChannel = true))
+            dao.insertMember(GroupMemberEntity("channel", "owner", role = GroupRole.OWNER))
+            assertNull(dao.enableGroupTopics("channel", "owner", "new", 10L))
+            assertFalse(dao.getGroupById("channel")!!.topicsEnabled)
+
+            dao.insertGroup(GroupEntity(id = "new", title = "New", ownerId = "owner", topicsEnabled = false))
+            dao.insertMember(GroupMemberEntity("new", "owner", role = GroupRole.OWNER))
+            assertNull(dao.enableGroupTopics("new", "owner", "flat", 10L))
+            assertFalse(dao.getGroupById("new")!!.topicsEnabled)
+            val concurrent = listOf("new1", "new2").map { id ->
+                async(Dispatchers.IO) { dao.enableGroupTopics("new", "owner", id, 10L) }
+            }.awaitAll()
+            assertTrue(concurrent.all { it != null })
+            assertEquals(1, concurrent.count { it!!.created })
+            assertEquals(1, dao.getTopics("new").size)
+            assertNotNull(dao.getGeneralTopic("new"))
+            assertEquals("g", dao.getTopicById("flat")!!.groupId)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun observeOneMembershipIncludesBanAndRespectsGroupAndNode() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {

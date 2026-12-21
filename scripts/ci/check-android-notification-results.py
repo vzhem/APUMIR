@@ -44,6 +44,7 @@ EXPECTED_NOTIFICATION = {
 }
 EXPECTED = {"com.vladimir.messenger.data.local.GroupMemberPermissionsInstrumentedTest": {
     "observeOneMembershipIncludesBanAndRespectsGroupAndNode",
+    "enablingTopicsRequiresCapabilityAndAtomicallyPreservesOrCreatesGeneral",
     "explicitZeroSurvivesReopenAndPreservesDependentRows",
     "concurrentChangesOfDifferentFlagsDoNotOverwriteEachOther",
 }, "com.vladimir.messenger.data.local.GroupInviteAuthorizationInstrumentedTest": {

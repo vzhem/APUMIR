@@ -29,6 +29,8 @@ data class ChannelPostStatRow(
     val viewCount: Int,
 )
 
+data class TopicEnableResult(val topic: GroupTopicEntity, val changed: Boolean, val created: Boolean)
+
 @Dao
 interface GroupDao {
     /** Повторно сверяем владельца и состав внутри той же транзакции, что и запись. */
@@ -453,6 +455,30 @@ interface GroupDao {
         return true
     }
 
+    /** Authorize and create/reuse General in the same Room transaction as the mode switch. */
+    @Transaction
+    suspend fun enableGroupTopics(groupId: String, actorId: String, newId: String, now: Long): TopicEnableResult? {
+        val group = getGroupById(groupId) ?: return null
+        val member = getMember(groupId, actorId) ?: return null
+        if (group.isLeft || group.isChannel || !GroupAuthority.canManageTopics(
+                group.ownerId, actorId, member.role, member.permissions, member.isBanned,
+            )) return null
+        var topic = getGeneralTopic(groupId) ?: getTopics(groupId).firstOrNull()
+        if (group.topicsEnabled) return topic?.let { TopicEnableResult(it, false, false) }
+        var created = false
+        if (topic == null) {
+            topic = GroupTopicEntity(id = newId, groupId = groupId, name = "General", ownerId = actorId,
+                ownerName = member.displayName, createdAtMs = now, isGeneral = true)
+            if (insertTopicIfAbsent(topic) == -1L) return null
+            created = true
+        } else if (!topic.isGeneral) {
+            markTopicGeneral(topic.id)
+            topic = topic.copy(isGeneral = true)
+        }
+        setTopicsEnabled(groupId)
+        return TopicEnableResult(topic, true, created)
+    }
+
     // Раунд 153: перевод группы «без тем» в обычную группу с темами.
     @Query("UPDATE groups SET topicsEnabled = 1 WHERE id = :groupId")
     suspend fun setTopicsEnabled(groupId: String)
@@ -644,6 +670,12 @@ interface GroupDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTopic(topic: GroupTopicEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertTopicIfAbsent(topic: GroupTopicEntity): Long
+
+    @Query("UPDATE group_topics SET isGeneral = 1 WHERE id = :topicId")
+    suspend fun markTopicGeneral(topicId: String)
 
     @Query("UPDATE group_topics SET name = :name WHERE id = :topicId")
     suspend fun renameTopic(topicId: String, name: String)
