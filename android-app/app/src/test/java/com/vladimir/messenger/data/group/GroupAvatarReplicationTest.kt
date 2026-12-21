@@ -34,7 +34,7 @@ class GroupAvatarReplicationTest {
             deliver = { _, _, _ -> error("no recipients expected") },
         )
         assertTrue(allowed.save("g1", "YWJj").isSuccess)
-        assertEquals("YWJj", dao.rows.single().dataB64)
+        assertEquals("YWJj", dao.rows.values.single().dataB64)
 
         group = group.copy(isLeft = true)
         assertTrue(replication(group, member, dao).save("g1", "ZGVm").isFailure)
@@ -63,14 +63,14 @@ class GroupAvatarReplicationTest {
         val replication = replication(group(), member(role = GroupRole.ADMIN), dao)
         val initial = GroupWire.Packet.Avatar("g:g1", "YWJj", 20L, 0)
         assertTrue(replication.receive(initial, "admin"))
-        assertEquals(20L, dao.rows.single().updatedAtMs)
+        assertEquals(20L, dao.rows.values.single().updatedAtMs)
 
         val spoofed = replication(group(), member(role = GroupRole.ADMIN), dao)
         assertTrue(spoofed.receive(initial.copy(dataB64 = "ZGVm", updatedAtMs = 30L), "stranger"))
-        assertEquals("YWJj", dao.rows.single().dataB64)
+        assertEquals("YWJj", dao.rows.values.single().dataB64)
 
         assertTrue(replication.receive(initial.copy(dataB64 = "ZGVm", updatedAtMs = 19L), "owner"))
-        assertEquals("YWJj", dao.rows.single().dataB64)
+        assertEquals("YWJj", dao.rows.values.single().dataB64)
         assertFalse(replication.receive(initial.copy(ownerId = "peer"), "owner"))
     }
 

@@ -4,7 +4,6 @@ import com.vladimir.messenger.data.local.dao.GroupDao
 import com.vladimir.messenger.data.local.entity.GroupEntity
 import com.vladimir.messenger.data.local.entity.GroupMemberEntity
 import com.vladimir.messenger.data.local.entity.GroupBlockMutationEntity
-import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -52,10 +51,8 @@ class GroupAuthorityDaoTest {
             "updateGroupOwner" -> { group = group.copy(ownerId = args[1] as String); Unit }
             "countMembers" -> rows.size
             "updateMemberCount" -> Unit
-            else -> if (method.isDefault) {
-                InvocationHandler.invokeDefault(proxy, method, *args)
-            } else {
-                // Совместимость с режимом Kotlin DefaultImpls.
+            else -> {
+                // Invoke Kotlin @Transaction bodies through the generated bridge.
                 val impl = Class.forName(GroupDao::class.java.name + "\$DefaultImpls")
                 impl.getMethod(method.name, GroupDao::class.java, *method.parameterTypes).invoke(null, proxy, *args)
             }
