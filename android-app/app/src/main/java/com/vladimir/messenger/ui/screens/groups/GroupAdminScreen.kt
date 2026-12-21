@@ -1074,7 +1074,7 @@ private fun AdminsTab(
 }
 
 @Composable
-private fun RequestsTab(requests: List<JoinRequestSummary>, deciding: Set<String>, onDecide: (String, Boolean) -> Unit) {
+private fun RequestsTab(requests: List<JoinRequestSummary>, deciding: Set<String>, onDecide: (String, Boolean, Long) -> Unit) {
     if (requests.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             ApuBubble(modifier = Modifier.padding(24.dp)) { Text(stringResource(R.string.admin_no_requests)) }
@@ -1111,14 +1111,14 @@ private fun RequestsTab(requests: List<JoinRequestSummary>, deciding: Set<String
                         ApuPremiumButton(
                             label = stringResource(R.string.admin_approve),
                             enabled = request.nodeId !in deciding,
-                            onClick = { onDecide(request.nodeId, true) },
+                            onClick = { onDecide(request.nodeId, true, request.requestedAtMs) },
                             style = DiagnosticsActionStyle.PRIMARY,
                             modifier = Modifier.weight(1f),
                         )
                         ApuPremiumButton(
                             label = stringResource(R.string.admin_reject),
                             enabled = request.nodeId !in deciding,
-                            onClick = { onDecide(request.nodeId, false) },
+                            onClick = { onDecide(request.nodeId, false, request.requestedAtMs) },
                             style = DiagnosticsActionStyle.DANGER,
                             modifier = Modifier.weight(1f),
                         )

@@ -46,6 +46,7 @@ EXPECTED = {"com.vladimir.messenger.data.local.GroupMemberPermissionsInstrumente
     "observeOneMembershipIncludesBanAndRespectsGroupAndNode",
     "enablingTopicsRequiresCapabilityAndAtomicallyPreservesOrCreatesGeneral",
     "enablingTopicsAndFlatCreationCannotCreateTwoTopics",
+    "localRequestDecisionChecksVersionAuthorityAndCommitsMembershipOnce",
     "explicitZeroSurvivesReopenAndPreservesDependentRows",
     "concurrentChangesOfDifferentFlagsDoNotOverwriteEachOther",
 }, "com.vladimir.messenger.data.local.GroupInviteAuthorizationInstrumentedTest": {

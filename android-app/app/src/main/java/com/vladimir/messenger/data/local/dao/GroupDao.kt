@@ -30,6 +30,7 @@ data class ChannelPostStatRow(
 )
 
 data class TopicEnableResult(val topic: GroupTopicEntity, val changed: Boolean, val created: Boolean)
+data class LocalJoinDecision(val group: GroupEntity, val request: GroupJoinRequestEntity)
 
 @Dao
 interface GroupDao {
@@ -650,6 +651,9 @@ interface GroupDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMember(member: GroupMemberEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMemberIfAbsent(member: GroupMemberEntity): Long
+
     @Query("SELECT * FROM group_block_mutations WHERE groupId = :groupId AND nodeId = :nodeId")
     suspend fun getBlockMutation(groupId: String, nodeId: String): GroupBlockMutationEntity?
 
@@ -766,6 +770,26 @@ interface GroupDao {
         decidedAtMs: Long,
         decidedBy: String,
     )
+
+    /** Recheck authority and the displayed request version; commit membership and decision together. */
+    @Transaction
+    suspend fun decideLocalJoinRequest(groupId: String, actorId: String, nodeId: String,
+        expectedRequestedAtMs: Long, approve: Boolean, now: Long): LocalJoinDecision? {
+        val group = getGroupById(groupId) ?: return null
+        val actor = getMember(groupId, actorId) ?: return null
+        if (group.isLeft || !GroupAuthority.canInvite(group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned)) return null
+        val request = getJoinRequest(groupId, nodeId) ?: return null
+        if (request.status != "PENDING" || request.requestedAtMs != expectedRequestedAtMs) return null
+        if (approve) {
+            val member = getMember(groupId, nodeId)
+            if (member != null && !GroupAuthority.isActiveParticipant(group.ownerId, nodeId, member.role, member.isBanned)) return null
+            if (member == null && insertMemberIfAbsent(GroupMemberEntity(groupId, nodeId,
+                    displayName = request.displayName, role = GroupRole.MEMBER, joinedAtMs = now)) == -1L) return null
+            refreshMemberCount(groupId)
+        }
+        updateJoinRequestStatus(groupId, nodeId, if (approve) "APPROVED" else "REJECTED", now, actorId)
+        return LocalJoinDecision(getGroupById(groupId) ?: group, request)
+    }
 
     // ── Ссылки-приглашения ────────────────────────────────────────────────────
     @Query("SELECT * FROM group_invites WHERE groupId = :groupId ORDER BY createdAtMs DESC")

@@ -321,7 +321,7 @@ class GroupRepository(
             myName = { myDisplayName() },
             backgroundScope = backgroundScope,
             deliver = { groupId, envelope, recipients -> delivery.deliver(groupId, envelope, recipients) },
-            admit = { group, nodeId, displayName, slug -> admitMember(group, nodeId, displayName, slug) },
+            admit = { group, nodeId, displayName, slug -> admitMember(group, nodeId, displayName, slug, alreadyAdmitted = true) },
             noteLimit = MAX_NOTE_CHARS,
         )
     }
@@ -4198,8 +4198,6 @@ class GroupRepository(
     fun observeTopicMessages(groupId: String, topicId: String): Flow<List<MessageEntity>> =
         messageDao.observeTopicMessages(groupId, topicId)
 
-    // ── Заявки на вступление: правила живут в GroupJoinRequests ──────────────
-
     fun observeJoinRequests(groupId: String): Flow<List<JoinRequestSummary>> =
         joinRequests.observeJoinRequests(groupId)
 
@@ -4211,7 +4209,8 @@ class GroupRepository(
         groupId: String,
         nodeId: String,
         approve: Boolean,
-    ): Result<Unit> = joinRequests.decideJoinRequest(groupId, nodeId, approve)
+        expectedRequestedAtMs: Long,
+    ): Result<Unit> = joinRequests.decideJoinRequest(groupId, nodeId, approve, expectedRequestedAtMs)
 
     // ── Ссылки-приглашения и QR ───────────────────────────────────────────────
 
@@ -4946,8 +4945,9 @@ class GroupRepository(
         nodeId: String,
         displayName: String,
         slug: String,
+        alreadyAdmitted: Boolean = false,
     ) {
-        groupDao.insertMember(
+        if (!alreadyAdmitted) groupDao.insertMember(
             GroupMemberEntity(
                 groupId = group.id,
                 nodeId = nodeId,
@@ -4956,8 +4956,8 @@ class GroupRepository(
                 joinedAtMs = clock(),
             )
         )
-        if (slug.isNotBlank()) groupDao.registerInviteUse(slug)
-        groupDao.refreshMemberCount(group.id)
+        if (!alreadyAdmitted && slug.isNotBlank()) groupDao.registerInviteUse(slug)
+        if (!alreadyAdmitted) groupDao.refreshMemberCount(group.id)
         infoResync.sendGroupInfo(group, nodeId)
         delivery.deliver(group.id, GroupWire.buildMemberListVisibility(group.id, group.memberListVisible), listOf(nodeId))
         sendWallpaper(group, nodeId)

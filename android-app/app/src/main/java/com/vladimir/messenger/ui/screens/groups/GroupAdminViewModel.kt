@@ -284,14 +284,14 @@ class GroupAdminViewModel @Inject constructor(
         }
     }
 
-    fun decideRequest(nodeId: String, approve: Boolean) {
+    fun decideRequest(nodeId: String, approve: Boolean, requestedAtMs: Long) {
         val previous = _uiState.getAndUpdate { it.copy(decidingRequests = it.decidingRequests + nodeId) }
         if (nodeId in previous.decidingRequests) return
         viewModelScope.launch {
             try {
-                groupRepository.decideJoinRequest(groupId, nodeId, approve)
+                groupRepository.decideJoinRequest(groupId, nodeId, approve, requestedAtMs)
                     .onFailure { e -> showError(e) }
-                    .onSuccess { showNotice(if (approve) appContext.getString(R.string.ga_member_added) else appContext.getString(R.string.ga_request_declined)) }
+                    .onSuccess { showNotice(appContext.getString(R.string.ga_request_local_decision)) }
             } finally {
                 _uiState.update { it.copy(decidingRequests = it.decidingRequests - nodeId) }
             }

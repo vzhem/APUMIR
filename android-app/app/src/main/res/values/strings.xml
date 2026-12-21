@@ -1403,6 +1403,7 @@
     <string name="mp_found_added">Найдено %1$s, добавлено %2$s. Чистим пул...</string>
     <!-- Пакет 38: уведомления администрирования групп (ViewModel) -->
     <string name="ga_stats_failed">Не удалось обновить статистику</string>
+    <string name="ga_request_local_decision">Решение сохранено на этом устройстве. Доставка участнику ещё не подтверждена.</string>
     <string name="ga_member_added">Участник добавлен</string>
     <string name="ga_request_declined">Заявка отклонена</string>
     <string name="ga_link_created">Ссылка создана</string>

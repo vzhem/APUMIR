@@ -31,6 +31,41 @@ class GroupMemberPermissionsInstrumentedTest {
     private val databaseName = "group_member_permissions_instrumented.db"
 
     @Test
+    fun localRequestDecisionChecksVersionAuthorityAndCommitsMembershipOnce() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.groupDao()
+            dao.insertGroup(GroupEntity(id = "g", title = "Group", ownerId = "owner"))
+            dao.insertMember(GroupMemberEntity("g", "owner", role = GroupRole.OWNER))
+            dao.insertMember(GroupMemberEntity("g", "admin", role = GroupRole.ADMIN, permissions = GroupPermissions.Admin.INVITE_USERS))
+            dao.insertMember(GroupMemberEntity("g", "banned", role = GroupRole.MEMBER, isBanned = true))
+            dao.insertJoinRequest(GroupJoinRequestEntity("g", "applicant", displayName = "Applicant", requestedAtMs = 42L))
+            assertNull(dao.decideLocalJoinRequest("g", "admin", "applicant", 41L, true, 100L))
+            assertNull(dao.decideLocalJoinRequest("g", "banned", "applicant", 42L, true, 100L))
+            assertNull(dao.getMember("g", "applicant"))
+            assertEquals("PENDING", dao.getJoinRequest("g", "applicant")!!.status)
+            val decisions = listOf(true, false).map { approve ->
+                async(Dispatchers.IO) { dao.decideLocalJoinRequest("g", "admin", "applicant", 42L, approve, 100L) }
+            }.awaitAll()
+            assertEquals(1, decisions.count { it != null })
+            val result = dao.getJoinRequest("g", "applicant")!!
+            if (result.status == "APPROVED") assertNotNull(dao.getMember("g", "applicant"))
+            else { assertEquals("REJECTED", result.status); assertNull(dao.getMember("g", "applicant")) }
+            assertNull(dao.decideLocalJoinRequest("g", "owner", "applicant", 42L, true, 101L))
+
+            dao.insertJoinRequest(GroupJoinRequestEntity("g", "banned", requestedAtMs = 50L))
+            assertNull(dao.decideLocalJoinRequest("g", "owner", "banned", 50L, true, 101L))
+            assertTrue(dao.getMember("g", "banned")!!.isBanned)
+            assertEquals("PENDING", dao.getJoinRequest("g", "banned")!!.status)
+            dao.insertJoinRequest(GroupJoinRequestEntity("g", "admin", requestedAtMs = 60L))
+            assertNotNull(dao.decideLocalJoinRequest("g", "owner", "admin", 60L, true, 101L))
+            assertEquals(GroupRole.ADMIN, dao.getMember("g", "admin")!!.role)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun enablingTopicsAndFlatCreationCannotCreateTwoTopics() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {

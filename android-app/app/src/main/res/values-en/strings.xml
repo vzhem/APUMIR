@@ -1310,6 +1310,7 @@
     <string name="mp_found_added">Found %1$s, added %2$s. Cleaning the pool...</string>
     <!-- Пакет 38: уведомления администрирования групп (ViewModel) -->
     <string name="ga_stats_failed">Couldn’t update the statistics</string>
+    <string name="ga_request_local_decision">The decision is saved on this device. Delivery to the participant is not yet confirmed.</string>
     <string name="ga_member_added">Member added</string>
     <string name="ga_request_declined">Request declined</string>
     <string name="ga_link_created">Link created</string>

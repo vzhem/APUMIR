@@ -651,9 +651,9 @@ class GroupChatViewModel @Inject constructor(
     }
 
     /** Одобрить или отклонить заявку (решение уходит просителю). */
-    fun decideJoinRequest(nodeId: String, approve: Boolean) {
+    fun decideJoinRequest(nodeId: String, approve: Boolean, requestedAtMs: Long) {
         viewModelScope.launch {
-            groupRepository.decideJoinRequest(groupId, nodeId, approve)
+            groupRepository.decideJoinRequest(groupId, nodeId, approve, requestedAtMs)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
         }
     }
