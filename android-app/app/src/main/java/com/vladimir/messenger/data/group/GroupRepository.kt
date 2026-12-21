@@ -4767,30 +4767,8 @@ class GroupRepository(
      * чужих мессенджерах кликабельны только http(s); идентификаторы группы и
      * владельца короткая ссылка не показывает.
      */
-    suspend fun inviteLinkFor(groupId: String): Pair<String, String>? {
-        val me = myId() ?: return null
-        val group = groupDao.getGroupById(groupId) ?: return null
-        if (group.isLeft) return null
-        val member = groupDao.getMember(groupId, me) ?: return null
-        if (!GroupAuthority.canInvite(
-                group.ownerId, me, member.role, member.permissions,
-                effectiveMemberMask(group), member.isBanned,
-            )) return null
-        val slug = group.inviteSlug
-        if (slug.isBlank()) return null
-        return group.title to shareLinkFor(
-            GroupInviteLinks.build(
-                slug = slug,
-                groupId = group.id,
-                ownerId = group.ownerId,
-                isChannel = group.isChannel,
-                // Частная группа принимает по заявке: вступающий телефон должен
-                // честно написать «заявка отправлена».
-                requestApproval = !group.isPublic,
-                title = group.title,
-            )
-        )
-    }
+    suspend fun inviteLinkFor(groupId: String): Pair<String, String>? =
+        myId()?.let { primaryInviteForSharing(groupDao, groupId, it, clock, ::shareLinkFor) }
 
     /**
      * Ссылки для «Поделиться» сразу несколькими группами или каналами:
