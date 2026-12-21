@@ -14,9 +14,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class GroupPrimaryInviteTest {
-    private var group: GroupEntity? = GroupEntity(id = "g", title = "Group", ownerId = "owner", inviteSlug = "slug")
+    private var group: GroupEntity? = GroupEntity(id = "g", title = "Group", ownerId = "owner", inviteSlug = "Abcdefghijkmnopq")
     private var member: GroupMemberEntity? = GroupMemberEntity("g", "owner", role = GroupRole.OWNER)
-    private var invite: GroupInviteEntity? = GroupInviteEntity(slug = "slug", groupId = "g", requestApproval = true)
+    private var invite: GroupInviteEntity? = GroupInviteEntity(slug = "Abcdefghijkmnopq", groupId = "g", requestApproval = true)
     private var now = 100L
     private val dao = Proxy.newProxyInstance(GroupDao::class.java.classLoader, arrayOf(GroupDao::class.java)) { _, method, args ->
         when (method.name) {
@@ -36,15 +36,15 @@ class GroupPrimaryInviteTest {
         assertEquals(true, GroupInviteLinks.parseTarget(result.second)!!.needsApproval)
         invite = null
         assertNull(link())
-        invite = GroupInviteEntity(slug = "slug", groupId = "different")
+        invite = GroupInviteEntity(slug = "Abcdefghijkmnopq", groupId = "different")
         assertNull(link())
-        invite = GroupInviteEntity(slug = "slug", groupId = "g", revoked = true)
+        invite = GroupInviteEntity(slug = "Abcdefghijkmnopq", groupId = "g", revoked = true)
         assertNull(link())
-        invite = GroupInviteEntity(slug = "slug", groupId = "g", expiresAtMs = now)
+        invite = GroupInviteEntity(slug = "Abcdefghijkmnopq", groupId = "g", expiresAtMs = now)
         assertNull(link())
-        invite = GroupInviteEntity(slug = "slug", groupId = "g", maxUses = 1, useCount = 1)
+        invite = GroupInviteEntity(slug = "Abcdefghijkmnopq", groupId = "g", maxUses = 1, useCount = 1)
         assertNull(link())
-        invite = GroupInviteEntity(slug = "slug", groupId = "g")
+        invite = GroupInviteEntity(slug = "Abcdefghijkmnopq", groupId = "g")
         member = member!!.copy(isBanned = true)
         assertNull(link())
         member = member!!.copy(isBanned = false)
