@@ -437,6 +437,22 @@ interface GroupDao {
     @Query("UPDATE groups SET isPublic = :isPublic WHERE id = :groupId")
     suspend fun updateGroupVisibility(groupId: String, isPublic: Boolean)
 
+    @Query("UPDATE group_invites SET requestApproval = :requestApproval WHERE groupId = :groupId AND slug = :slug AND revoked = 0 AND (expiresAtMs IS NULL OR expiresAtMs > :nowMs) AND (maxUses = 0 OR useCount < maxUses)")
+    suspend fun updateActiveInviteApproval(groupId: String, slug: String, requestApproval: Boolean, nowMs: Long): Int
+
+    /** Local visibility and an existing active primary invite must commit together. */
+    @Transaction
+    suspend fun changeGroupVisibility(groupId: String, actorId: String, isPublic: Boolean, nowMs: Long): Boolean {
+        val group = getGroupById(groupId) ?: return false
+        val actor = getMember(groupId, actorId) ?: return false
+        if (group.isLeft || !GroupAuthority.canChangeVisibility(
+                group.ownerId, actorId, actor.role, actor.permissions, actor.isBanned,
+            )) return false
+        updateGroupVisibility(groupId, isPublic)
+        if (group.inviteSlug.isNotBlank()) updateActiveInviteApproval(groupId, group.inviteSlug, !isPublic, nowMs)
+        return true
+    }
+
     // Раунд 153: перевод группы «без тем» в обычную группу с темами.
     @Query("UPDATE groups SET topicsEnabled = 1 WHERE id = :groupId")
     suspend fun setTopicsEnabled(groupId: String)

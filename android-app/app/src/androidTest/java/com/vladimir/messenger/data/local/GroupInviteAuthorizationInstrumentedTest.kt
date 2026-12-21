@@ -49,4 +49,32 @@ class GroupInviteAuthorizationInstrumentedTest {
             db.close()
         }
     }
+    @Test
+    fun visibilityChangesOnlyTheActivePrimaryLinkAndRechecksAuthority() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.groupDao()
+            dao.insertGroup(GroupEntity(id = "g", title = "Group", ownerId = "owner", inviteSlug = "main"))
+            dao.insertMember(GroupMemberEntity(groupId = "g", nodeId = "owner", role = GroupRole.OWNER))
+            dao.insertMember(GroupMemberEntity(groupId = "g", nodeId = "member", role = GroupRole.MEMBER, permissions = GroupPermissions.Member.CHANGE_INFO))
+            dao.insertInvite(GroupInviteEntity(slug = "main", groupId = "g", requestApproval = true))
+            dao.insertInvite(GroupInviteEntity(slug = "extra", groupId = "g", requestApproval = true))
+
+            assertEquals(false, dao.changeGroupVisibility("g", "member", true, 100L))
+            assertEquals(true, dao.changeGroupVisibility("g", "owner", true, 100L))
+            assertEquals(true, dao.getGroupById("g")!!.isPublic)
+            assertEquals(false, dao.getInviteBySlug("main")!!.requestApproval)
+            assertEquals(true, dao.getInviteBySlug("extra")!!.requestApproval)
+            assertEquals(true, dao.changeGroupVisibility("g", "owner", false, 100L))
+            assertEquals(true, dao.getInviteBySlug("main")!!.requestApproval)
+            assertEquals(1, dao.manageInvite("g", "owner", "main", delete = false))
+            assertEquals(true, dao.changeGroupVisibility("g", "owner", true, 100L))
+            assertEquals(true, dao.getInviteBySlug("main")!!.revoked)
+            assertEquals(true, dao.getInviteBySlug("main")!!.requestApproval)
+        } finally {
+            db.close()
+        }
+    }
+
 }

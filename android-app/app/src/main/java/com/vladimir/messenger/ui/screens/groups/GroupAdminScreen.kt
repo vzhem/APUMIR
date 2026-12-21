@@ -224,7 +224,8 @@ fun GroupAdminScreen(
                     isChannel = uiState.group?.isChannel == true,
                     isOwner = uiState.isOwner,
                     canChangeInfo = uiState.canChangeInfo,
-                    canChangeVisibility = uiState.isAdmin,
+                    canChangeVisibility = uiState.canChangeVisibility,
+                    canManageOtherSettings = uiState.isAdmin,
                     topicsEnabled = uiState.group?.topicsEnabled == true,
                     // р250: медленный режим - сколько секунд участник ждёт
                     // между сообщениями (0 - выключен).
@@ -320,6 +321,7 @@ private fun OverviewTab(
     isOwner: Boolean,
     canChangeInfo: Boolean,
     canChangeVisibility: Boolean,
+    canManageOtherSettings: Boolean,
     /** Раунд 153: у группы темы выключены - предлагаем включить. */
     topicsEnabled: Boolean,
     /** р250: медленный режим, секунд (0 - выключен). */
@@ -528,12 +530,12 @@ private fun OverviewTab(
                         style = MaterialTheme.typography.bodySmall, color = ApuBubbleMutedColor)
                 }
                 ApuPremiumSwitch(checked = memberListVisible,
-                    enabled = canChangeInfo && canChangeVisibility,
+                    enabled = canChangeInfo && canManageOtherSettings,
                     onCheckedChange = onSetMemberListVisible)
             }
         }
 
-        GroupQuietHoursSettings(quietHours, canChangeInfo && canChangeVisibility, onSetQuietHours)
+        GroupQuietHoursSettings(quietHours, canChangeInfo && canManageOtherSettings, onSetQuietHours)
 
         // р250: медленный режим. Блок видят все - режим заметен в чате, и
         // скрывать его нет смысла; переключают только те, кто вправе менять

@@ -55,6 +55,7 @@ data class GroupAdminUiState(
     val isOwner: Boolean = false,
     /** Менять название и описание: владелец, админ с CHANGE_INFO или участник с таким правом группы. */
     val canChangeInfo: Boolean = false,
+    val canChangeVisibility: Boolean = false,
     /** Создавать, отзывать и удалять ссылки-приглашения: только владелец и админы с правом приглашать. */
     val canManageInvites: Boolean = false,
     /** Картина владения: молчит ли владелец и могу ли я забрать права (наследование). */
@@ -151,6 +152,9 @@ class GroupAdminViewModel @Inject constructor(
                         isOwner = activeActor && me?.nodeId == summary?.ownerId,
                         canChangeInfo = activeActor && GroupAuthority.canChangeInfo(
                             summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, memberMask, me?.isBanned == true,
+                        ),
+                        canChangeVisibility = activeActor && GroupAuthority.canChangeVisibility(
+                            summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
                         ),
                         canManageInvites = mayManageInvites,
                         requests = if (mayManageInvites) state.requests else emptyList(),

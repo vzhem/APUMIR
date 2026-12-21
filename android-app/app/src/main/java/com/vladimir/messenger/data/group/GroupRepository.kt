@@ -4691,18 +4691,8 @@ class GroupRepository(
 
     suspend fun setPublic(groupId: String, isPublic: Boolean): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupAuthority.canChangeInfo(
-                group.ownerId, me, member.role, member.permissions, effectiveMemberMask(group), member.isBanned,
-            )) {
-            return Result.failure(SecurityException("Нет права менять тип группы"))
-        }
-        groupDao.updateGroupVisibility(groupId, isPublic)
-        return Result.success(Unit)
+        return if (groupDao.changeGroupVisibility(groupId, me, isPublic, clock())) Result.success(Unit)
+        else Result.failure(SecurityException("Нет права менять тип группы"))
     }
 
     /**
