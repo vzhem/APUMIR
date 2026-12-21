@@ -11,11 +11,12 @@ internal suspend fun primaryInviteForSharing(
     groupId: String,
     actorId: String,
     clock: () -> Long,
+    postTopicId: String? = null,
     shareLink: suspend (String) -> String,
 ): Pair<String, String>? {
     suspend fun snapshot(): Triple<GroupEntity, GroupInviteEntity, GroupMemberEntity>? {
         val group = dao.getGroupById(groupId)?.takeUnless { it.isLeft } ?: return null
-        if (group.inviteSlug.isBlank()) return null
+        if (group.inviteSlug.isBlank() || (postTopicId != null && !group.isChannel)) return null
         val member = dao.getMember(groupId, actorId) ?: return null
         if (!GroupAuthority.canInvite(group.ownerId, actorId, member.role, member.permissions,
                 GroupPermissions.decodedGroupMemberMask(group.memberPermissions), member.isBanned)) return null
@@ -28,7 +29,8 @@ internal suspend fun primaryInviteForSharing(
     val (group, invite, member) = snapshot() ?: return null
     val link = shareLink(GroupInviteLinks.build(
         slug = invite.slug, groupId = group.id, ownerId = group.ownerId,
-        isChannel = group.isChannel, requestApproval = invite.requestApproval, title = group.title,
+        isChannel = group.isChannel, requestApproval = invite.requestApproval,
+        postTopicId = postTopicId, title = group.title,
     ))
     // Shortening may suspend; do not return a link after the local state has changed.
     if (snapshot() != Triple(group, invite, member)) return null

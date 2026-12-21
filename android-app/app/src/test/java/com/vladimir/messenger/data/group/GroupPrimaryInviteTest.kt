@@ -60,6 +60,16 @@ class GroupPrimaryInviteTest {
         assertNotNull(primaryInviteForSharing(dao, "g", "member", { now }) { it })
     }
 
+    @Test fun postLinksPreserveApprovalAndRequireChannel() = runTest {
+        assertNull(primaryInviteForSharing(dao, "g", "owner", { now }, postTopicId = "post") { it })
+        group = group!!.copy(isChannel = true)
+        val link = primaryInviteForSharing(dao, "g", "owner", { now }, postTopicId = "post") { it }
+        val parsed = GroupInviteLinks.parseTarget(link!!.second)!!
+        assertEquals("post", parsed.postTopicId)
+        assertEquals(true, parsed.needsApproval)
+        assertEquals(true, parsed.isChannel)
+    }
+
     @Test fun changingLinkOrPermissionsWhileShorteningSuppressesResult() = runTest {
         val started = CompletableDeferred<Unit>()
         val proceed = CompletableDeferred<Unit>()

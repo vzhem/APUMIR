@@ -7,7 +7,7 @@
     "android-app/app/src/main/java/com/vladimir/messenger/data/file/FileTransferReceiver.kt": 2441,
     "android-app/app/src/main/java/com/vladimir/messenger/data/file/FileTransferRouter.kt": 1811,
     "android-app/app/src/main/java/com/vladimir/messenger/data/group/GroupFileSwarm.kt": 1207,
-    "android-app/app/src/main/java/com/vladimir/messenger/data/group/GroupRepository.kt": 5676,
+    "android-app/app/src/main/java/com/vladimir/messenger/data/group/GroupRepository.kt": 5607,
     "android-app/app/src/main/java/com/vladimir/messenger/data/group/GroupWire.kt": 2730,
     "android-app/app/src/main/java/com/vladimir/messenger/data/mirror/MirrorSync.kt": 3775,
     "android-app/app/src/main/java/com/vladimir/messenger/data/repository/ChatRepository.kt": 1255,

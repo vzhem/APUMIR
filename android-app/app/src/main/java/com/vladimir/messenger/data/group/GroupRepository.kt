@@ -4768,7 +4768,7 @@ class GroupRepository(
      * владельца короткая ссылка не показывает.
      */
     suspend fun inviteLinkFor(groupId: String): Pair<String, String>? =
-        myId()?.let { primaryInviteForSharing(groupDao, groupId, it, clock, ::shareLinkFor) }
+        myId()?.let { primaryInviteForSharing(groupDao, groupId, it, clock, shareLink = ::shareLinkFor) }
 
     /**
      * Ссылки для «Поделиться» сразу несколькими группами или каналами:
@@ -4790,83 +4790,14 @@ class GroupRepository(
             }.getOrNull()
         }
 
-    /**
-     * Ссылка для QR при личной встрече: вход БЕЗ одобрения.
-     *
-     * Когда люди стоят рядом и показывают друг другу телефоны, подтверждать
-     * нечего - они уже видят, кого пускают. Поэтому создаётся отдельное
-     * приглашение с выключенным одобрением, а обычная ссылка «поделиться»
-     * остаётся строгой: её могут переслать кому угодно.
-     */
-    suspend fun qrInviteLinkFor(groupId: String): Pair<String, String>? {
-        val group = groupDao.getGroupById(groupId) ?: return null
-        val invite = createInvite(groupId, requestApproval = false).getOrNull() ?: return null
-        return group.title to invite.link
-    }
+    /** QR uses the same locally checked primary invitation and approval mode as sharing. */
+    suspend fun qrInviteLinkFor(groupId: String): Pair<String, String>? = inviteLinkFor(groupId)
 
-    /**
-     * Ссылка на конкретный пост канала.
-     *
-     * Это обычное приглашение в канал плюс тема поста: получатель подпишется
-     * и попадёт сразу на нужную запись, а не в начало ленты. Ссылку понимает
-     * и сам APU, и любой чужой мессенджер - переход вернёт человека в APU.
-     */
-    suspend fun postLinkFor(channelId: String, topicId: String): String? {
-        val channel = groupDao.getGroupById(channelId) ?: return null
-        // Одно бессрочное приглашение «вход сразу» на канал, а не новое на
-        // каждый репост: иначе список ссылок в админке рос с каждым нажатием,
-        // а короткий код у одного и того же поста менялся от репоста к репосту.
-        val invite = openInviteFor(channelId) ?: return null
-        // Веб-адрес, а не p2pmessenger://: чужие мессенджеры подсвечивают
-        // только http(s), поэтому пересланная ссылка была мёртвым текстом.
-        // Короткий вид прячет канал, владельца и запись за кодом; если сервис
-        // недоступен - длинная веб-ссылка, как раньше.
-        return shareLinkFor(
-            GroupInviteLinks.build(
-                slug = invite.slug,
-                groupId = channelId,
-                ownerId = channel.ownerId,
-                isChannel = channel.isChannel,
-                postTopicId = topicId,
-                title = channel.title,
-            )
-        )
-    }
+    /** Channel post links use the checked primary invitation; no invite is created implicitly. */
+    suspend fun postLinkFor(channelId: String, topicId: String): String? =
+        myId()?.let { primaryInviteForSharing(groupDao, channelId, it, clock, topicId, ::shareLinkFor)?.second }
 
-    /**
-     * Действующее бессрочное приглашение без одобрения и без лимита - для
-     * ссылок на посты. Если такого ещё нет, создаётся одно и переиспользуется.
-     */
-    /**
-     * Раунд 213: короткая ссылка-приглашение для «Пригласить по QR коду»
-     * в шапке группы/канала. Берём бессрочное открытое приглашение (то же,
-     * что у «поделиться постом») и прячем его за кодом /s/<код>: такой QR
-     * открывается любым сканером, а без APU показывает страницу сервиса
-     * «Группа/Канал в APU» с кнопкой установки. Null - пригласить нельзя
-     * (нет группы или нет бессрочной ссылки).
-     */
-    suspend fun inviteQrLink(groupId: String): String? {
-        val group = groupDao.getGroupById(groupId) ?: return null
-        val invite = openInviteFor(groupId) ?: return null
-        return shareLinkFor(
-            GroupInviteLinks.build(
-                slug = invite.slug,
-                groupId = groupId,
-                ownerId = group.ownerId,
-                isChannel = group.isChannel,
-                title = group.title,
-            )
-        )
-    }
-
-    private suspend fun openInviteFor(groupId: String): InviteSummary? {
-        val group = groupDao.getGroupById(groupId) ?: return null
-        val existing = groupDao.getInvites(groupId).firstOrNull {
-            !it.revoked && !it.requestApproval && it.maxUses <= 0 && it.expiresAtMs == null
-        }
-        if (existing != null) return toInviteSummary(existing, group.ownerId, group.isChannel, group.title)
-        return createInvite(groupId, requestApproval = false).getOrNull()
-    }
+    suspend fun inviteQrLink(groupId: String): String? = inviteLinkFor(groupId)?.second
 
     /**
      * Ссылка для пересылки наружу: короткая `https://<хост>/s/<код>`, а если

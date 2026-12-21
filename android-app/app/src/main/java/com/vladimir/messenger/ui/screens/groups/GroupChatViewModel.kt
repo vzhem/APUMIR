@@ -1317,7 +1317,7 @@ class GroupChatViewModel @Inject constructor(
 
     /**
      * Раунд 213: короткая ссылка-приглашение для QR в шапке группы/канала.
-     * Null - бессрочной ссылки нет (её создают в «Ссылках» управления).
+     * Null - нет доступной локально действующей основной ссылки или права приглашать.
      */
     suspend fun inviteQrLink(): String? =
         runCatching { groupRepository.inviteQrLink(groupId) }.getOrNull()
