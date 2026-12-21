@@ -51,6 +51,7 @@ EXPECTED = {"com.vladimir.messenger.data.local.GroupMemberPermissionsInstrumente
     "concurrentChangesOfDifferentFlagsDoNotOverwriteEachOther",
 }, "com.vladimir.messenger.data.local.GroupInviteAuthorizationInstrumentedTest": {
     "openInviteAdmissionReservesLastUseOnlyOnceUnderConcurrency",
+    "requestInspectionKeepsExistingMembershipRegardlessOfRequestStatus",
     "mutationRequiresMatchingGroupCurrentAuthorityAndCorrectLinkState",
     "visibilityChangesOnlyTheActivePrimaryLinkAndRechecksAuthority",
 }, "com.vladimir.messenger.data.referral.ReferralAttributionInstrumentedTest": {

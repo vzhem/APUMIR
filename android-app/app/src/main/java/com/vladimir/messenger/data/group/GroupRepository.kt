@@ -3617,11 +3617,6 @@ class GroupRepository(
                         packet.displayName, packet.requestedAtMs, clock()) ?: return
                     admitMember(admitted, senderId, packet.displayName, packet.slug, alreadyAdmitted = true)
                 } else {
-                    if (rejoin.staleApprovedMember) {
-                        GroupMembershipTransitions.removeStaleMemberForReentry(
-                            groupDao, packet.groupId, senderId,
-                        ) { publishRoster(packet.groupId) }
-                    }
                     groupDao.insertJoinRequest(
                         GroupJoinRequestEntity(
                             groupId = packet.groupId,

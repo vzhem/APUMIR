@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.vladimir.messenger.data.group.GroupMembershipTransitions
 import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupRole
 import com.vladimir.messenger.data.local.entity.GroupEntity
 import com.vladimir.messenger.data.local.entity.GroupInviteEntity
+import com.vladimir.messenger.data.local.entity.GroupJoinRequestEntity
 import com.vladimir.messenger.data.local.entity.GroupMemberEntity
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +58,28 @@ class GroupInviteAuthorizationInstrumentedTest {
             assertNull(dao.admitLocalOpenInvite("g", "owner", winner, "one", winner, 1L, 11L))
             assertEquals(1, dao.getInviteBySlug("one")!!.useCount)
             assertFalse(dao.getMember("g", winner)!!.isBanned)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun requestInspectionKeepsExistingMembershipRegardlessOfRequestStatus() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.groupDao()
+            dao.insertGroup(GroupEntity(id = "g", title = "Group", ownerId = "owner"))
+            val member = GroupMemberEntity("g", "admin", role = GroupRole.ADMIN,
+                permissions = GroupPermissions.Admin.INVITE_USERS)
+            dao.insertMember(member)
+            for (status in listOf(null, "PENDING", "REJECTED", "APPROVED")) {
+                val request = status?.let { GroupJoinRequestEntity("g", "admin", status = it, decidedAtMs = 100L) }
+                val state = GroupMembershipTransitions.inspectJoinRequest(dao, "g", "admin", request, 200L)
+                assertTrue(state.ignore)
+                assertEquals(member, dao.getMember("g", "admin"))
+            }
+            assertFalse(GroupMembershipTransitions.inspectJoinRequest(dao, "g", "new", null, 200L).ignore)
         } finally {
             db.close()
         }
