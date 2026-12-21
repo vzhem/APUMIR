@@ -44,7 +44,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.transform
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
@@ -4217,16 +4216,8 @@ class GroupRepository(
     // ── Ссылки-приглашения и QR ───────────────────────────────────────────────
 
     fun observeInvites(groupId: String): Flow<List<InviteSummary>> =
-        groupDao.observeInvites(groupId).transform { list ->
-            val group = groupDao.getGroupById(groupId)
-            val plain = list.map { toInviteSummary(it, group?.ownerId, group?.isChannel == true, group?.title) }
-            // Список - сразу, с основными ссылками; короткие ссылки для
-            // пересылки - вторым заходом: за ними нужен сервис, и без сети
-            // экран не должен ждать таймаута.
-            emit(plain)
-            val shortened = plain.map { it.copy(shareLink = shareLinkFor(it.link)) }
-            if (shortened != plain) emit(shortened)
-        }.flowOn(Dispatchers.IO)
+        observeGroupInvites(groupDao.observeGroup(groupId), groupDao.observeInvites(groupId), ::toInviteSummary, ::shareLinkFor)
+            .flowOn(Dispatchers.IO)
 
     /**
      * Ссылка-приглашение. Кроме slug несёт id группы и адрес владельца — иначе

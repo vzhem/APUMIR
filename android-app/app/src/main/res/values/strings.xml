@@ -1974,6 +1974,7 @@
     <string name="ga_invite_request">по заявке</string>
     <string name="ga_invite_direct">вход сразу</string>
     <string name="ga_invite_uses"> • использований: </string>
+    <string name="ga_schedule_saved">Расписание сохранено</string>
     <string name="ga_invite_revoked"> • отозвана</string>
     <string name="ga_invite_expired"> • срок истёк</string>
     <string name="ga_invite_limit_reached"> • лимит исчерпан</string>

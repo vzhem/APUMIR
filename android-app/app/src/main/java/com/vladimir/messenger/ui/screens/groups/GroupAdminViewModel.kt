@@ -137,6 +137,10 @@ class GroupAdminViewModel @Inject constructor(
                 val myMask = me?.permissions ?: 0L
                 val memberMask = summary?.memberPermissions ?: GroupPermissions.Member.DEFAULT
                 val activeActor = summary?.isLeft == false && me != null && !me.isBanned
+                val activeAdmin = activeActor && GroupAuthority.isActiveOwnerOrAdmin(
+                    summary?.ownerId.orEmpty(), me?.nodeId, role, me?.isBanned == true,
+                )
+                if (!activeAdmin) { statsJob?.cancel(); statsJob = null }
                 val mayManageInvites = activeActor && GroupAuthority.canManageInvites(
                     summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
                 )
@@ -146,9 +150,8 @@ class GroupAdminViewModel @Inject constructor(
                 _uiState.update { state ->
                     state.copy(
                         group = summary,
-                        isAdmin = activeActor && GroupAuthority.isActiveOwnerOrAdmin(
-                            summary?.ownerId.orEmpty(), me?.nodeId, role, me?.isBanned == true,
-                        ),
+                        isAdmin = activeAdmin,
+                        stats = if (activeAdmin) state.stats else null,
                         isOwner = activeActor && me?.nodeId == summary?.ownerId,
                         canChangeInfo = activeActor && GroupAuthority.canChangeInfo(
                             summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, memberMask, me?.isBanned == true,
@@ -167,7 +170,6 @@ class GroupAdminViewModel @Inject constructor(
                             ?: GroupPermissions.Member.DEFAULT,
                     )
                 }
-                refreshStats()
             }
         }
     }
@@ -364,7 +366,7 @@ class GroupAdminViewModel @Inject constructor(
         viewModelScope.launch {
             groupRepository.setQuietHours(groupId, schedule)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
-                .onSuccess { _uiState.update { it.copy(notice = "Расписание сохранено") } }
+                .onSuccess { _uiState.update { it.copy(notice = appContext.getString(R.string.ga_schedule_saved)) } }
         }
     }
 

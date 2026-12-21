@@ -1857,6 +1857,7 @@ Last attempt failed: %1$s</string>
     <string name="ga_invite_request">by request</string>
     <string name="ga_invite_direct">direct join</string>
     <string name="ga_invite_uses"> • uses: </string>
+    <string name="ga_schedule_saved">Schedule saved</string>
     <string name="ga_invite_revoked"> • revoked</string>
     <string name="ga_invite_expired"> • expired</string>
     <string name="ga_invite_limit_reached"> • usage limit reached</string>
