@@ -311,7 +311,6 @@ class GroupRepository(
      * доставки и вступление в группу (оно остаётся в репозитории). Ленивая,
      * потому что строится из методов этого класса.
      */
-    private val admissionRetry = GroupAdmissionRetry(clock)
     private val joinRequests: GroupJoinRequests by lazy {
         GroupJoinRequests(
             groupDao = groupDao,
@@ -3592,18 +3591,15 @@ class GroupRepository(
                 val rejoin = GroupMembershipTransitions.inspectJoinRequest(
                     groupDao, packet.groupId, senderId, existing, packet.requestedAtMs,
                 )
-                val priorMember = rejoin.priorMember
-                if (isApprovedRetry(group, existing, priorMember, senderId, packet.requestedAtMs)) {
-                    if (admissionRetry.shouldSend(group, existing, priorMember, senderId, packet.requestedAtMs))
-                        admitMember(group, senderId, priorMember!!.displayName, "", alreadyAdmitted = true)
-                    return
-                }
                 if (rejoin.ignore) return
-                if (priorMember?.isBanned == true) {
+                val priorMember = rejoin.priorMember
+                val banned = priorMember?.isBanned == true
+                if (banned) {
                     Log.i(TAG, "join request dropped: node is banned, node=$senderId")
                     return
                 }
 
+                // Ссылку проверяем по СВОЕЙ базе: только у владельца есть её запись.
                 val invite = if (packet.slug.isNotBlank()) {
                     groupDao.getInviteBySlug(packet.slug)
                 } else {
@@ -3643,6 +3639,7 @@ class GroupRepository(
             }
 
             is GroupWire.Packet.JoinStatusQuery -> {
+                // Отвечаем только самому абоненту и только если сами решали заявку.
                 if (packet.requesterId != senderId) return
                 val group = groupDao.getGroupById(packet.groupId) ?: return
                 if (group.isLeft) return
@@ -3666,7 +3663,8 @@ class GroupRepository(
 
             is GroupWire.Packet.JoinDecision -> {
                 if (packet.nodeId != me) {
-                        handleForeignDecision(packet, senderId)
+                    // Чужая заявка: решение разносим по рою, свою копию заявки обновляем.
+                    handleForeignDecision(packet, senderId)
                     return
                 }
                 // The saved addressee list is only routing state. Recheck the
@@ -4925,6 +4923,8 @@ class GroupRepository(
             )
         )
     }
+
+    // ── Служебное ─────────────────────────────────────────────────────────────
 
     /**
      * Маска прав участников. Ноль означает «не задано» (например, группа
