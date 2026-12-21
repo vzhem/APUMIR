@@ -33,10 +33,11 @@ internal object GroupAdminPolicy {
     }
 
     fun canUnbanMember(isOwner: Boolean, members: List<MemberSummary>, target: MemberSummary): Boolean {
-        if (!target.isBanned || target.nodeId.isBlank() || target.isMe || target.role == GroupRole.OWNER) return false
+        val current = members.firstOrNull { it.nodeId == target.nodeId } ?: return false
+        if (!current.isBanned || current.nodeId.isBlank() || current.isMe || current.role == GroupRole.OWNER) return false
         if (isOwner) return true
         val actor = members.firstOrNull { it.isMe } ?: return false
-        return !actor.isBanned && actor.role == GroupRole.ADMIN && target.role == GroupRole.MEMBER &&
+        return !actor.isBanned && actor.role == GroupRole.ADMIN && current.role == GroupRole.MEMBER &&
             GroupPermissions.canBan(actor.role, actor.permissions)
     }
 
