@@ -4406,8 +4406,7 @@ class GroupRepository(
         }
     }
 
-    // ── Участники: поиск, роли, права, баны ───────────────────────────────────
-
+    fun observeOwnMembership(groupId: String): Flow<MemberSummary?> = observeOwnMembership(::myId, observe = { groupDao.observeMember(groupId, it) }).flowOn(Dispatchers.IO)
     fun observeMembers(groupId: String, includeBanned: Boolean = false): Flow<List<MemberSummary>> =
         (if (includeBanned) groupDao.observeModerationMembers(groupId) else groupDao.observeMembers(groupId))
             .map { list -> list.map { toMemberSummary(it) } }.flowOn(Dispatchers.IO)

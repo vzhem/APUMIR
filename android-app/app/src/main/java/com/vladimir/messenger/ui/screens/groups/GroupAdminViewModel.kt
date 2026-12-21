@@ -134,8 +134,8 @@ class GroupAdminViewModel @Inject constructor(
 
     private fun observeGroup() {
         viewModelScope.launch {
-            combine(groupRepository.observeGroup(groupId), groupRepository.observeMembers(groupId)) { summary, members ->
-                summary to members.firstOrNull { it.isMe }
+            combine(groupRepository.observeGroup(groupId), groupRepository.observeOwnMembership(groupId)) { summary, me ->
+                summary to me
             }.collect { (summary, me) ->
                 val role = me?.role ?: GroupRole.MEMBER
                 val myMask = me?.permissions ?: 0L

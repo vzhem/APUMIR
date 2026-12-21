@@ -555,6 +555,9 @@ interface GroupDao {
     @Query("SELECT * FROM group_members WHERE groupId = :groupId AND nodeId = :nodeId")
     suspend fun getMember(groupId: String, nodeId: String): GroupMemberEntity?
 
+    @Query("SELECT * FROM group_members WHERE groupId = :groupId AND nodeId = :nodeId")
+    fun observeMember(groupId: String, nodeId: String): Flow<GroupMemberEntity?>
+
     @Query(
         "SELECT * FROM group_members WHERE groupId = :groupId AND role IN ('OWNER','ADMIN') " +
             "AND isBanned = 0 ORDER BY joinedAtMs ASC"

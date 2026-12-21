@@ -15,9 +15,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +29,25 @@ import org.junit.runner.RunWith
 class GroupMemberPermissionsInstrumentedTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val databaseName = "group_member_permissions_instrumented.db"
+
+    @Test
+    fun observeOneMembershipIncludesBanAndRespectsGroupAndNode() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.groupDao()
+            dao.insertGroup(GroupEntity(id = "g", title = "Group", ownerId = "owner"))
+            dao.insertGroup(GroupEntity(id = "other", title = "Other", ownerId = "owner"))
+            dao.insertMember(GroupMemberEntity(groupId = "g", nodeId = "me", role = GroupRole.ADMIN, isBanned = true))
+            dao.insertMember(GroupMemberEntity(groupId = "other", nodeId = "me", role = GroupRole.MEMBER))
+            assertTrue(dao.observeMember("g", "me").first()!!.isBanned)
+            assertEquals(GroupRole.MEMBER, dao.observeMember("other", "me").first()!!.role)
+            assertNull(dao.observeMember("g", "unknown").first())
+            dao.deleteMember("g", "me")
+            assertNull(dao.observeMember("g", "me").first())
+        } finally {
+            db.close()
+        }
+    }
 
     @Test
     fun explicitZeroSurvivesReopenAndPreservesDependentRows() = runBlocking {

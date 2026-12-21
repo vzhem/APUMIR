@@ -43,6 +43,7 @@ EXPECTED_NOTIFICATION = {
     "stagedBackupSanitizerReadsWalAndLeavesTheOriginalUntouched",
 }
 EXPECTED = {"com.vladimir.messenger.data.local.GroupMemberPermissionsInstrumentedTest": {
+    "observeOneMembershipIncludesBanAndRespectsGroupAndNode",
     "explicitZeroSurvivesReopenAndPreservesDependentRows",
     "concurrentChangesOfDifferentFlagsDoNotOverwriteEachOther",
 }, "com.vladimir.messenger.data.local.GroupInviteAuthorizationInstrumentedTest": {
