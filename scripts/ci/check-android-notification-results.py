@@ -50,6 +50,7 @@ EXPECTED = {"com.vladimir.messenger.data.local.GroupMemberPermissionsInstrumente
     "explicitZeroSurvivesReopenAndPreservesDependentRows",
     "concurrentChangesOfDifferentFlagsDoNotOverwriteEachOther",
 }, "com.vladimir.messenger.data.local.GroupInviteAuthorizationInstrumentedTest": {
+    "openInviteAdmissionReservesLastUseOnlyOnceUnderConcurrency",
     "mutationRequiresMatchingGroupCurrentAuthorityAndCorrectLinkState",
     "visibilityChangesOnlyTheActivePrimaryLinkAndRechecksAuthority",
 }, "com.vladimir.messenger.data.referral.ReferralAttributionInstrumentedTest": {

@@ -10,7 +10,11 @@ import com.vladimir.messenger.data.local.entity.GroupEntity
 import com.vladimir.messenger.data.local.entity.GroupInviteEntity
 import com.vladimir.messenger.data.local.entity.GroupMemberEntity
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,6 +23,44 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class GroupInviteAuthorizationInstrumentedTest {
+    @Test
+    fun openInviteAdmissionReservesLastUseOnlyOnceUnderConcurrency() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val dao = db.groupDao()
+            dao.insertGroup(GroupEntity(id = "g", title = "Group", ownerId = "owner"))
+            dao.insertGroup(GroupEntity(id = "other", title = "Other", ownerId = "owner"))
+            dao.insertMember(GroupMemberEntity("g", "owner", role = GroupRole.OWNER))
+            dao.insertMember(GroupMemberEntity("other", "owner", role = GroupRole.OWNER))
+            dao.insertMember(GroupMemberEntity("g", "member", role = GroupRole.MEMBER))
+            dao.insertMember(GroupMemberEntity("g", "banned", isBanned = true))
+            dao.insertInvite(GroupInviteEntity(slug = "one", groupId = "g", maxUses = 1))
+            assertNull(dao.admitLocalOpenInvite("g", "member", "denied", "one", "", 1L, 10L))
+            assertNull(dao.admitLocalOpenInvite("other", "owner", "denied", "one", "", 1L, 10L))
+            assertNull(dao.admitLocalOpenInvite("g", "owner", "banned", "one", "", 1L, 10L))
+            dao.insertInvite(GroupInviteEntity(slug = "expired", groupId = "g", expiresAtMs = 10L))
+            dao.insertInvite(GroupInviteEntity(slug = "approval", groupId = "g", requestApproval = true))
+            assertNull(dao.admitLocalOpenInvite("g", "owner", "denied", "expired", "", 1L, 10L))
+            assertNull(dao.admitLocalOpenInvite("g", "owner", "denied", "approval", "", 1L, 10L))
+            val result = listOf("a", "b").map { id ->
+                async(Dispatchers.IO) { id to dao.admitLocalOpenInvite("g", "owner", id, "one", id, 1L, 10L) }
+            }.awaitAll()
+            val winner = result.single { it.second != null }.first
+            val loser = result.single { it.second == null }.first
+            assertEquals(1, dao.getInviteBySlug("one")!!.useCount)
+            assertNotNull(dao.getMember("g", winner))
+            assertNull(dao.getMember("g", loser))
+            assertEquals("APPROVED", dao.getJoinRequest("g", winner)!!.status)
+            assertNull(dao.getJoinRequest("g", loser))
+            assertNull(dao.admitLocalOpenInvite("g", "owner", winner, "one", winner, 1L, 11L))
+            assertEquals(1, dao.getInviteBySlug("one")!!.useCount)
+            assertFalse(dao.getMember("g", winner)!!.isBanned)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test
     fun mutationRequiresMatchingGroupCurrentAuthorityAndCorrectLinkState() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()

@@ -3613,10 +3613,9 @@ class GroupRepository(
                     (invite.maxUses <= 0 || invite.useCount < invite.maxUses)
 
                 if (admitAtOnce) {
-                    admitMember(group, senderId, packet.displayName, packet.slug)
-                    GroupMembershipTransitions.recordAutomaticApproval(
-                        groupDao, packet.groupId, senderId, existing != null, clock(), me,
-                    )
+                    val admitted = groupDao.admitLocalOpenInvite(packet.groupId, me, senderId, packet.slug,
+                        packet.displayName, packet.requestedAtMs, clock()) ?: return
+                    admitMember(admitted, senderId, packet.displayName, packet.slug, alreadyAdmitted = true)
                 } else {
                     if (rejoin.staleApprovedMember) {
                         GroupMembershipTransitions.removeStaleMemberForReentry(

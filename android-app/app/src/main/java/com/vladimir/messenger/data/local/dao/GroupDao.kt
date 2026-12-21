@@ -6,6 +6,7 @@ import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupWire
 import com.vladimir.messenger.data.group.GroupRole
 import com.vladimir.messenger.data.group.GroupBlockMutationPolicy
+import com.vladimir.messenger.data.group.JoinRequestReplayPolicy
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -790,6 +791,31 @@ interface GroupDao {
         updateJoinRequestStatus(groupId, nodeId, if (approve) "APPROVED" else "REJECTED", now, actorId)
         return LocalJoinDecision(getGroupById(groupId) ?: group, request)
     }
+
+    /** Admit against a live open invite and reserve one use within the same transaction. */
+    @Transaction
+    suspend fun admitLocalOpenInvite(groupId: String, actorId: String, nodeId: String, slug: String,
+        displayName: String, requestedAtMs: Long, now: Long): GroupEntity? {
+        val group = getGroupById(groupId) ?: return null
+        val actor = getMember(groupId, actorId) ?: return null
+        if (group.isLeft || !GroupAuthority.canInvite(group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned)) return null
+        val member = getMember(groupId, nodeId)
+        if (member != null) return null // Do not reset roles, bans or count a repeated admission.
+        val previous = getJoinRequest(groupId, nodeId)
+        if (previous != null && JoinRequestReplayPolicy.shouldIgnore(previous.status, requestedAtMs, previous.decidedAtMs, false)) return null
+        if (consumeOpenInvite(groupId, slug, now) != 1) return null
+        check(insertMemberIfAbsent(GroupMemberEntity(groupId, nodeId, displayName = displayName,
+            role = GroupRole.MEMBER, joinedAtMs = now)) != -1L) { "member insertion raced" }
+        insertJoinRequest(GroupJoinRequestEntity(groupId, nodeId, displayName = displayName,
+            requestedAtMs = requestedAtMs, status = "APPROVED", decidedAtMs = now, decidedBy = actorId))
+        refreshMemberCount(groupId)
+        return getGroupById(groupId) ?: group
+    }
+
+    @Query("UPDATE group_invites SET useCount = useCount + 1 WHERE groupId = :groupId AND slug = :slug " +
+        "AND revoked = 0 AND requestApproval = 0 AND (expiresAtMs IS NULL OR expiresAtMs > :now) " +
+        "AND (maxUses <= 0 OR useCount < maxUses)")
+    suspend fun consumeOpenInvite(groupId: String, slug: String, now: Long): Int
 
     // ── Ссылки-приглашения ────────────────────────────────────────────────────
     @Query("SELECT * FROM group_invites WHERE groupId = :groupId ORDER BY createdAtMs DESC")

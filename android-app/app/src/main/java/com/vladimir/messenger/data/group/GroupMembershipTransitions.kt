@@ -35,19 +35,6 @@ internal object GroupMembershipTransitions {
         )
     }
 
-    suspend fun recordAutomaticApproval(
-        groupDao: GroupDao,
-        groupId: String,
-        nodeId: String,
-        hadExistingRequest: Boolean,
-        decidedAtMs: Long,
-        decidedBy: String,
-    ) {
-        if (hadExistingRequest) {
-            groupDao.updateJoinRequestStatus(groupId, nodeId, "APPROVED", decidedAtMs, decidedBy)
-        }
-    }
-
     suspend fun sendJoinInfo(
         groupDao: GroupDao,
         group: GroupEntity,
