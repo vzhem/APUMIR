@@ -1975,6 +1975,8 @@
     <string name="ga_invite_direct">вход сразу</string>
     <string name="ga_invite_uses"> • использований: </string>
     <string name="ga_invite_revoked"> • отозвана</string>
+    <string name="ga_invite_expired"> • срок истёк</string>
+    <string name="ga_invite_limit_reached"> • лимит исчерпан</string>
     <string name="fwd_file_missing_line">
 файла нет на этом телефоне</string>
     <string name="fwd_default_chat">чат</string>

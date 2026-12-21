@@ -1858,6 +1858,8 @@ Last attempt failed: %1$s</string>
     <string name="ga_invite_direct">direct join</string>
     <string name="ga_invite_uses"> • uses: </string>
     <string name="ga_invite_revoked"> • revoked</string>
+    <string name="ga_invite_expired"> • expired</string>
+    <string name="ga_invite_limit_reached"> • usage limit reached</string>
     <string name="fwd_file_missing_line">
 The file is not on this phone</string>
     <string name="fwd_default_chat">chat</string>

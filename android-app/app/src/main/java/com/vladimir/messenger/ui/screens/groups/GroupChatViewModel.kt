@@ -249,7 +249,7 @@ class GroupChatViewModel @Inject constructor(
         // Видео и опросы открываются отдельно от остальных вложений.
         val byVideoRank = FeatureRankPolicy.isAllowed(qualified, RankCapability.SEND_VIDEO)
         val byPollRank = FeatureRankPolicy.isAllowed(qualified, RankCapability.CREATE_POLL)
-        val mask = group?.memberPermissions?.takeIf { it != 0L } ?: GroupPermissions.Member.DEFAULT
+        val mask = group?.memberPermissions ?: GroupPermissions.Member.DEFAULT
         val activeActor = group != null && !group.isLeft && me != null && !me.isBanned
         val admin = groupActorIsActiveOwnerOrAdmin(group?.ownerId, me)
         val byGroup = activeActor && (admin || GroupPermissions.has(mask, GroupPermissions.Member.SEND_MEDIA))

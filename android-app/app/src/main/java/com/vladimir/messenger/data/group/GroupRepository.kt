@@ -994,7 +994,7 @@ class GroupRepository(
             isPublic = g.isPublic,
             topicsEnabled = g.topicsEnabled,
             isChannel = g.isChannel,
-            memberPermissions = g.memberPermissions,
+            memberPermissions = GroupPermissions.decodedGroupMemberMask(g.memberPermissions),
             memberCount = g.memberCount,
             unreadCount = g.unreadCount,
             lastMessagePreview = g.lastMessagePreview,
@@ -4289,36 +4289,15 @@ class GroupRepository(
 
     suspend fun revokeInvite(groupId: String, slug: String): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        // Управление ссылками - только текущий владелец или администратор с
-        // правом приглашать. Маска OWNER не заменяет ownerId.
-        if (!GroupAuthority.canManageInvites(group.ownerId, me, member.role, member.permissions, member.isBanned)) {
-            return Result.failure(SecurityException("Ссылками управляют только администраторы"))
-        }
-        groupDao.revokeInvite(slug)
-        return Result.success(Unit)
+        return if (groupDao.manageInvite(groupId, me, slug, delete = false) == 1) Result.success(Unit)
+        else Result.failure(IllegalStateException("Не удалось отозвать ссылку: она недоступна или у вас нет права управления"))
     }
 
-    /**
-     * Убрать ссылку из списка совсем. Отзыв только помечает её недействующей,
-     * а владельцу нужно ещё и очистить список от мертвых строк.
-     */
+    /** Удаляется только уже отозванная ссылка этой группы. */
     suspend fun deleteInvite(groupId: String, slug: String): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupAuthority.canManageInvites(group.ownerId, me, member.role, member.permissions, member.isBanned)) {
-            return Result.failure(SecurityException("Ссылками управляют только администраторы"))
-        }
-        groupDao.deleteInvite(slug)
-        return Result.success(Unit)
+        return if (groupDao.manageInvite(groupId, me, slug, delete = true) == 1) Result.success(Unit)
+        else Result.failure(IllegalStateException("Не удалось удалить ссылку: она не отозвана, недоступна или у вас нет права управления"))
     }
 
     /**
@@ -4484,27 +4463,12 @@ class GroupRepository(
         return Result.success(Unit)
     }
 
-    /** Разрешения для участников — общая политика группы. */
-    suspend fun setMemberPermissions(groupId: String, mask: Long): Result<Unit> {
+    /** Разрешения участников: полная замена или транзакционное изменение одного флага. */
+    suspend fun setMemberPermissions(groupId: String, mask: Long = 0L, flag: Long? = null, enabled: Boolean = false): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        val actor = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        // Смена разрешений участников — это изменение информации о группе,
-        // поэтому требуется право CHANGE_INFO (владелец определяется по ownerId).
-        if (!GroupAuthority.canChangeInfo(
-                group.ownerId, me, actor.role, actor.permissions, 0L, actor.isBanned,
-            )) {
-            return Result.failure(SecurityException("Нет права менять разрешения группы"))
-        }
-        // Только точечный UPDATE. Перезапись строки группы (INSERT OR REPLACE)
-        // удаляет её, а внешний ключ с ON DELETE CASCADE стирает участников,
-        // темы, ссылки и заявки - именно так группа «теряла» темы и владельца.
-        if (!groupDao.changeGroupMemberPermissions(groupId, me, mask)) {
-            return Result.failure(SecurityException("Нет права менять разрешения группы"))
-        }
-        return Result.success(Unit)
+        val changed = if (flag == null) groupDao.changeGroupMemberPermissions(groupId, me, mask)
+            else groupDao.changeGroupMemberPermissionFlag(groupId, me, flag, enabled)
+        return if (changed) Result.success(Unit) else Result.failure(SecurityException("Нет права менять разрешения группы"))
     }
 
     suspend fun setMemberBlocked(groupId: String, nodeId: String, banned: Boolean): Result<Unit> {
@@ -5118,7 +5082,7 @@ class GroupRepository(
      * иначе участники потеряли бы возможность писать.
      */
     private fun effectiveMemberMask(group: GroupEntity): Long =
-        if (group.memberPermissions == 0L) GroupPermissions.Member.DEFAULT else group.memberPermissions
+        GroupPermissions.decodedGroupMemberMask(group.memberPermissions)
 
     /**
      * Принять человека в группу и прислать ему всё, без чего группа у него не

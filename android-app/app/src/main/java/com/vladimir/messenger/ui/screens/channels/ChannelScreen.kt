@@ -464,7 +464,7 @@ fun ChannelScreen(
                             if (total > 0) authorMsgCount = total
                         }
                     }
-                    val baseChannelMask = uiState.channel?.memberPermissions?.takeIf { it != 0L }
+                    val baseChannelMask = uiState.channel?.memberPermissions
                         ?: com.vladimir.messenger.data.group.GroupPermissions.Member.DEFAULT
                     val initialAuthorMask = if (targetMember != null) {
                         com.vladimir.messenger.data.group.GroupPermissions.effectiveMemberPermissions(

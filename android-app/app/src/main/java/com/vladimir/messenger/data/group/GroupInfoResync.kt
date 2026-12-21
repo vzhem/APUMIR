@@ -315,7 +315,7 @@ internal class GroupInfoResync(
         val group = groupDao.getGroupById(groupId) ?: return
         val requester = groupDao.getMember(groupId, requesterId) ?: return
         val actor = groupDao.getMember(groupId, localNodeId) ?: return
-        val memberMask = group.memberPermissions.takeIf { it != 0L } ?: GroupPermissions.Member.DEFAULT
+        val memberMask = GroupPermissions.decodedGroupMemberMask(group.memberPermissions)
         if (group.isLeft ||
             !GroupAuthority.isActiveParticipant(group.ownerId, requesterId, requester.role, requester.isBanned) ||
             !GroupAuthority.isActiveParticipant(group.ownerId, localNodeId, actor.role, actor.isBanned) ||

@@ -10,6 +10,7 @@
 | Документ | Что это | Свежесть |
 |---|---|---|
 | [`APP_DELIVERY_TRACKER.md`](APP_DELIVERY_TRACKER.md) | **Единственный источник истины о состоянии**: что сделано, что ждёт проверки, какой выпуск стабильный | обновляется каждым релизом |
+| [`GROUP_ADMIN_REPAIR_PLAN.md`](GROUP_ADMIN_REPAIR_PLAN.md) | План исправления админки и передачи следующему чату; исходный аудит — `GROUP_ADMIN_AUDIT_SOURCE.txt` | в работе |
 | [`AUDIT_2026-10-26.md`](AUDIT_2026-10-26.md) | Полный аудит кода и приложения: находки P0–P2 и что из них закрыто | 2026-10-26 |
 | [`RELEASE_PUBLICATION_POLICY.md`](RELEASE_PUBLICATION_POLICY.md) | Что можно и нельзя писать в публичном описании выпуска | постоянно |
 | [`RELEASE_LINEAGE_SAFETY.md`](RELEASE_LINEAGE_SAFETY.md) | Как проверяется линия релизов и восстановление | постоянно |

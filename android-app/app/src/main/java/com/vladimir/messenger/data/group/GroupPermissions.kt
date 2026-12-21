@@ -203,6 +203,20 @@ object GroupPermissions {
         return if (visible == 0L) ADMIN_EXPLICIT_ZERO_MASK_FLAG else visible
     }
 
+    // Zero in old group rows means an unspecified policy; distinguish a deliberate empty policy.
+    const val GROUP_MEMBER_EXPLICIT_ZERO_FLAG = 1L shl 28
+
+    fun storedGroupMemberMask(mask: Long): Long {
+        require(mask == (mask and Member.ALL))
+        return if (mask == 0L) GROUP_MEMBER_EXPLICIT_ZERO_FLAG else mask
+    }
+
+    fun decodedGroupMemberMask(stored: Long): Long = when (stored) {
+        0L -> Member.DEFAULT
+        GROUP_MEMBER_EXPLICIT_ZERO_FLAG -> 0L
+        else -> stored and Member.ALL
+    }
+
     /** Признак того, что у участника задана индивидуальная маска ограничений в группе/канале. */
     const val INDIVIDUAL_MEMBER_MASK_FLAG = 1L shl 30
 

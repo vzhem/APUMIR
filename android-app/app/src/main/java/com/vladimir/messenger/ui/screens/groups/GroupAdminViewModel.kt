@@ -16,11 +16,18 @@ import com.vladimir.messenger.data.group.MemberSummary
 import com.vladimir.messenger.data.group.TopicSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import javax.inject.Inject
@@ -89,6 +96,7 @@ class GroupAdminViewModel @Inject constructor(
     val uiState: StateFlow<GroupAdminUiState> = _uiState.asStateFlow()
 
     private var statsJob: Job? = null
+    private val memberPermissionMutex = Mutex()
 
     init {
         observePeerVip()
@@ -128,6 +136,9 @@ class GroupAdminViewModel @Inject constructor(
                 val myMask = me?.permissions ?: 0L
                 val memberMask = summary?.memberPermissions ?: GroupPermissions.Member.DEFAULT
                 val activeActor = summary?.isLeft == false && me != null && !me.isBanned
+                val mayManageInvites = activeActor && GroupAuthority.canManageInvites(
+                    summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
+                )
                 // Владение смотрим вместе с составом: молчание владельца и
                 // право на наследование зависят от моей роли в группе.
                 val ownership = runCatching { groupRepository.ownershipState(groupId) }.getOrNull()
@@ -141,9 +152,9 @@ class GroupAdminViewModel @Inject constructor(
                         canChangeInfo = activeActor && GroupAuthority.canChangeInfo(
                             summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, memberMask, me?.isBanned == true,
                         ),
-                        canManageInvites = activeActor && GroupAuthority.canManageInvites(
-                            summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
-                        ),
+                        canManageInvites = mayManageInvites,
+                        requests = if (mayManageInvites) state.requests else emptyList(),
+                        invites = if (mayManageInvites) state.invites else emptyList(),
                         ownership = ownership,
                         // Берём сохранённую политику группы: раньше здесь всегда
                         // подставлялся DEFAULT, и вкладка «Разрешения» показывала
@@ -172,14 +183,17 @@ class GroupAdminViewModel @Inject constructor(
 
     private fun observeRequests() {
         viewModelScope.launch {
-            groupRepository.observeJoinRequests(groupId).collect { list ->
-                _uiState.update { it.copy(requests = list) }
-                // Заявитель ещё не участник и может отсутствовать в контактах.
-                // WHOIS адресно возвращает аватар; репозиторий ограничивает
-                // частоту запросов. Не задерживаем публикацию списка в UI.
-                list.map { it.nodeId }.distinct().forEach { nodeId ->
-                    if (com.vladimir.messenger.ui.theme.AvatarStore.avatars.value[nodeId].isNullOrBlank()) {
-                        launch { groupRepository.requestIdentity(nodeId) }
+            _uiState.map { it.canManageInvites }.distinctUntilChanged().collectLatest { allowed ->
+                if (!allowed) {
+                    _uiState.update { it.copy(requests = emptyList()) }
+                } else coroutineScope {
+                    groupRepository.observeJoinRequests(groupId).collect { list ->
+                        _uiState.update { if (it.canManageInvites) it.copy(requests = list) else it }
+                        list.map { it.nodeId }.distinct().forEach { nodeId ->
+                            if (_uiState.value.canManageInvites && com.vladimir.messenger.ui.theme.AvatarStore.avatars.value[nodeId].isNullOrBlank()) {
+                                launch { if (_uiState.value.canManageInvites) groupRepository.requestIdentity(nodeId) }
+                            }
+                        }
                     }
                 }
             }
@@ -188,8 +202,14 @@ class GroupAdminViewModel @Inject constructor(
 
     private fun observeInvites() {
         viewModelScope.launch {
-            groupRepository.observeInvites(groupId).collect { list ->
-                _uiState.update { it.copy(invites = list) }
+            _uiState.map { it.canManageInvites }.distinctUntilChanged().collectLatest { allowed ->
+                if (!allowed) {
+                    _uiState.update { it.copy(invites = emptyList()) }
+                } else {
+                    groupRepository.observeInvites(groupId).collect { list ->
+                        _uiState.update { if (it.canManageInvites) it.copy(invites = list) else it }
+                    }
+                }
             }
         }
     }
@@ -297,11 +317,12 @@ class GroupAdminViewModel @Inject constructor(
     }
 
     fun setMemberPermission(flag: Long, enabled: Boolean) {
-        val next = GroupPermissions.withFlag(_uiState.value.memberPermissions, flag, enabled)
-        viewModelScope.launch {
-            groupRepository.setMemberPermissions(groupId, next)
-                .onSuccess { _uiState.update { it.copy(memberPermissions = next) } }
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        // Enter the mutex queue immediately, in click order, before Room or identity lookup suspend.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            memberPermissionMutex.withLock {
+                groupRepository.setMemberPermissions(groupId, flag = flag, enabled = enabled)
+                    .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            }
         }
     }
 

@@ -410,7 +410,7 @@ fun GroupChatScreen(
                 if (total > 0) authorMsgCount = total
             }
         }
-        val baseGroupMask = uiState.group?.memberPermissions?.takeIf { it != 0L }
+        val baseGroupMask = uiState.group?.memberPermissions
             ?: com.vladimir.messenger.data.group.GroupPermissions.Member.DEFAULT
         val initialAuthorMask = if (targetMember != null) {
             com.vladimir.messenger.data.group.GroupPermissions.effectiveMemberPermissions(

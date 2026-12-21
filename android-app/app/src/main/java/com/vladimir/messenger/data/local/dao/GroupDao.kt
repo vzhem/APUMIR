@@ -243,7 +243,23 @@ interface GroupDao {
         if (group.isLeft || !GroupAuthority.canChangeInfo(
                 group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned,
             )) return false
-        updateGroupMemberPermissions(groupId, mask and GroupPermissions.Member.ALL)
+        if (mask != (mask and GroupPermissions.Member.ALL)) return false
+        updateGroupMemberPermissions(groupId, GroupPermissions.storedGroupMemberMask(mask))
+        return true
+    }
+
+    /** Read and edit one flag inside the same Room transaction. */
+    @Transaction
+    suspend fun changeGroupMemberPermissionFlag(groupId: String, actorId: String, flag: Long, enabled: Boolean): Boolean {
+        if (flag == 0L || (flag and (flag - 1)) != 0L || (flag and GroupPermissions.Member.ALL) != flag) return false
+        val group = getGroupById(groupId) ?: return false
+        val actor = getMember(groupId, actorId) ?: return false
+        if (group.isLeft || !GroupAuthority.canChangeInfo(
+                group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned,
+            )) return false
+        val current = GroupPermissions.decodedGroupMemberMask(group.memberPermissions)
+        val next = GroupPermissions.withFlag(current, flag, enabled)
+        updateGroupMemberPermissions(groupId, GroupPermissions.storedGroupMemberMask(next))
         return true
     }
 
@@ -700,12 +716,22 @@ interface GroupDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertInvite(invite: GroupInviteEntity)
 
-    @Query("UPDATE group_invites SET revoked = 1 WHERE slug = :slug")
-    suspend fun revokeInvite(slug: String)
+    @Query("UPDATE group_invites SET revoked = 1 WHERE groupId = :groupId AND slug = :slug AND revoked = 0")
+    suspend fun markInviteRevoked(groupId: String, slug: String): Int
 
-    /** Совсем убрать ссылку из списка: отозванная уже никого не пускает. */
-    @Query("DELETE FROM group_invites WHERE slug = :slug")
-    suspend fun deleteInvite(slug: String)
+    @Query("DELETE FROM group_invites WHERE groupId = :groupId AND slug = :slug AND revoked = 1")
+    suspend fun deleteRevokedInvite(groupId: String, slug: String): Int
+
+    /** Recheck group membership, authority and link scope in the same transaction as the mutation. */
+    @Transaction
+    suspend fun manageInvite(groupId: String, actorId: String, slug: String, delete: Boolean): Int {
+        val group = getGroupById(groupId) ?: return 0
+        val actor = getMember(groupId, actorId) ?: return 0
+        if (group.isLeft || !GroupAuthority.canManageInvites(
+                group.ownerId, actorId, actor.role, actor.permissions, actor.isBanned,
+            )) return 0
+        return if (delete) deleteRevokedInvite(groupId, slug) else markInviteRevoked(groupId, slug)
+    }
 
     @Query("UPDATE group_invites SET useCount = useCount + 1 WHERE slug = :slug")
     suspend fun registerInviteUse(slug: String)
