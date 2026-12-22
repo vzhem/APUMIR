@@ -1,6 +1,9 @@
 package com.vladimir.messenger.service
 
+import android.app.NotificationManager
+import android.app.Service
 import android.content.Context
+import android.util.Log
 import com.vladimir.messenger.data.notification.ServiceStatusNotifications
 
 /**
@@ -29,3 +32,26 @@ fun statusPillStartText(action: String?, currentText: String): String =
     } else {
         "Подключение..."
     }
+
+/**
+ * Запасное скрытие плашки (владелец 2026-12-22: «не показывало», «сразу сделай
+ * запасной вариант скрытия»). Скрытый канал прячет плашку на обычных Android,
+ * но отдельные прошивки принудительно показывают уведомления foreground-служб.
+ * Поэтому после `startForeground` (его требует система) служба сразу снимает
+ * foreground-статус и убирает уведомление: плашки нет ни на какой прошивке.
+ *
+ * Служба продолжает работать как обычная: её поднимают будильник
+ * EmergencyKeepAlive, FCM-пуш, START_STICKY и штатные перезапуски (reconnect).
+ * Включённый в настройках показ плашки возвращает foreground-статус — см.
+ * [ServiceStatusNotifications.ACTION_REFRESH_STATUS_NOTIFICATION].
+ */
+fun detachIfHidden(service: Service, notificationId: Int) {
+    if (!ServiceStatusNotifications.isHidden(service)) return
+    try {
+        service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
+    } catch (e: Exception) {
+        Log.w("StatusPill", "stopForeground failed", e)
+    }
+    val manager = service.getSystemService(NotificationManager::class.java)
+    manager?.cancel(notificationId)
+}

@@ -1398,7 +1398,7 @@
     <string name="notification_alert_sound">Sound</string>
     <string name="notification_alert_vibrate">Vibration</string>
     <string name="service_notification_title">“Online” service notification</string>
-    <string name="service_notification_subtitle">The persistent background-connection pill. Hide it if it gets in the way: messaging and alerts keep working.</string>
+    <string name="service_notification_subtitle">Off by default: the pill stays hidden while messaging and alerts work as usual. Turn it on to see the connection state.</string>
     <string name="notification_channel_both">sound and vibration</string>
     <string name="notification_channel_sound">sound only</string>
     <string name="notification_channel_vibrate">vibration only</string>

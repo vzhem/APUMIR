@@ -25,6 +25,13 @@ import com.vladimir.messenger.service.CoreServerService
  * возвращает старые настройки — поэтому каналов два, как уже сделано для
  * звука/вибрации ([NotificationAlertChannels]): видимый и скрытый, а плашка
  * выводится на нужный по текущему выбору.
+ *
+ * Запасной вариант (владелец 2026-12-22: «сразу сделай запасной вариант
+ * скрытия»): отдельные прошивки принудительно показывают уведомления
+ * foreground-служб даже на скрытом канале. Поэтому скрытие доводит дело до
+ * конца и снаружи канала — см. `detachIfHidden` в `service/StatusPillStartText.kt`:
+ * служба сразу снимает foreground-статус и убирает уведомление. Держит её
+ * будильник EmergencyKeepAlive, FCM-пуш, START_STICKY и штатные перезапуски.
  */
 object ServiceStatusNotifications {
     private const val TAG = "ServiceStatusNotif"
@@ -42,10 +49,17 @@ object ServiceStatusNotifications {
     const val ACTION_REFRESH_STATUS_NOTIFICATION =
         "com.vladimir.messenger.action.REFRESH_STATUS_NOTIFICATION"
 
-    /** Плашка скрыта (переключатель показа в настройках выключен). */
+    /**
+     * Плашка скрыта (переключатель показа в настройках выключен).
+     *
+     * По умолчанию — СКРЫТА (владелец 2026-12-22: «сделай чтобы это уведомление
+     * было по умолчанию выключено и не показывало»): пока человек сам не включил
+     * показ, плашки в шторке нет. Явный выбор (включить/выключить) хранится и
+     * переживает перезапуски.
+     */
     fun isHidden(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_HIDDEN, false)
+            .getBoolean(KEY_HIDDEN, true)
 
     /** Канал, на котором плашка выводится по текущему выбору. */
     fun channelId(context: Context): String =

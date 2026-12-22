@@ -727,6 +727,7 @@ class CoreServerService : Service() {
             // невнятной ошибкой; выходим сами, будильник поднимет позже.
             return START_NOT_STICKY
         }
+        detachIfHidden(this, NOTIFICATION_ID)
 
         // Никогда не создаём native engine до завершения онбординга. Сервис
         // может быть поднят будильником или старым APK, пока prefs ещё не
@@ -2948,9 +2949,8 @@ class CoreServerService : Service() {
     @Synchronized private fun updateNotification(status: String) {
         if (status == lastNotificationText) return
         lastNotificationText = status
-        val notification = buildNotification(status)
         val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, notification)
+        if (!com.vladimir.messenger.data.notification.ServiceStatusNotifications.isHidden(this)) manager.notify(NOTIFICATION_ID, buildNotification(status))
     }
 
     companion object {

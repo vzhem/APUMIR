@@ -44,6 +44,16 @@ class ServiceStatusNotificationsInstrumentedTest {
         assertEquals(NotificationManager.IMPORTANCE_NONE, hidden.importance)
     }
 
+    @Test fun hiddenByDefaultUntilTheOwnerTurnsItOn() {
+        // Владелец 2026-12-22: «было по умолчанию выключено и не показывало».
+        prefs.edit().remove("hide_service_status_notification").commit()
+        assertEquals(true, ServiceStatusNotifications.isHidden(context))
+        assertEquals(
+            ServiceStatusNotifications.HIDDEN_CHANNEL_ID,
+            ServiceStatusNotifications.channelId(context),
+        )
+    }
+
     @Test fun switchMovesPillToHiddenChannelAndBack() {
         prefs.edit().putBoolean("hide_service_status_notification", false).commit()
         assertEquals(
