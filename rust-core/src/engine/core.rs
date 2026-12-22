@@ -3538,14 +3538,13 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                         // доставку (presence и так будит её сразу), но убирают холостой
                         // штурм брокера.
                         if let Some((last_sent, attempts)) = published_own_in_generation.get(&message_id) {
-                            let min_delay_secs = match *attempts {
-                                0 => 0,
-                                1 => 30,
-                                2 => 60,
-                                3 => 120,
-                                4 => 300,
-                                _ => 1_800,
-                            };
+                            // Пауза растёт с числом безответных повторов
+                            // (30 сек → 30 мин → час → 6 часов): давний
+                            // офлайн-пир не должен кормить очередь публикациями
+                            // каждые полчаса до конца TTL — владелец 2026-12-22,
+                            // «меньше запросов — меньше очередей».
+                            let min_delay_secs =
+                                super::mqtt_cadence::own_republish_delay_secs(*attempts);
                             if last_sent.elapsed() < std::time::Duration::from_secs(min_delay_secs) {
                                 continue;
                             }

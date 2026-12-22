@@ -26,6 +26,30 @@ pub(super) fn own_reoffer_interval_secs(fail_streak: u32) -> u64 {
     }
 }
 
+/// Пауза между повторами ОДНОГО своего недоставленного сообщения, в секундах.
+///
+/// Владелец 2026-12-22: «уменьшение количества запросов только сделает лучше
+/// тем, что не будет очередей». Раньше после пятой попытки повтор шёл каждые
+/// полчаса до конца недельного TTL: триста сообщений живого собеседника без
+/// приложения кормили очередь сотнями публикаций в сутки, а старейшее своё
+/// висело «5 дней 19 часов» в очереди. Пока собеседник молчит, повторы
+/// разбавляются (полчаса → час → шесть часов). Ничего не теряется: доставка
+/// всё равно случается по presence и из durable-копии, а в очереди сообщение
+/// лежит до квитанции независимо от частоты напоминаний.
+#[must_use]
+pub(super) fn own_republish_delay_secs(attempts: u32) -> u64 {
+    match attempts {
+        0 => 0,
+        1 => 30,
+        2 => 60,
+        3 => 120,
+        4 => 300,
+        5..=9 => 1_800,
+        10..=23 => 3_600,
+        _ => 21_600,
+    }
+}
+
 pub(super) struct MqttCadence {
     last_presence: Instant,
     last_gossip: Instant,
@@ -70,6 +94,34 @@ mod tests {
         assert!(!cadence.take_gossip(start + Duration::from_secs(299)));
         assert!(cadence.take_gossip(start + GOSSIP_INTERVAL));
         assert!(!cadence.take_gossip(start + GOSSIP_INTERVAL));
+    }
+
+    #[test]
+    fn stale_own_messages_republish_rarely_so_queues_do_not_pile_up() {
+        // Владелец 2026-12-22: меньше запросов — меньше очередей. Ранняя
+        // стадия остаётся резвой (юзер ничего не замечает), а давний
+        // офлайн-пир не кормит очередь повторами каждые полчаса до конца TTL.
+        assert_eq!(own_republish_delay_secs(0), 0);
+        assert_eq!(own_republish_delay_secs(1), 30);
+        assert_eq!(own_republish_delay_secs(2), 60);
+        assert_eq!(own_republish_delay_secs(3), 120);
+        assert_eq!(own_republish_delay_secs(4), 300);
+        assert_eq!(own_republish_delay_secs(5), 1_800);
+        assert_eq!(own_republish_delay_secs(9), 1_800);
+        assert_eq!(own_republish_delay_secs(10), 3_600);
+        assert_eq!(own_republish_delay_secs(23), 3_600);
+        assert_eq!(own_republish_delay_secs(24), 21_600);
+        assert_eq!(own_republish_delay_secs(u32::MAX), 21_600);
+        let mut previous = 0;
+        for attempts in 0..512 {
+            let delay = own_republish_delay_secs(attempts);
+            assert!(delay >= previous, "пауза не должна убывать: {attempts}");
+            assert!(
+                delay <= 21_600,
+                "пауза не должна превышать потолок: {attempts}"
+            );
+            previous = delay;
+        }
     }
 
     #[test]
