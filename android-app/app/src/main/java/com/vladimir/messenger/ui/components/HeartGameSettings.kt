@@ -119,7 +119,11 @@ fun HeartGameHeaderStatus(modifier: Modifier = Modifier, onClick: (() -> Unit)? 
 }
 
 @Composable
-fun HeartGameSettings(onOpenRanks: (() -> Unit)? = null) {
+fun HeartGameSettings(
+    onOpenRanks: (() -> Unit)? = null,
+    /** Перейти в личную переписку из карточки участника таблицы лидеров. */
+    onOpenChat: ((chatId: String, contactName: String, contactId: String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val revision by HeartGameStore.revision.collectAsStateWithLifecycle()
     val ready by com.vladimir.messenger.service.CoreStatus.ready.collectAsStateWithLifecycle()
@@ -229,7 +233,7 @@ fun HeartGameSettings(onOpenRanks: (() -> Unit)? = null) {
         }
         ApuTextAction(label = stringResource(R.string.heart_game_leaders), onClick = { showBoard = true })
     }
-    if (showBoard) HeartGameLeaderboardDialog(id) { showBoard = false }
+    if (showBoard) HeartGameLeaderboardDialog(id, onOpenChat = onOpenChat) { showBoard = false }
 }
 
 @Composable
@@ -354,7 +358,6 @@ fun HeartGameLeaderboardDialog(
         HeartGamePeerProfileCard(
             entry = entry,
             isMe = entry.keyId == ownKey,
-            knownContact = boardContacts[entry.nodeId.trim().lowercase()],
             onOpenChat = onOpenChat?.let { navigate ->
                 { chatId: String, contactName: String, contactId: String ->
                     profilePeer = null
@@ -384,7 +387,6 @@ fun HeartGameLeaderboardDialog(
 private fun HeartGamePeerProfileCard(
     entry: HeartGameWire.Entry,
     isMe: Boolean,
-    knownContact: com.vladimir.messenger.domain.model.Contact?,
     onOpenChat: ((chatId: String, contactName: String, contactId: String) -> Unit)?,
     onAddContact: ((peerId: String, peerName: String) -> Unit)?,
     onDismiss: () -> Unit,
@@ -413,9 +415,9 @@ private fun HeartGamePeerProfileCard(
     PeerProfileSheet(
         name = entry.name,
         contactId = nodeId,
-        // Присутствие строка таблицы не знает: у знакомых берём адресную
-        // книгу, у посторонних — как в карточке из групп («в сети»).
-        isOnline = knownContact?.isOnline ?: true,
+        // Настоящее присутствие: то, что телефон знает (владелец 2026-12-22:
+        // «показывает что он в сети хотя он не в сети»).
+        isOnline = rememberPeerOnline(context, nodeId),
         isContact = nodeId in contactIds,
         heartCount = heartCount,
         heartMine = heartMine,

@@ -710,6 +710,9 @@ fun MessengerNavGraph(
                 onSupportClick = { navController.navigate(Screen.Support.route) },
                 onFeedbackClick = { navController.navigate(Screen.Feedback.route) },
                 onFoldersClick = { navController.navigate(Screen.ChatFolders.route) },
+                onOpenChat = { chatId, contactName, contactId ->
+                    navController.navigate(Screen.ChatDetail.createRoute(chatId, contactName, contactId))
+                },
             )
         }
 
@@ -726,6 +729,9 @@ fun MessengerNavGraph(
                     ApuMainTabBar(ApuTab.Profile, mainTabActions(navController))
                 },
                 showProfile = true,
+                onOpenChat = { chatId, contactName, contactId ->
+                    navController.navigate(Screen.ChatDetail.createRoute(chatId, contactName, contactId))
+                },
                 onBackClick = { navController.popBackStack() },
                 onSupportClick = { navController.navigate(Screen.Support.route) },
                 onFeedbackClick = { navController.navigate(Screen.Feedback.route) },

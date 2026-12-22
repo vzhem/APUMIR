@@ -129,6 +129,8 @@ import com.vladimir.messenger.ui.components.ApuPremiumSwitch
 @Composable
 fun SettingsScreen(
     onBackClick: () -> Unit,
+    /** Перейти в личную переписку из карточки участника таблицы лидеров. */
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
     onShareProfileClick: () -> Unit = {},
     onMtProxyClick: () -> Unit = {},
     onRankBenefitsClick: () -> Unit = {},
@@ -1334,7 +1336,7 @@ private fun SettingsTabContent(
             if (section == SettingsSection.Hearts) {
             item {
                 SettingsCard {
-                    com.vladimir.messenger.ui.components.HeartGameSettings(onOpenRanks = onRankBenefits)
+                    com.vladimir.messenger.ui.components.HeartGameSettings(onOpenRanks = onRankBenefits, onOpenChat = onOpenChat)
                     ApuSettingsDivider()
                     SettingsItem(
                         icon = Icons.Default.EmojiEvents,
