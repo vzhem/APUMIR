@@ -123,6 +123,8 @@ fun HeartGameSettings(
     onOpenRanks: (() -> Unit)? = null,
     /** Перейти в личную переписку из карточки участника таблицы лидеров. */
     onOpenChat: ((chatId: String, contactName: String, contactId: String) -> Unit)? = null,
+    /** Добавить участника в друзья из карточки (где есть навигация). */
+    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val revision by HeartGameStore.revision.collectAsStateWithLifecycle()
@@ -233,7 +235,7 @@ fun HeartGameSettings(
         }
         ApuTextAction(label = stringResource(R.string.heart_game_leaders), onClick = { showBoard = true })
     }
-    if (showBoard) HeartGameLeaderboardDialog(id, onOpenChat = onOpenChat) { showBoard = false }
+    if (showBoard) HeartGameLeaderboardDialog(id, onOpenChat = onOpenChat, onAddContact = onAddContact) { showBoard = false }
 }
 
 @Composable

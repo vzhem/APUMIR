@@ -131,6 +131,8 @@ fun SettingsScreen(
     onBackClick: () -> Unit,
     /** Перейти в личную переписку из карточки участника таблицы лидеров. */
     onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
+    /** Добавить участника в друзья из карточки таблицы лидеров. */
+    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
     onShareProfileClick: () -> Unit = {},
     onMtProxyClick: () -> Unit = {},
     onRankBenefitsClick: () -> Unit = {},
@@ -239,6 +241,7 @@ fun SettingsScreen(
                     onProfileClick = onProfileClick,
                     onRankBenefits = onRankBenefitsClick,
                     onOpenChat = onOpenChat,
+                    onAddContact = onAddContact,
                     onSupportClick = onSupportClick,
                     onFeedbackClick = onFeedbackClick,
                 )
@@ -712,6 +715,8 @@ private fun SettingsTabContent(
     onRankBenefits: () -> Unit = {},
     /** Перейти в личную переписку из карточки участника таблицы лидеров. */
     onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
+    /** Добавить участника в друзья из карточки таблицы лидеров. */
+    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
     /** Раунд 219: «Поддержать разработчика» (черновик). */
     onSupportClick: () -> Unit = {},
     /** «Написать разработчику»: открывает экран обратной связи. */
@@ -1339,7 +1344,7 @@ private fun SettingsTabContent(
             if (section == SettingsSection.Hearts) {
             item {
                 SettingsCard {
-                    com.vladimir.messenger.ui.components.HeartGameSettings(onOpenRanks = onRankBenefits, onOpenChat = onOpenChat)
+                    com.vladimir.messenger.ui.components.HeartGameSettings(onOpenRanks = onRankBenefits, onOpenChat = onOpenChat, onAddContact = onAddContact)
                     ApuSettingsDivider()
                     SettingsItem(
                         icon = Icons.Default.EmojiEvents,
