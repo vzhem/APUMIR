@@ -5412,7 +5412,7 @@ class GroupRepository(
             currentNodeId = me,
             newcomer = newcomer,
             adminsChanged = adminsChanged,
-            changedId = changedId,
+            changedId = changedId, group = group,
             broadcast = { id, envelope ->
                 broadcast(id, envelope, excludeSelf = true)
                 Unit

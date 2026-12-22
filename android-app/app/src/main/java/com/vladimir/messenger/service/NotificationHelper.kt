@@ -70,7 +70,14 @@ class NotificationHelper @Inject constructor(
     ): IncomingNotificationPost {
         if (messageId != null && com.vladimir.messenger.data.schedule.DeferredInboxStore.isCancelled(context, senderId, messageId)) return IncomingNotificationPost.SUPPRESSED
         val messageText = com.vladimir.messenger.util.QuietMessage.strip(rawText)
-        val silent = quiet || com.vladimir.messenger.util.QuietMessage.isQuiet(rawText)
+        // Владелец 2026-12-22: «от SERVER21 приходит уведомление о
+        // непрочитанном сообщении уже седьмой раз». Старая версия пересылает
+        // одно и то же сообщение новыми конвертами - каждая копия звенела как
+        // новая. Повтор того же текста обновляет плашку БЕЗ звука (см.
+        // RecentMessageAlerts): строка и счётчик непрочитанных не страдают.
+        val repeatAlert = messageText.isNotBlank() &&
+            !com.vladimir.messenger.data.notification.RecentMessageAlerts.isNew(context, chatId, senderId, messageText)
+        val silent = quiet || com.vladimir.messenger.util.QuietMessage.isQuiet(rawText) || repeatAlert
         android.util.Log.d("NotificationHelper", "showMessageNotification called: chatId=$chatId, senderId=${senderId.take(16)}, isIncoming=$isIncoming")
         if (!isIncoming) {
             android.util.Log.d("NotificationHelper", "Skipping notification (outgoing message)")

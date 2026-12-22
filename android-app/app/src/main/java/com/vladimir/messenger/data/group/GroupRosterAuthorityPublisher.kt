@@ -1,5 +1,6 @@
 package com.vladimir.messenger.data.group
 
+import com.vladimir.messenger.data.local.entity.GroupEntity
 import com.vladimir.messenger.data.local.entity.GroupMemberEntity
 
 /** Send only the authority-controlled role/mask rows that changed or are owner-authored. */
@@ -13,7 +14,15 @@ internal suspend fun publishGroupAuthorityRoster(
     changedId: String?,
     broadcast: suspend (groupId: String, envelope: String) -> Unit,
     deliver: suspend (groupId: String, envelope: String, recipient: String) -> Unit,
+    group: GroupEntity? = null,
 ) {
+    // Владелец 2026-12-22: новичок видит SOS-кнопку, хотя она выключена.
+    // Досылка снимка настроек новичку идёт ПОЛЮБОМУ (до ранних return ниже):
+    // запрос ростера приходит после durable-членства - здесь чинятся и гонка
+    // «настройки раньше решения о приёме», и их полная потеря.
+    if (group != null && !newcomer.isNullOrBlank() && newcomer != currentNodeId) {
+        deliverGroupSettingsSnapshot(groupId, group, newcomer, deliver)
+    }
     val roles = members.filter {
         !it.isBanned && (it.nodeId == changedId || (owner && it.role == GroupRole.ADMIN))
     }.filter { it.role != GroupRole.OWNER }.mapNotNull {
