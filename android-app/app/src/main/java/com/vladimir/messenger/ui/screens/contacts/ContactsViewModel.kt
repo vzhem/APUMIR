@@ -122,8 +122,14 @@ class ContactsViewModel @Inject constructor(
      * `contacts`, поэтому подписываемся на обе таблицы и соединяем их по
      * contactId. Имя и online-статус по-прежнему берём из контакта: это
      * адресная книга пользователя.
+     *
+     * null = база ещё не ответила (состояние загрузки). Прежний
+     * `initialValue = emptyList()` неотличим от пустой книги: на вкладке
+     * «Контакты» на секунду мигал экран «добавить контакт» с пустым списком
+     * (замена владельца 2026-12-21). Экран показывает пустое состояние только
+     * после первого настоящего ответа базы.
      */
-    val contactChatRows: StateFlow<List<ContactChatRow>> = combine(
+    val contactChatRows: StateFlow<List<ContactChatRow>?> = combine(
         contacts,
         chatRepository.observeChats(),
     ) { contacts, chats ->
@@ -133,7 +139,7 @@ class ContactsViewModel @Inject constructor(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
+            initialValue = null,
         )
 
     init {
@@ -142,7 +148,7 @@ class ContactsViewModel @Inject constructor(
         // адресно (дальше ограничитель в самом отправителе: раз в сутки).
         viewModelScope.launch {
             contactChatRows.collect { rows ->
-                for (row in rows) {
+                for (row in rows.orEmpty()) {
                     val node = com.vladimir.messenger.data.rank.RankWire
                         .canonicalNodeId(row.chat.contactId) ?: continue
                     runCatching {
@@ -156,17 +162,17 @@ class ContactsViewModel @Inject constructor(
     }
 
     /** Ready, sorted address-book rows; filtering by a search phrase stays in the screen. */
-    val sortedContactChatRows: StateFlow<List<ContactChatRow>> = combine(
+    val sortedContactChatRows: StateFlow<List<ContactChatRow>?> = combine(
         contactChatRows,
         sortOrder,
     ) { rows, order ->
-        sortContactChatRows(rows, order)
+        rows?.let { sortContactChatRows(it, order) }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
+            initialValue = null,
         )
 
     /**

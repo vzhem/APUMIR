@@ -56,6 +56,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.clip
 import com.vladimir.messenger.ui.components.ApuPremiumContentButton
+import com.vladimir.messenger.ui.components.ApuPremiumSpinner
 import com.vladimir.messenger.ui.components.ApuPremiumCheckbox
 import com.vladimir.messenger.ui.components.DiagnosticsActionStyle
 
@@ -131,10 +132,19 @@ fun ContactsScreen(
                 ApuTextAction(label = stringResource(R.string.contacts_vip_clear), onClick = { vipOnly = false },
                     modifier = Modifier.padding(horizontal = 12.dp))
             }
-            val shown = remember(contactChatRows, query, vipOnly, vipPeerIds) {
-                filterContacts(contactChatRows, query, vipOnly, vipPeerIds)
+            val rows = contactChatRows
+            val shown = remember(rows, query, vipOnly, vipPeerIds) {
+                filterContacts(rows.orEmpty(), query, vipOnly, vipPeerIds)
             }
-            if (shown.isEmpty() && contactChatRows.isNotEmpty()) {
+            if (rows == null) {
+                // База ещё не ответила: пустое состояние НЕ показываем — иначе
+                // на вкладке «Контакты» на секунду мигает экран «добавить
+                // контакт» с пустым списком (замена владельца 2026-12-21).
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ApuPremiumSpinner(modifier = Modifier.size(36.dp))
+                }
+            }
+            if (rows != null && shown.isEmpty() && rows.isNotEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     // Раунд 48: подсказка в пузыре HintBubble - на обоях и в
                     // ночной теме голый текст не читался.
@@ -149,7 +159,7 @@ fun ContactsScreen(
                     }
                 }
             }
-        if (contactChatRows.isEmpty()) {
+        if (rows != null && rows.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -189,7 +199,7 @@ fun ContactsScreen(
                     }
                 }
             }
-        } else {
+        } else if (rows != null) {
             // Бегунок справа: в длинном списке видно, где мы находимся.
             val scrollState = rememberLazyListState()
             Box(modifier = Modifier.fillMaxSize()) {
