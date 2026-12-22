@@ -238,6 +238,7 @@ fun SettingsScreen(
                     onProfileBackupClick = onProfileBackupClick,
                     onProfileClick = onProfileClick,
                     onRankBenefits = onRankBenefitsClick,
+                    onOpenChat = onOpenChat,
                     onSupportClick = onSupportClick,
                     onFeedbackClick = onFeedbackClick,
                 )
@@ -709,6 +710,8 @@ private fun SettingsTabContent(
     onProfileBackupClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     onRankBenefits: () -> Unit = {},
+    /** Перейти в личную переписку из карточки участника таблицы лидеров. */
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
     /** Раунд 219: «Поддержать разработчика» (черновик). */
     onSupportClick: () -> Unit = {},
     /** «Написать разработчику»: открывает экран обратной связи. */
