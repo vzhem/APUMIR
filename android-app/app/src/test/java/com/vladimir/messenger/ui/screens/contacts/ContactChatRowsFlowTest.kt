@@ -83,7 +83,8 @@ class ContactChatRowsFlowTest {
         chats.emit(emptyList())
         advanceUntilIdle()
         // Настоящая пустая книга — единственная пустая эмиссия.
-        assertEquals(listOf(emptyList()), seen.map { it.orEmpty() })
+        assertEquals(1, seen.size)
+        assertTrue(seen.single()!!.isEmpty())
         job.cancel()
     }
 }
