@@ -251,7 +251,15 @@ class GroupAuthorityDaoTest {
             GroupWire.RosterEntry("a", "Чужое имя", GroupRole.MEMBER),
             GroupWire.RosterEntry("m", "", GroupRole.ADMIN, GroupPermissions.Admin.ALL),
         ), 1)
-        assertEquals(before, rows)
+        // Чужой roster не пишет роли и маски: все строки прежние, кроме
+        // устаревшей OWNER-метки двойника - её чинит инвариант владельца
+        // (владелец ровно один, см. normalizeOwnerRows).
+        assertEquals(before - "stale-owner", rows - "stale-owner")
+        assertEquals(
+            GroupMemberEntity("g", "stale-owner", role = GroupOwnership.FORMER_OWNER_ROLE,
+                permissions = GroupPermissions.Admin.ALL),
+            rows["stale-owner"],
+        )
     }
 
     @Test fun explicitRevocationAndDemotionSurviveLegacyRows() = runBlocking {
