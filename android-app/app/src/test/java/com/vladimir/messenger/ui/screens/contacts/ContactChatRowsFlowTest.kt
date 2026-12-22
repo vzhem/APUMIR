@@ -2,7 +2,8 @@ package com.vladimir.messenger.ui.screens.contacts
 
 import com.vladimir.messenger.domain.model.Chat
 import com.vladimir.messenger.domain.model.Contact
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -15,6 +16,9 @@ import org.junit.Test
  * осталось»): пустое состояние «Добавить контакт» не должно появляться раньше,
  * чем ответят ОБЕ таблицы. Прежний источник контактов был StateFlow-заглушкой
  * `emptyList()`, и первая эмиссия «пустая книга» обгоняла ответ Room.
+ *
+ * Источники здесь — подлинно холодные потоки (как запросы Room): значение
+ * появляется только после «ответа базы».
  */
 class ContactChatRowsFlowTest {
     private val contact = Contact(id = "pk_alice", displayName = "Алиса")
@@ -28,40 +32,48 @@ class ContactChatRowsFlowTest {
 
     @Test
     fun noRowsUntilBothDatabasesAnswer() = runTest {
-        val contacts = MutableSharedFlow<List<Contact>>()
-        val chats = MutableSharedFlow<List<Chat>>()
+        val contactsReady = CompletableDeferred<Unit>()
+        val chatsReady = CompletableDeferred<Unit>()
         val seen = mutableListOf<List<ContactChatRow>?>()
         val job = launch {
-            contactChatRowsFlow(contacts, chats).collect { seen += it }
+            contactChatRowsFlow(
+                flow { contactsReady.await(); emit(listOf(contact)) },
+                flow { chatsReady.await(); emit(listOf(chat)) },
+            ).collect { seen += it }
         }
+        advanceUntilIdle()
 
         // Первой ответила таблица контактов — строк ещё нет: экран держит
         // спиннер, а не пустое состояние с кнопкой «Добавить контакт».
-        contacts.emit(listOf(contact))
+        contactsReady.complete(Unit)
         advanceUntilIdle()
         assertTrue("строки не должны появляться до ответа chats", seen.isEmpty())
 
-        chats.emit(listOf(chat))
+        chatsReady.complete(Unit)
         advanceUntilIdle()
-        assertEquals(listOf("pk_alice"), seen.single()!!.map { it.contact.id })
+        assertEquals(listOf("pk_alice"), seen.single().orEmpty().map { it.contact.id })
         assertEquals("Привет!", seen.single()!!.single().chat.lastMessage)
         job.cancel()
     }
 
     @Test
     fun symmetricCaseChatsMayAnswerFirst() = runTest {
-        val contacts = MutableSharedFlow<List<Contact>>()
-        val chats = MutableSharedFlow<List<Chat>>()
+        val contactsReady = CompletableDeferred<Unit>()
+        val chatsReady = CompletableDeferred<Unit>()
         val seen = mutableListOf<List<ContactChatRow>?>()
         val job = launch {
-            contactChatRowsFlow(contacts, chats).collect { seen += it }
+            contactChatRowsFlow(
+                flow { contactsReady.await(); emit(listOf(contact)) },
+                flow { chatsReady.await(); emit(listOf(chat)) },
+            ).collect { seen += it }
         }
+        advanceUntilIdle()
 
-        chats.emit(listOf(chat))
+        chatsReady.complete(Unit)
         advanceUntilIdle()
         assertTrue("строки не должны появляться до ответа contacts", seen.isEmpty())
 
-        contacts.emit(listOf(contact))
+        contactsReady.complete(Unit)
         advanceUntilIdle()
         assertEquals(1, seen.size)
         job.cancel()
@@ -69,18 +81,22 @@ class ContactChatRowsFlowTest {
 
     @Test
     fun genuinelyEmptyBookEmptiesOnlyAfterBothAnswered() = runTest {
-        val contacts = MutableSharedFlow<List<Contact>>()
-        val chats = MutableSharedFlow<List<Chat>>()
+        val contactsReady = CompletableDeferred<Unit>()
+        val chatsReady = CompletableDeferred<Unit>()
         val seen = mutableListOf<List<ContactChatRow>?>()
         val job = launch {
-            contactChatRowsFlow(contacts, chats).collect { seen += it }
+            contactChatRowsFlow(
+                flow { contactsReady.await(); emit(emptyList()) },
+                flow { chatsReady.await(); emit(emptyList()) },
+            ).collect { seen += it }
         }
+        advanceUntilIdle()
 
-        contacts.emit(emptyList())
+        contactsReady.complete(Unit)
         advanceUntilIdle()
         assertTrue("пустая книга не должна показываться до ответа chats", seen.isEmpty())
 
-        chats.emit(emptyList())
+        chatsReady.complete(Unit)
         advanceUntilIdle()
         // Настоящая пустая книга — единственная пустая эмиссия.
         assertEquals(1, seen.size)
