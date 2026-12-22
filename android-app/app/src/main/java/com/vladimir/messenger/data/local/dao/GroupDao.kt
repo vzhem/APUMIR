@@ -68,7 +68,25 @@ interface GroupDao {
         }
         updateMemberRole(groupId, next, GroupRole.OWNER, GroupPermissions.Admin.ALL)
         updateGroupOwner(groupId, next)
+        normalizeOwnerRows(groupId, next)
         return true
+    }
+
+    /**
+     * Инвариант владельца: метка OWNER живёт только у строки текущего
+     * владельца (ownerId). Двойники - бывший владелец, чей `own`-пакет не
+     * дошёл или пришёл в гонке с roster, - становятся ADMIN со всеми правами:
+     * так задумано для бывшего владельца (владелец, 2026-12-22: «server67
+     * передал права владельца server1, но в группе отмечается два владельца»).
+     */
+    @Transaction
+    suspend fun normalizeOwnerRows(groupId: String, ownerId: String) {
+        if (ownerId.isBlank()) return
+        for (row in getAdmins(groupId)) {
+            if (row.role == GroupRole.OWNER && row.nodeId != ownerId) {
+                updateMemberRole(groupId, row.nodeId, GroupOwnership.FORMER_OWNER_ROLE, GroupPermissions.Admin.ALL)
+            }
+        }
     }
 
     @Transaction
@@ -137,6 +155,9 @@ interface GroupDao {
                 changed = true
             }
         }
+        // Самолечение: пока roster ходит, чужие OWNER-метки не живут дольше
+        // одного слияния (гонка «roster обогнал пакет own»).
+        normalizeOwnerRows(groupId, group.ownerId)
         return changed
     }
 

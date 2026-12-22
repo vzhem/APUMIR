@@ -54,6 +54,7 @@ private enum class MembersFilter { ALL, ALPHABETICAL, VIP }
 internal fun GroupMembersDialog(
     members: List<MemberSummary>,
     canView: Boolean,
+    ownerId: String = "",
     onDismiss: () -> Unit,
     onInvite: () -> Unit = {},
     vipNodeIds: Set<String> = emptySet(),
@@ -174,9 +175,13 @@ internal fun GroupMembersDialog(
                                         }
                                     }
                                     if (member.isMe) Text(stringResource(R.string.call_captions_you))
-                                    when (member.role) {
-                                        GroupRole.OWNER -> Text(stringResource(R.string.group_role_owner))
-                                        GroupRole.ADMIN -> Text(stringResource(R.string.group_role_admin))
+                                    when {
+                                        // Владелец - только записанный в ownerId группы:
+                                        // устаревшая OWNER-метка бывшего владельца не
+                                        // рисует второго владельца (владелец, 2026-12-22).
+                                        member.nodeId == ownerId -> Text(stringResource(R.string.group_role_owner))
+                                        member.role == GroupRole.OWNER -> Text(stringResource(R.string.group_role_admin))
+                                        member.role == GroupRole.ADMIN -> Text(stringResource(R.string.group_role_admin))
                                     }
                                 }
                             }

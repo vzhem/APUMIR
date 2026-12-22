@@ -987,7 +987,7 @@ private fun AdminsTab(
                                 color = adminNameColor,
                             )
                             Text(
-                                if (admin.role == GroupRole.OWNER) stringResource(R.string.admin_owner_rights) else stringResource(R.string.admin_role_admin),
+                                if (admin.nodeId == ownership?.ownerId) stringResource(R.string.admin_owner_rights) else stringResource(R.string.admin_role_admin),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ApuBubbleMutedColor,
                             )
