@@ -449,7 +449,7 @@ fun MessengerNavGraph(
                     navController.navigate(Screen.AddContact.createRoute())
                 },
                 onAddContactPeer = { peerId, peerName ->
-                    navController.navigate(Screen.AddContact.createRoute(peerId, peerName))
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
                 },
                 onCreateGroupClick = {
                     navController.navigate(Screen.Groups.createCreateRoute("group"))
@@ -717,7 +717,7 @@ fun MessengerNavGraph(
                     navController.navigate(Screen.ChatDetail.createRoute(chatId, contactName, contactId))
                 },
                 onAddContact = { peerId, peerName ->
-                    navController.navigate(Screen.AddContact.createRoute(peerId, peerName))
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
                 },
             )
         }
@@ -739,7 +739,7 @@ fun MessengerNavGraph(
                     navController.navigate(Screen.ChatDetail.createRoute(chatId, contactName, contactId))
                 },
                 onAddContact = { peerId, peerName ->
-                    navController.navigate(Screen.AddContact.createRoute(peerId, peerName))
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
                 },
                 onBackClick = { navController.popBackStack() },
                 onSupportClick = { navController.navigate(Screen.Support.route) },
