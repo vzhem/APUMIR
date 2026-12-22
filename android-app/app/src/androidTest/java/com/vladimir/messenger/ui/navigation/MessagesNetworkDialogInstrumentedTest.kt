@@ -40,6 +40,17 @@ class MessagesNetworkDialogInstrumentedTest {
         compose.onNodeWithText(context.getString(R.string.settings_network_broker_title)).assertExists()
         compose.runOnIdle { assertEquals(false, NetworkPathSettings.ipv6Enabled(context)) }
         prefs.edit().putBoolean("network_ipv6_enabled", true).commit()
-        compose.runOnIdle { assertEquals(true, NetworkPathSettings.ipv6Enabled(context)) }
+        compose.runOnIdle {
+            // Владелец 2026-12-22: IPv6 в транспорте временно выключен целиком
+            // (Ipv6Feature.TRANSPORT_ENABLED=false) — сохранённая настройка не
+            // читается, пока общий выключатель опущен, но и не переписывается.
+            assertEquals(
+                com.vladimir.messenger.data.settings.Ipv6Feature.TRANSPORT_ENABLED,
+                NetworkPathSettings.ipv6Enabled(context),
+            )
+        }
+        compose.runOnIdle {
+            assertEquals(true, prefs.getBoolean("network_ipv6_enabled", true))
+        }
     }
 }
