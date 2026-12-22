@@ -1490,6 +1490,8 @@
     <string name="notification_alert_app_hint">Общий выключатель: гасит звук и вибрацию у всех разделов сразу</string>
     <string name="notification_alert_sound">Звук</string>
     <string name="notification_alert_vibrate">Вибрация</string>
+    <string name="service_notification_title">Служебное уведомление «На связи»</string>
+    <string name="service_notification_subtitle">Постоянная плашка фоновой связи. Скройте, если мешает: связь и уведомления о сообщениях продолжат работать.</string>
     <string name="notification_channel_both">звук и вибрация</string>
     <string name="notification_channel_sound">только звук</string>
     <string name="notification_channel_vibrate">только вибрация</string>

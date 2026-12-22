@@ -722,7 +722,7 @@ class CoreServerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         OperationalDiagnostics.tracker.count(OperationalCounter.SERVICE_START_COMMAND)
         Log.i(TAG, "CoreServerService started (action=" + (intent?.action ?: "null") + ")")
-        if (!enterForeground(buildNotification("Подключение..."))) {
+        if (!enterForeground(buildNotification(statusPillStartText(intent?.action, lastNotificationText)))) {
             // Без foreground сервис живёт секунды и будет убит системой с
             // невнятной ошибкой; выходим сами, будильник поднимет позже.
             return START_NOT_STICKY
@@ -2912,7 +2912,7 @@ class CoreServerService : Service() {
             this, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, MessengerApplication.CHANNEL_SERVICE_ID)
+        return NotificationCompat.Builder(this, statusPillChannelId(this))
             .setContentTitle("APU")
             .setContentText(status)
             .setSmallIcon(android.R.drawable.ic_dialog_info)

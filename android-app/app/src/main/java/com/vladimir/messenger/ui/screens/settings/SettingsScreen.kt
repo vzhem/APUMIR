@@ -1235,6 +1235,7 @@ private fun SettingsTabContent(
             item { DeliveryAssuranceCard() }  // «как в Telegram»: что мешает письму разбудить телефон
             item { FlashlightAlertSettingsCard() }
             item { NotificationAlertSettingsCard() }  // звук/вибрация: приложение и разделы
+            item { ServiceStatusNotificationCard() }  // плашка «На связи»: показать или скрыть
             // Пауза новых сообщений: приложение целиком или нужный раздел.
             item {
                 SettingsCard {
