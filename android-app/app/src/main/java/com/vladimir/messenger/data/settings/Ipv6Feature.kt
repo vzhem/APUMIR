@@ -20,6 +20,17 @@ object Ipv6Feature {
     /** Показывать ли раздел IPv6 в настройках и применять ли IPv6-прокси. */
     const val AVAILABLE: Boolean = false
 
+    /**
+     * Использовать ли IPv6 в транспорте вообще (кандидаты, STUN, mDNS, привязка
+     * сокетов, DNS). Временно выключено решением владельца 2026-12-22:
+     * «ipv6 нужно везде временно убрать, так как не пользуемся совсем».
+     *
+     * Тот же принцип «выключатель, а не удаление кода»: ядро (`set_ipv6_enabled`),
+     * сбор адресов звонков и файлов, dual-stack сокеты остаются на месте и
+     * возвращаются одним значением.
+     */
+    const val TRANSPORT_ENABLED: Boolean = false
+
     /** Only controls the direct-transport switch in the network dialog; it does not change IPv6 routing. */
     const val SHOW_DIRECT_TRANSPORT_SWITCH: Boolean = false
 }

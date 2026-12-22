@@ -351,7 +351,9 @@ class FileUdpChannel internal constructor(
                 val address = addresses.nextElement() ?: continue
                 if (address.isLoopbackAddress || address.isLinkLocalAddress || address.isMulticastAddress || address.isAnyLocalAddress) continue
                 when (address) {
-                    is Inet6Address -> if (!address.isSiteLocalAddress && !isUniqueLocal(address)) v6 += address
+                    is Inet6Address -> if (com.vladimir.messenger.data.settings.Ipv6Feature.TRANSPORT_ENABLED &&
+                        !address.isSiteLocalAddress && !isUniqueLocal(address)
+                    ) v6 += address
                     is Inet4Address -> if (address.isSiteLocalAddress) v4 += address
                     else -> Unit
                 }
@@ -365,11 +367,15 @@ class FileUdpChannel internal constructor(
 
     private fun parseLiteral(ip: String): InetAddress? {
         if (!com.vladimir.messenger.data.call.CallWire.isValidIpLiteral(ip)) return null
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
+        val parsed = if (android.os.Build.VERSION.SDK_INT >= 29) {
             if (!android.net.InetAddresses.isNumericAddress(ip)) return null
-            return runCatching { android.net.InetAddresses.parseNumericAddress(ip) }.getOrNull()
+            runCatching { android.net.InetAddresses.parseNumericAddress(ip) }.getOrNull()
+        } else {
+            runCatching { InetAddress.getByName(ip) }.getOrNull()
         }
-        return runCatching { InetAddress.getByName(ip) }.getOrNull()
+        // IPv6 временно выключен (владелец 2026-12-22): чужие v6-кандидаты не пробуем.
+        if (parsed is Inet6Address && !com.vladimir.messenger.data.settings.Ipv6Feature.TRANSPORT_ENABLED) return null
+        return parsed
     }
 
     private fun literal(address: InetAddress): String {

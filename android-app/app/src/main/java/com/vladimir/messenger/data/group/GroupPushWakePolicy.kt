@@ -33,7 +33,7 @@ object GroupPushWakePolicy {
     /** Max unpinned members sent a throttled `File HELLO` in one fanout. */
     const val MAX_HELLOS_PER_FANOUT = 8
 
-    /** Max members offered our own epoch (15-min throttled) in one fanout. */
+    /** Max members offered our own epoch (6-hour throttled) in one fanout. */
     const val MAX_ANNOUNCEMENTS_PER_FANOUT = 16
 
     /** Max concurrent outbound HTTP `/v1/wake` calls from one fanout. */
@@ -202,7 +202,7 @@ object GroupPushWakePolicy {
         }
 
         // Bootstrap unpinned group/channel peers and refresh our epoch offer
-        // (15-min throttled inside PushEpochPublish) on both content and
+        // (6-hour throttled inside PushEpochPublish) on both content and
         // membership/topic envelopes without sending any wake for the latter.
         val helloLimit = maxHellos.coerceAtLeast(0)
         val announceLimit = maxAnnouncements.coerceAtLeast(0)

@@ -42,9 +42,14 @@ object NetworkPathSettings {
      * «Использовать IPv6» — kill-switch на случай, когда сеть объявляет IPv6,
      * но маршрута нет (типичная беда мобильных операторов и VPN). По
      * умолчанию включено: выключение — осознанный выбор человека.
+     *
+     * Сверху — общий выключатель [com.vladimir.messenger.data.settings.Ipv6Feature.TRANSPORT_ENABLED]:
+     * владелец 2026-12-22 «везде временно убрать, так как не пользуемся совсем».
+     * Пока он выключен, настройка человека не читается и ядро работает по IPv4.
      */
     fun ipv6Enabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_IPV6, true)
+        com.vladimir.messenger.data.settings.Ipv6Feature.TRANSPORT_ENABLED &&
+            prefs(context).getBoolean(KEY_IPV6, true)
 
     /** Из настроек: пишет в prefs и сразу применяет к ядру. */
     fun setIpv6Enabled(context: Context, value: Boolean) {

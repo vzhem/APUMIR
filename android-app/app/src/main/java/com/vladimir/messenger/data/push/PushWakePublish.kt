@@ -326,15 +326,23 @@ internal object PushWakePublish {
         UNPINNED_OR_NOT_READY,
     }
 
-    /** Clears the missing-epoch cooldown as soon as a peer announces a fresh epoch. */
-    internal fun notePeerEpochLearned(peerId: String) {
+    /**
+     * Эпоха собеседника подтверждена (новая или повтор): «адресовать нечем»
+     * снимается сразу, но заслон попыток пробуждения снимает только НОВАЯ.
+     *
+     * Повтор той же эпохи сбрасывать заслон не должен: отчёт 2026-12-22 —
+     * собеседник на старой сборке повторяет свою эпоху регулярно, и каждое
+     * повторение разрешало новую серию пробуждений (`исходящие_попытки_
+     * пробуждения=31254` при 92 запросах в службу).
+     */
+    internal fun notePeerEpochLearned(peerId: String, fresh: Boolean = true) {
         if (peerId.isBlank()) return
         noEpochUntilMs.remove(peerId)
         trustMissingUntilMs.remove(peerId)
-        lastAttemptAtMs.remove(peerId)
+        if (fresh) lastAttemptAtMs.remove(peerId)
         // Окно просьбы об эпохе живёт в `PushEpochPublish`: пришедшая эпоха —
         // единственное доказательство, что просить больше не нужно.
-        PushEpochPublish.notePeerEpochArrived(peerId)
+        PushEpochPublish.notePeerEpochArrived(peerId, fresh)
     }
 
     /**
