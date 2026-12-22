@@ -56,7 +56,8 @@ import com.vladimir.messenger.ui.theme.AvatarStore
 @Composable
 fun ShareContactChooserDialog(
     sharedName: String,
-    contacts: List<Contact>,
+    /** null = база контактов ещё грузится: показываем «Загрузка», не «нет контактов». */
+    contacts: List<Contact>?,
     onDismiss: () -> Unit,
     onSend: (List<Contact>) -> Unit,
 ) {
@@ -67,17 +68,17 @@ fun ShareContactChooserDialog(
     val maxRecipients = com.vladimir.messenger.util.ContactCardSender.MAX_RECIPIENTS
 
     LaunchedEffect(contacts) {
-        val validIds = contacts.mapTo(HashSet<String>()) { it.id }
+        val validIds = contacts.orEmpty().mapTo(HashSet<String>()) { it.id }
         selectedIds.removeAll { it !in validIds }
     }
 
-    val selectedContacts = contacts.filter { it.id in selectedIds }.take(maxRecipients)
+    val selectedContacts = contacts.orEmpty().filter { it.id in selectedIds }.take(maxRecipients)
     val filteredContacts = remember(contacts, query) {
         val needle = query.trim().removePrefix("@").lowercase()
         if (needle.isEmpty()) {
-            contacts
+            contacts.orEmpty()
         } else {
-            contacts.filter { contact ->
+            contacts.orEmpty().filter { contact ->
                 contact.displayName.contains(needle, ignoreCase = true) ||
                     contact.username.removePrefix("@").contains(needle, ignoreCase = true)
             }
@@ -93,7 +94,7 @@ fun ShareContactChooserDialog(
             stringResource(R.string.share_contact_send_count, selectedContacts.size)
         },
         onConfirm = {
-            val recipients = contacts.filter { it.id in selectedIds }.take(maxRecipients)
+            val recipients = contacts.orEmpty().filter { it.id in selectedIds }.take(maxRecipients)
             if (recipients.isNotEmpty()) {
                 onSend(recipients)
                 onDismiss()
@@ -177,6 +178,12 @@ fun ShareContactChooserDialog(
             Spacer(Modifier.height(8.dp))
 
             when {
+                contacts == null -> Text(
+                    stringResource(R.string.action_loading),
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ApuBubbleMutedColor,
+                )
                 contacts.isEmpty() -> Text(
                     stringResource(R.string.scd_no_others),
                     modifier = Modifier.padding(vertical = 8.dp),

@@ -39,8 +39,34 @@ object GroupPushWakePolicy {
     /** Max concurrent outbound HTTP `/v1/wake` calls from one fanout. */
     const val MAX_CONCURRENT_WAKES = 4
 
-    /** Single follow-up retry delay when `/v1/wake` returned `Unavailable`. */
+    /**
+     * Порция wake-фанaута: после каждой порции пауза [WAKE_CHUNK_PAUSE_MS].
+     * Всплеск «все 32 сразу» не нужен: пауза сглаживает очередь, а повторные
+     * сообщения той же группы всё равно гасятся пяти минутным окном
+     * [com.vladimir.messenger.data.push.PushWakeSignal.GROUP_MIN_INTERVAL_MS].
+     */
+    const val WAKE_CHUNK_SIZE = MAX_CONCURRENT_WAKES
+
+    /** Пауза между порциями wake-фанaута. */
+    const val WAKE_CHUNK_PAUSE_MS = 300L
+
+    /** База повтора, когда `/v1/wake` ответил `Unavailable`. */
     const val UNAVAILABLE_RETRY_DELAY_MS = 20_000L
+
+    /** Потолок повтора недоступному: пять минут — как серверный backoff очереди. */
+    const val MAX_UNAVAILABLE_RETRY_DELAY_MS = 5 * 60_000L
+
+    /**
+     * Задержка повтора недоступному собеседнику растёт с числом подряд идущих
+     * отказов: 20 с → 40 → 80 → 160 → 300 (потолок). Первый повтор быстрый —
+     * короткий сбой службы; дальше реже: недоступный через минуту почти всегда
+     * недоступен и дальше, а каждый поход оплачивается запросом к Durable
+     * Objects. Счётчик ведёт вызывающий и сбрасывает его на принятом wake.
+     */
+    fun unavailableRetryDelayMs(consecutiveFailures: Int): Long {
+        val steps = consecutiveFailures.coerceIn(1, 5) - 1
+        return (UNAVAILABLE_RETRY_DELAY_MS shl steps).coerceAtMost(MAX_UNAVAILABLE_RETRY_DELAY_MS)
+    }
 
     /** Fast prefix reject for high-volume global gossip before full packet parse. */
     private val NON_GROUP_KINDS: Set<String> = setOf(

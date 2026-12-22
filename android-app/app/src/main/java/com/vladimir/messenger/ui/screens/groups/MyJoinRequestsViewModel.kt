@@ -17,8 +17,14 @@ class MyJoinRequestsViewModel @Inject constructor(
     private val groupRepository: GroupRepository,
 ) : ViewModel() {
 
-    val requests: StateFlow<List<MyJoinRequestSummary>> = groupRepository.observeMyJoinRequests()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /**
+     * null = хранилище ещё не ответило (состояние загрузки). Прежний
+     * `initialValue = emptyList()` неотличим от «заявок нет»: экран на секунду
+     * мигал пустым состоянием (как вкладка «Контакты», замена владельца
+     * 2026-12-21). Пустое состояние — только после первого ответа базы.
+     */
+    val requests: StateFlow<List<MyJoinRequestSummary>?> = groupRepository.observeMyJoinRequests()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun resend(groupId: String) {
         viewModelScope.launch { groupRepository.resendMyJoinRequest(groupId) }

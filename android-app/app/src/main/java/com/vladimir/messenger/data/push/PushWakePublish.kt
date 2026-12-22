@@ -65,7 +65,7 @@ internal object PushWakePublish {
      * a single stuck message would turn into an unbounded stream of storage reads
      * and counted attempts that all say the same thing.
      */
-    suspend fun wake(context: Context, peerId: String): Outcome {
+    suspend fun wake(context: Context, peerId: String, groupFanout: Boolean = false): Outcome {
         if (peerId.isBlank()) return Outcome.Skipped
         val app = context.applicationContext
         if (!PushServiceLocator.enabled(app)) return Outcome.Skipped
@@ -89,7 +89,11 @@ internal object PushWakePublish {
             return Outcome.WithinBudget
         }
         lastAttemptAtMs[peerId] = now
-        val attempted = attempt(app, peerId)
+        val attempted = attempt(
+            app,
+            peerId,
+            if (groupFanout) PushWakeSignal.GROUP_MIN_INTERVAL_MS else PushWakeSignal.MIN_INTERVAL_MS,
+        )
         val outcome = attempted.outcome
         // Всегда, а не только при отказе: иначе подпись от прошлой попытки
         // читалась бы рядом с «принято».
@@ -167,7 +171,11 @@ internal object PushWakePublish {
     private class Attempt(val outcome: Outcome, val detail: String = NO_DETAIL)
 
     /** The bounded attempt itself; [wake] only measures and records it. */
-    private suspend fun attempt(app: android.content.Context, peerId: String): Attempt {
+    private suspend fun attempt(
+        app: android.content.Context,
+        peerId: String,
+        minIntervalMs: Long = PushWakeSignal.MIN_INTERVAL_MS,
+    ): Attempt {
         return try {
             val endpoint = PushServiceLocator.endpoint(app) ?: return Attempt(Outcome.Skipped)
             val shared = PushServiceLocator.shared(app)
@@ -201,7 +209,7 @@ internal object PushWakePublish {
                         is PushWakeBudget.Last.At -> recorded.atMs
                         PushWakeBudget.Last.Never, PushWakeBudget.Last.Unavailable -> 0L
                     }
-                    val decision = signal.decide(PushWakeSignal.Candidate(material, last))
+                    val decision = signal.decide(PushWakeSignal.Candidate(material, last), minIntervalMs)
                     when (decision) {
                         is PushWakeSignal.Decision.Send -> {
                             val result = http.wake(decision.request)

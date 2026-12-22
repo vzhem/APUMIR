@@ -519,8 +519,8 @@ fun ChatListScreen(
     shareCardFor?.let { shared ->
         ShareContactChooserDialog(
             sharedName = shared.contactName,
-            contacts = viewModel.contacts.collectAsStateWithLifecycle(initialValue = emptyList())
-                .value.filter { it.id != shared.contactId },
+            contacts = viewModel.contacts.collectAsStateWithLifecycle(initialValue = null)
+                .value?.filter { it.id != shared.contactId },
             onDismiss = { shareCardFor = null },
             onSend = { recipients ->
                 viewModel.sendContactCards(recipients, shared.contactId, shared.contactName)
