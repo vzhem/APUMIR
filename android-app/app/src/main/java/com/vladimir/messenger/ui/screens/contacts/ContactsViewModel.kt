@@ -128,19 +128,21 @@ class ContactsViewModel @Inject constructor(
      * «Контакты» на секунду мигал экран «добавить контакт» с пустым списком
      * (замена владельца 2026-12-21). Экран показывает пустое состояние только
      * после первого настоящего ответа базы.
+     *
+     * Дополнение 2026-12-22: мерцание осталось, потому что `combine` брал
+     * контакты из StateFlow-заглушки `contacts` (emptyList) и выпускал
+     * «пустую книгу» раньше ответа Room. Теперь источники — холодные потоки
+     * запросов через [contactChatRowsFlow]: эмиссии нет, пока не ответят обе
+     * таблицы. См. ContactChatRowsFlowTest.
      */
-    val contactChatRows: StateFlow<List<ContactChatRow>?> = combine(
-        contacts,
-        chatRepository.observeChats(),
-    ) { contacts, chats ->
-        buildContactChatRows(contacts, chats)
-    }
-        .flowOn(Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = null,
-        )
+    val contactChatRows: StateFlow<List<ContactChatRow>?> =
+        contactChatRowsFlow(contactRepository.observeContacts(), chatRepository.observeChats())
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = null,
+            )
 
     init {
         // Значок VIP нужен при первом же открытии книги, а ранг собеседника
