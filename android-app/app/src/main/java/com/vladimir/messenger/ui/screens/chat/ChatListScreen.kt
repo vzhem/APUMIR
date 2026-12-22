@@ -855,7 +855,7 @@ fun ChatListScreen(
     // Счёт сердечек на главной нажимается: сразу таблица лидеров.
     if (showHeartLeaders) {
         val heartId = remember { HeartGameStore.ownId() }
-        HeartGameLeaderboardDialog(heartId) { showHeartLeaders = false }
+        HeartGameLeaderboardDialog(heartId, onOpenChat = onChatClick) { showHeartLeaders = false }
     }
     if (showConnectDialog) {
         ApuConnectByLinkDialog(

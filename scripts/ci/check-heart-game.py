@@ -114,7 +114,10 @@ class HeartGameContracts(unittest.TestCase):
         self.assertIn('fun shortNodeName(nodeId: String, keyId: String = "")', wire)
         ui = (SRC / 'ui/components/HeartGameSettings.kt').read_text()
         self.assertIn('HeartGameWire.displayName(', ui)
-        self.assertIn('rememberBoardContactNames(', ui)
+        # 2026-12-22: rememberBoardContactNames -> rememberBoardContacts
+        # (карточке участника нужны и имя, и присутствие; замена пустого имени
+        # именем из адресной книги сохранилась - проверки ниже).
+        self.assertIn('rememberBoardContacts(', ui)
         self.assertIn('isRealName(contact.displayName)', ui)
         self.assertIn('canonicalNodeId(contact.id)', ui)
         self.assertNotIn('R.string.chat_no_name', ui, 'строка «Без имени» вернулась в таблицу')
