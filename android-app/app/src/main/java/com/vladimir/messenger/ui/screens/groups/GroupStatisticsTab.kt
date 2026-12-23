@@ -224,7 +224,8 @@ internal fun GroupStatisticsTab(
                         )
                     }
                     if (expanded && emptyTopics.isNotEmpty()) {
-                        StatisticsHint(emptyTopics.joinToString(" · ") { it.name.ifBlank { stringResource(R.string.stat_no_topic) } })
+                        val unknownTopic = stringResource(R.string.stat_no_topic)
+                        StatisticsHint(emptyTopics.joinToString(" · ") { it.name.ifBlank { unknownTopic } })
                     }
                 }
             }
@@ -269,7 +270,13 @@ private fun StatisticsPeriodChip(label: String, selected: Boolean, onClick: () -
         modifier
             .height(40.dp)
             .clip(shape)
-            .background(if (selected) apuGoldBrush() else Color.White.copy(alpha = 0.78f))
+            .background(
+                if (selected) {
+                    apuGoldBrush()
+                } else {
+                    Brush.linearGradient(listOf(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.78f)))
+                }
+            )
             .then(if (selected) Modifier else Modifier.border(1.dp, StatisticsGold.copy(alpha = 0.35f), shape))
             .clickable(enabled = !selected, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
