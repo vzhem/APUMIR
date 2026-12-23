@@ -8,7 +8,9 @@ import org.junit.Test
 
 /**
  * Повторная доставка того же текста (старые версии пересылают сообщение
- * новыми id) не должна звенеть снова, пока копии продолжают приходить.
+ * новыми id) не должна ни звенеть снова, ни создавать новую строку, пока
+ * копии продолжают приходить. Владелец 2026-12-23: «так и приходит одно и
+ * тоже сообщение со всплывающим уведомлением».
  */
 class RecentMessageAlertsTest {
 
@@ -57,9 +59,23 @@ class RecentMessageAlertsTest {
     }
 
     @Test
+    fun `подтверждённый повтор продлевает окно приёма`() {
+        // isRepeatArrival продлевает тишину только когда копия действительно
+        // повторна (строка-первоисточник уже сохранена). Здесь - та же
+        // семантика скольжения, что и у evaluate.
+        val first = RecentMessageAlerts.evaluate("", "key-2", now)
+        assertTrue(first.isNew)
+        val repeat = RecentMessageAlerts.evaluate(first.entries, "key-2", now + 30_000)
+        assertFalse(repeat.isNew)
+        // Продление: через исходное окно после первой копии текст всё ещё повтор.
+        val extended = RecentMessageAlerts.evaluate(repeat.entries, "key-2", now + RecentMessageAlerts.WINDOW_MS - 1)
+        assertFalse(extended.isNew)
+    }
+
+    @Test
     fun `память ограничена по размеру`() {
         var entries = ""
-        for (index in 0 until 200) {
+        for (index in 0 until RecentMessageAlerts.MAX_ENTRIES + 100) {
             entries = RecentMessageAlerts.evaluate(entries, "key-$index", now + index).entries
         }
         val count = entries.split(';').count { it.isNotBlank() }

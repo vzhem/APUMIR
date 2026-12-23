@@ -586,7 +586,19 @@ class ChatRepository @Inject constructor(
             Log.i(TAG, "⏩ SKIP duplicate msg $messageId (already in DB)")
             return false
         }
-        
+        // Владелец 2026-12-23: «от server21 так и приходит одно и тоже
+        // сообщение». Старая версия шлёт копии с НОВЫМИ id - проверка выше их
+        // не ловила, каждая копия становилась новой строкой и звенела. Тот же
+        // текст того же отправителя в том же чате внутри скользящего окна -
+        // повторная доставка: без строки, непрочитанных и уведомления.
+        if (com.vladimir.messenger.data.notification.RecentMessageAlerts.isRepeatArrival(
+                context, chatId, senderId, cleanContent,
+            )
+        ) {
+            Log.i(TAG, "⏩ SKIP resent copy msg $messageId (same text already saved)")
+            return false
+        }
+
         Log.i(TAG, "💾 saveIncomingMessage: chatId=$chatId msgId=$messageId ts=$timestamp")
         // р235: собеседник прислал сообщение - «печатает…» гаснет сразу, не
         // дожидаясь, пока индикатор протухнет сам (до 6 с).
@@ -605,13 +617,20 @@ class ChatRepository @Inject constructor(
         )
         // The insert, preview, unread count and local notification flag must
         // commit together, including when hidden-inbox reveal races fallback.
-        return incomingMessageStore.save(entity,
+        val saved = incomingMessageStore.save(entity,
             com.vladimir.messenger.util.ChatPreviews.human(cleanContent) ?: cleanContent,
             !com.vladimir.messenger.util.ChatPreviews.isServiceEnvelope(cleanContent),
         ) {
             com.vladimir.messenger.data.schedule.DeferredInboxStore.isCancelled(context, senderId, messageId) ||
                 com.vladimir.messenger.data.chatclear.ChatClearRegistry.isCleared(context, senderId, messageId)
         }
+        // Окно повторов продлевает только действительно сохранённая строка:
+        // откат транзакции не должен съедать окно у повторной попытки отправителя.
+        if (saved) {
+            com.vladimir.messenger.data.notification.RecentMessageAlerts
+                .noteArrival(context, chatId, senderId, cleanContent)
+        }
+        return saved
     }
 
     /**
