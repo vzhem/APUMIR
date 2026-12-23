@@ -103,6 +103,48 @@ class GroupStatisticsQueriesTest(unittest.TestCase):
         self.assertEqual(["2026-09-26", "2026-09-30", "2026-10-02"], [row["dayKey"] for row in rows])
         self.assertEqual(6, sum(row["messageCount"] for row in rows))
 
+    def test_topic_period_sums_exclude_rollup_out_of_range_and_other_groups(self):
+        # Владелец 2026-12-23: рейтинг тем за выбранный период, а не только
+        # «всё время». Сводка группы (topicId='') в темы не попадает.
+        self.db.executemany("INSERT INTO group_message_stats VALUES(?,?,?,?,?,?)", [
+            ("a", "", "2026-09-26", 5, 1, "x"),
+            ("a", "p1", "2026-09-26", 2, 1, "x"),
+            ("a", "p1", "2026-09-30", 3, 1, "x"),
+            ("a", "p2", "2026-09-28", 1, 1, "x"),
+            ("a", "p1", "2026-10-05", 50, 1, "x"),
+            ("b", "other", "2026-09-27", 7, 1, "x"),
+        ])
+        rows = list(self.db.execute(query_for("getTopicStatsInRange"), {
+            "groupId": "a", "fromDayKey": "2026-09-26", "toDayKey": "2026-10-02",
+        }))
+        totals = {}
+        for row in rows:
+            self.assertNotEqual("", row["topicId"])
+            totals[row["topicId"]] = totals.get(row["topicId"], 0) + row["messageCount"]
+        self.assertEqual({"p1": 5, "p2": 1}, totals)
+
+    def test_sender_stats_count_plain_messages_not_parts_groups_or_blanks(self):
+        # «Кто пишет»: обычные сообщения по отправителям; служебные части фото,
+        # пустые отправители и чужие группы не считаются. Границы времени
+        # работают как у окна периода.
+        self.db.execute(
+            "INSERT INTO messages VALUES('blank','a','p1',150,'','Silent service row')"
+        )
+        rows = list(self.db.execute(
+            query_for("getSenderStatsInRange"), {"groupId": "a", "fromMs": 0, "toMs": 10_000}
+        ))
+        self.assertEqual(
+            [("reader", 4), ("author", 1), ("author1", 1), ("author2", 1), ("author3", 1)],
+            [(row["senderId"], row["messageCount"]) for row in rows],
+        )
+        bounded = list(self.db.execute(
+            query_for("getSenderStatsInRange"), {"groupId": "a", "fromMs": 0, "toMs": 199}
+        ))
+        self.assertEqual(
+            [("author", 1), ("author1", 1), ("reader", 1)],
+            [(row["senderId"], row["messageCount"]) for row in bounded],
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

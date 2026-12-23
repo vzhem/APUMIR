@@ -45,8 +45,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.transform
-import java.time.Instant
-import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -4962,76 +4960,19 @@ class GroupRepository(
         }
     }
 
-    suspend fun stats(groupId: String, days: Int = 7): Result<GroupStats> {
-        val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member.role, member.isBanned)) {
-            return Result.failure(SecurityException("Статистика доступна только владельцу или активным администраторам"))
-        }
-        val keys = GroupStatsCalculator.dayKeys(clock(), days.coerceIn(1, 366))
-        val dailyRows = groupDao.getGroupStatsInRange(groupId, keys.first(), keys.last())
-        val members = groupDao.getMembers(groupId)
-        val topics = groupDao.getTopics(groupId)
-        val posts = if (group.isChannel) {
-            groupDao.getChannelPostStats(groupId).map { row ->
-                ChannelPostStat(row.topicId, row.publishedAtMs, row.authorId, row.commentCount, row.viewCount)
-            }
-        } else {
-            emptyList()
-        }
-        return Result.success(
-            GroupStats(
-                groupId = groupId,
-                memberCount = members.count { !it.isBanned },
-                adminCount = members.count { !it.isBanned &&
-                    (it.nodeId == group.ownerId || it.role == GroupRole.ADMIN) },
-                topicCount = topics.size,
-                pendingRequests = groupDao.countPendingRequests(groupId),
-                totalMessages = groupDao.totalTopicMessages(groupId),
-                last7Days = GroupStatsCalculator.completeDays(
-                    keys,
-                    dailyRows.map { GroupStatDay(it.dayKey, it.messageCount, it.senderCount) },
-                ),
-                perTopic = topics.associate { it.id to it.messageCount },
-                activeSenders7Days = GroupStatsCalculator.uniqueSenders(dailyRows.map { it.sendersCsv }),
-                channelPosts = posts,
-                publicationsLast7Days = if (group.isChannel) {
-                    GroupStatsCalculator.publicationDays(keys, posts)
-                } else {
-                    emptyList()
-                },
-            )
-        )
-    }
+    private val statsEngine = GroupStatsEngine(groupDao, { myId() }, clock)
 
-    /** Суточный срез: сообщения и число разных отправителей. */
+    /**
+     * Статистика для вкладки администратора: период 7/30 дней/«всё время»,
+     * тренд, «кто пишет», рейтинги. Вся сборка — в [GroupStatsEngine] (god-файл
+     * не растёт), сюда — только адрес делегирования.
+     */
+    suspend fun stats(groupId: String, period: StatsPeriod = StatsPeriod.WEEK): Result<GroupStats> =
+        statsEngine.statsFor(groupId, period)
+
+    /** Запись суточного среза статистики при каждом сообщении группы. */
     private suspend fun registerStats(groupId: String, topicId: String, senderId: String, now: Long) {
-        val key = dayKey(now)
-        bumpStat(groupId, topicId, key, senderId)
-        bumpStat(groupId, "", key, senderId)
-    }
-
-    private suspend fun bumpStat(groupId: String, topicId: String, key: String, senderId: String) {
-        val existing = groupDao.getStat(groupId, topicId, key)
-        val senders = LinkedHashSet<String>()
-        if (existing != null) {
-            existing.sendersCsv.split(',').filter { it.isNotBlank() }.forEach { senders.add(it) }
-        }
-        senders.add(senderId)
-        groupDao.insertStat(
-            GroupMessageStatEntity(
-                groupId = groupId,
-                topicId = topicId,
-                dayKey = key,
-                messageCount = (existing?.messageCount ?: 0) + 1,
-                senderCount = senders.size,
-                sendersCsv = senders.joinToString(","),
-            )
-        )
+        statsEngine.record(groupId, topicId, senderId, now)
     }
 
     // ── Служебное ─────────────────────────────────────────────────────────────
@@ -5494,9 +5435,6 @@ class GroupRepository(
         }
         return shown.replace('\n', ' ').take(PREVIEW_CHARS)
     }
-
-    private fun dayKey(epochMs: Long): String =
-        Instant.ofEpochMilli(epochMs).atZone(ZoneOffset.UTC).toLocalDate().toString()
 
         /**
      * Раунд 153: у группы «без тем» строк тем в базе нет - писать некуда

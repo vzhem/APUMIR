@@ -30,6 +30,12 @@ data class ChannelPostStatRow(
     val viewCount: Int,
 )
 
+/** Агрегат автора: узел и число его сообщений за период; тела сообщений не грузим. */
+data class SenderStatRow(
+    val senderId: String,
+    val messageCount: Int,
+)
+
 @Dao
 interface GroupDao {
     /** Повторно сверяем владельца и состав внутри той же транзакции, что и запись. */
@@ -862,6 +868,29 @@ interface GroupDao {
             "WHERE groupId = :groupId AND topicId = '' AND dayKey >= :fromDayKey"
     )
     suspend fun sumMessagesSince(groupId: String, fromDayKey: String): Int
+
+    /**
+     * Суточные срезы ТЕМ за период: рейтинг тем выбранного окна, а не только
+     * «всё время». Ограничение с обеих сторон, как у сводки группы.
+     */
+    @Query(
+        "SELECT * FROM group_message_stats WHERE groupId = :groupId AND topicId != '' " +
+            "AND dayKey BETWEEN :fromDayKey AND :toDayKey ORDER BY dayKey ASC"
+    )
+    suspend fun getTopicStatsInRange(groupId: String, fromDayKey: String, toDayKey: String): List<GroupMessageStatEntity>
+
+    /**
+     * Кто пишет в группе: число сообщений каждого отправителя за период.
+     * `timestamp BETWEEN 0 AND :toMs` — «всё время». Служебные части фото
+     * (APUIMGP1) и пустые отправители не считаются — как у публикаций канала.
+     */
+    @Query(
+        "SELECT senderId, COUNT(*) AS messageCount FROM messages " +
+            "WHERE chatId = :groupId AND senderId != '' AND content NOT LIKE 'APUIMGP1:%' " +
+            "AND timestamp BETWEEN :fromMs AND :toMs " +
+            "GROUP BY senderId ORDER BY messageCount DESC, senderId ASC"
+    )
+    suspend fun getSenderStatsInRange(groupId: String, fromMs: Long, toMs: Long): List<SenderStatRow>
 
     /** Непрочитанные группы и каналы — для вкладки «Не прочитано». */
     @Query(

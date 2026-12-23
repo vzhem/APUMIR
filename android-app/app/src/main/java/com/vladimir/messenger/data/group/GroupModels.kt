@@ -129,7 +129,21 @@ data class GroupStatDay(
     val dayKey: String,
     val messageCount: Int,
     val senderCount: Int,
+    /** Сырые авторы дня — чтобы считать уникальных авторов месяца и периода. */
+    val sendersCsv: String = "",
 )
+
+/** Показанный период статистики. Владелец 2026-12-23: расширить статистику группы. */
+enum class StatsPeriod {
+    /** Последняя неделя: семь суточных столбиков. */
+    WEEK,
+
+    /** Последний месяц: тридцать суточных столбиков. */
+    MONTH,
+
+    /** Вся история: помесячные столбики, рейтинги — за всё время. */
+    ALL,
+}
 
 data class GroupStats(
     val groupId: String,
@@ -138,13 +152,26 @@ data class GroupStats(
     val topicCount: Int,
     val pendingRequests: Int,
     val totalMessages: Int,
-    val last7Days: List<GroupStatDay>,
+    /** Столбики графика периода: дни для окон, месяцы для «всё время». */
+    val periodDays: List<GroupStatDay>,
+    /** Сообщений в теме за показанный период (для «всё время» — счётчики тем). */
     val perTopic: Map<String, Int>,
-    /** Уникальные авторы за период, а не сумма авторов отдельных дней. */
-    val activeSenders7Days: Int = 0,
+    /** Уникальные авторы периода, а не сумма авторов отдельных дней. */
+    val activeSenders: Int = 0,
     /** Публикации канала отдельно от комментариев и служебных частей фото. */
     val channelPosts: List<ChannelPostStat> = emptyList(),
-    val publicationsLast7Days: List<GroupStatDay> = emptyList(),
+    val publications: List<GroupStatDay> = emptyList(),
+    val period: StatsPeriod = StatsPeriod.WEEK,
+    /** Сообщений в предыдущем равном окне — для тренда (0 для «всё время»). */
+    val previousPeriodMessages: Int = 0,
+    /** Кто пишет: топ авторов периода; имя уже разрешено, узлы не показываем. */
+    val topAuthors: List<GroupAuthorStat> = emptyList(),
+)
+
+/** Строка «кто пишет»: имя участника и число его сообщений за период. */
+data class GroupAuthorStat(
+    val displayName: String,
+    val messageCount: Int,
 )
 
 /** Счётчики сохранённой публикации, в тех же единицах, что и в ленте канала. */

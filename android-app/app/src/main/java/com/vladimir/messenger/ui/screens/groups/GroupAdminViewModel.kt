@@ -9,6 +9,7 @@ import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupRepository
 import com.vladimir.messenger.data.group.GroupRole
 import com.vladimir.messenger.data.group.GroupStats
+import com.vladimir.messenger.data.group.StatsPeriod
 import com.vladimir.messenger.data.group.GroupSummary
 import com.vladimir.messenger.data.group.InviteSummary
 import com.vladimir.messenger.data.group.JoinRequestSummary
@@ -41,6 +42,8 @@ data class GroupAdminUiState(
     val invites: List<InviteSummary> = emptyList(),
     val stats: GroupStats? = null,
     val isStatsRefreshing: Boolean = false,
+    /** Показанный период статистики: неделя / месяц / вся история. */
+    val statsPeriod: StatsPeriod = StatsPeriod.WEEK,
     /** Темы нужны, чтобы в статистике показывать имена тем, а не их идентификаторы. */
     val topics: List<TopicSummary> = emptyList(),
     val memberPermissions: Long = GroupPermissions.Member.DEFAULT,
@@ -211,7 +214,7 @@ class GroupAdminViewModel @Inject constructor(
         statsJob = viewModelScope.launch {
             _uiState.update { it.copy(isStatsRefreshing = true) }
             try {
-                val snapshot = groupRepository.stats(groupId).getOrThrow()
+                val snapshot = groupRepository.stats(groupId, _uiState.value.statsPeriod).getOrThrow()
                 _uiState.update { state -> state.copy(stats = snapshot.takeIf { state.isAdmin }) }
             } catch (e: CancellationException) {
                 throw e
@@ -224,6 +227,13 @@ class GroupAdminViewModel @Inject constructor(
                 _uiState.update { it.copy(isStatsRefreshing = false) }
             }
         }
+    }
+
+    /** Смена периода статистики: сразу перечитать цифры нового окна. */
+    fun setStatsPeriod(period: StatsPeriod) {
+        if (_uiState.value.statsPeriod == period) return
+        _uiState.update { it.copy(statsPeriod = period) }
+        refreshStats()
     }
 
     fun onSearchQueryChanged(query: String) {
