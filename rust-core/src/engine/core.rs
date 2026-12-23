@@ -6099,10 +6099,28 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
         // Помощника (`ONLINE_HELPER`, до 9.5 с блокировки) привлекаем только для
         // пользовательской переписки: служебные и мимолётные кадры не должны
         // держать радио и потоки десятками секунд при офлайн-собеседнике.
+        //
+        // Владелец 2026-12-23: «отправленное в 7:39 зависло в статусе
+        // отправки» + входящее шло 7 минут. Повтор УЖЕ удержанного сообщения
+        // не должен блокироваться на помощнике: копия и так лежит в
+        // durable-очереди и досылается собственным кругом, а 9.5 с ожидания на
+        // каждом повторе выедали бюджет насоса очереди (4 попытки × 9.5 с =
+        // полминуты на круг) и задерживали остальные строки. Помощник остаётся
+        // для ПЕРВОЙ отправки - там он даёт мгновенную доставку напрямую.
+        let retained_in_queue = self
+            .relay_queue
+            .as_ref()
+            .map(|queue| queue.contains(&message_id))
+            .unwrap_or(false);
         let direct_send_ok = {
             let payload = format!("{}|{}|{}|{}", sender_id, message_id, chat_id, text);
             tracing::info!("send_via_quic: to {}", recipient_id);
-            self.send_via_quic(&recipient_id, addr_opt, payload, is_user_correspondence)
+            self.send_via_quic(
+                &recipient_id,
+                addr_opt,
+                payload,
+                is_user_correspondence && !retained_in_queue,
+            )
         };
 
         // Владелец 2026-11-15: «если я общаюсь в чате на прямую и сообщение

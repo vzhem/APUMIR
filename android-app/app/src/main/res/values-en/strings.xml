@@ -2761,4 +2761,5 @@ The file is not on this phone</string>
     <string name="chat_delivery_failed">Could not send</string>
     <string name="chat_delivery_file_local">File on this device</string>
     <string name="chat_delivery_file_expired">File transfer expired</string>
+    <string name="section_exit">Sign out and delete</string>
 </resources>

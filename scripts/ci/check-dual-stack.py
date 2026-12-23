@@ -310,13 +310,16 @@ need(CORE, core, "public_addr_alt", "движок не помнит внешни
 need(CORE, core, "directory.plan_multi(", "оба стека не передаются в каталог")
 need(CORE, core, "stun_via_side_channel_family(", "нет запроса отражения второго стека")
 need(DIRECT, direct, "pub async fn stun_via_side_channel_family(", "пропал STUN по выбранному стеку")
-# Карточка «Сеть сообщений» обязана отличать «в сети нет IPv6» от «IPv6
-# выключен в настройках» — иначе совет человеку неверный.
+# Карточка «Сеть сообщений» — владелец 2026-12-22: «везде нужно скрыть ipv6».
+# Слов об адресных стеках человек не видит; kill-switch ядра по-прежнему
+# разбирается (ipv6Enabled), а текст объясняет только прямой/обходной путь.
 DIRECT_TEXT = ROOT / "android-app/app/src/main/java/com/vladimir/messenger/data/diagnostics/DirectChannelText.kt"
 direct_text = read(DIRECT_TEXT)
 need(CORE, core, "ipv6={}", "ядро не сообщает, включён ли IPv6 в настройках")
 need(DIRECT_TEXT, direct_text, "ipv6Enabled", "приложение не разбирает kill-switch из строки ядра")
-need(DIRECT_TEXT, direct_text, "IPv6 выключен в настройках", "приложение не объясняет выключенный IPv6")
+need(DIRECT_TEXT, direct_text, "везде нужно скрыть ipv6",
+     "пропало правило владельца «везде нужно скрыть ipv6» в тексте канала")
+need(DIRECT_TEXT, direct_text, "обходной путь", "карточка канала не объясняет обходной путь доставки")
 # Политика пути обязана быть известна ДО старта службы: иначе выключенный
 # IPv6 успевает поднять `[::]`, пока `NetworkMonitor` ещё не позвонил.
 APP = ROOT / "android-app/app/src/main/java/com/vladimir/messenger/MessengerApplication.kt"

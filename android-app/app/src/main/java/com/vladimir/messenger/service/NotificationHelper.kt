@@ -129,19 +129,12 @@ class NotificationHelper @Inject constructor(
         val channelId = NotificationAlertChannels.channelId(alertSection, alertProfile)
         if (!canPost(notificationManager, channelId)) return IncomingNotificationPost.BLOCKED
 
-        // Владелец 2026-12-22: «от SERVER21 приходит уведомление о
-        // непрочитанном сообщении уже седьмой раз». 2026-12-23: «так и
-        // приходит одно и тоже сообщение со всплывающим уведомлением» -
-        // тихая плашка не помогла. Повтор уже оповещённого текста теперь не
-        // показывается вовсе (ни со звуком, ни тихо). Проверка стоит ПОСЛЕ
-        // гейтов mute/открытого чата/канала, чтобы заглушённое и
-        // заблокированное не съедали окно у настоящего показа.
-        if (messageText.isNotBlank() &&
-            !com.vladimir.messenger.data.notification.RecentMessageAlerts.isNew(context, chatId, senderId, messageText)
-        ) {
-            android.util.Log.i("NotificationHelper", "repeat of an alerted text; notification suppressed")
-            return IncomingNotificationPost.SUPPRESSED
-        }
+        // Владелец 2026-12-23 (переработка задачи 20): подавление одинаковых
+        // текстов окном времени ЗАПРЕЩЕНО («Нужно чтобы даже если человек
+        // захотел много одинаковых сообщений отправить чтобы они доходили»).
+        // Строки и непрочитанные считают все сообщения; от повторов их
+        // защищает идентичность id (настоящая копия не создаёт строку и сюда
+        // не попадает). Ниже — телеграм-плашка со счётчиком.
 
         // Получить имя и аватар отправителя
         val contact = contactRepository.getContactById(senderId)
@@ -152,12 +145,31 @@ class NotificationHelper @Inject constructor(
         val senderName = contact?.displayName
             ?: groupDao.getMember(chatId, senderId)?.displayName?.takeIf { it.isNotBlank() }
             ?: senderId.take(8)
-        val title = group?.title ?: senderName
+        // Владелец 2026-12-23: «Уведомления не дублировать (сочетать с
+        // требованием «одинаковые достаются все»)» и «нужно уведомление как в
+        // телеграмме». Плашка на чат — одна, заголовок со счётчиком
+        // непрочитанных. Каждое сообщение со своим id доходит до строки и
+        // счётчика; но пока активная плашка чата показывает ТОТ ЖЕ текст,
+        // обновление тихое (счётчик растёт без нового звона) — поздние копии
+        // старых версий не будят телефон каждые десять секунд. Другой текст —
+        // полноценное оповещение со звуком.
+        val unreadCount = runCatching { chatDao.getChatById(chatId)?.unreadCount }.getOrNull() ?: 0
+        val title = (group?.title ?: senderName) +
+            com.vladimir.messenger.data.notification.ChatAlertUpdate.countSuffix(unreadCount)
         // Карточку показываем понятным текстом, а не транспортной ссылкой
         // с адресом сервиса, slug и идентификаторами. Оба вида уведомления
         // (свёрнутый и развёрнутый) используют один и тот же preview.
         val preview = com.vladimir.messenger.util.MessageNotificationText.format(messageText)
         val body = if (group != null) "$senderName: $preview" else preview
+        val chatTag = LocalMessageNotifications.chatTag(chatId)
+        val activeBody = runCatching {
+            notificationManager.activeNotifications
+                .firstOrNull { it.tag == chatTag && it.id == LocalMessageNotifications.MESSAGE_ID }
+                ?.notification?.extras?.getCharSequence(android.app.Notification.EXTRA_TEXT)
+        }.getOrNull()
+        val sameAsActive = com.vladimir.messenger.data.notification.ChatAlertUpdate
+            .isRepeatOfActive(activeBody, body)
+        val effectiveSilent = silent || sameAsActive
         
         // Создать intent для открытия чата
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -182,8 +194,9 @@ class NotificationHelper @Inject constructor(
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(if (silent) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
-            .setSilent(silent)
+            .setNumber(unreadCount.coerceAtLeast(0))
+            .setPriority(if (effectiveSilent) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setSilent(effectiveSilent)
             .setAutoCancel(true)
             .addExtras(android.os.Bundle().apply {
                 putString(LocalMessageNotifications.EXTRA_MESSAGE, messageId)
@@ -193,14 +206,14 @@ class NotificationHelper @Inject constructor(
             })
             .setContentIntent(pendingIntent)
         // До Android 8 канала нет: звук и вибрация задаются самим уведомлением.
-        if (!silent && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        if (!effectiveSilent && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             builder.setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
         }
         val notification = builder.build()
 
         // Tags group by the entire chat, not 1,000 colliding integer buckets.
         try {
-            notificationManager.notify(LocalMessageNotifications.chatTag(chatId), LocalMessageNotifications.MESSAGE_ID, notification)
+            notificationManager.notify(chatTag, LocalMessageNotifications.MESSAGE_ID, notification)
         } catch (_: SecurityException) {
             return IncomingNotificationPost.BLOCKED
         }
@@ -211,7 +224,7 @@ class NotificationHelper @Inject constructor(
                 hasGroup = group != null,
                 isChannel = group?.isChannel == true,
             ),
-            silent = silent,
+            silent = effectiveSilent,
             muted = false,
         )
         return IncomingNotificationPost.POSTED

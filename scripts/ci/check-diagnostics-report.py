@@ -1181,7 +1181,11 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("isServicePacket(row.content)) return", sent)
         self.assertNotIn("markOutgoingMessageDelivered", sent)  # an outgoing ACK is not a receipt
         self.assertIn("applyPeerScopedDeliveryAck(database, it, senderId", repository)
-        self.assertIn("messageDao.deliveryAckJunkRows(pattern)", repository)
+        # Уборка UUID-квитанций вынесена в ChatJunkCleanup (god-файл режется
+        # по швам); поведение обязано сохраниться, место жительства — нет.
+        cleanup = source(MAIN / "data/repository/ChatJunkCleanup.kt")
+        self.assertIn("messageDao.deliveryAckJunkRows(pattern)", cleanup)
+        self.assertIn("ChatJunkCleanup.deliveryAckJunk(messageDao, chatDao)", repository)
         self.assertIn("RustBridge::confirmMessageDelivered", service)
         self.assertIn("acknowledgeStoredIncomingText(messageId", service)
         self.assertIn("sealed && MessageSealer.openedByExpectedSender(rawText, senderId)", service)
