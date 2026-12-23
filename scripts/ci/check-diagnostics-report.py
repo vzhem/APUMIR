@@ -1617,8 +1617,9 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("fn publish_fits_our_limit(", transport)
         self.assertEqual(
             transport.count("if !publish_fits_our_limit(operation, topic, payload.len())"),
-            2,
-            "предел обязан проверяться и в одиночной отправке, и в веере по брокерам",
+            3,
+            "предел обязан проверяться в одиночной отправке, в веере по брокерам "
+            "и в bulk-пути служебного потока",
         )
         # Размер считается по всему пакету, как у rumqttc (Packet::size()).
         self.assertIn("fn publish_packet_size(topic: &str, payload_len: usize) -> usize", transport)

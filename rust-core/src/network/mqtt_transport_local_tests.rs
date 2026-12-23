@@ -584,6 +584,7 @@ async fn wedged_secondary_request_channel_drops_duplicates_without_stalling_fano
             vec![1u8],
             MqttBrokerSet::PRIMARY.union(MqttBrokerSet::SECONDARY),
             false,
+            false,
         )
         .await
         .expect("primary must still carry the fanout");
@@ -594,6 +595,27 @@ async fn wedged_secondary_request_channel_drops_duplicates_without_stalling_fano
     assert!(outcome.queued_any());
     assert_eq!(outcome.queued.len(), 1);
     assert!(!outcome.all_attempted_queued());
+    // Bulk-путь служебного потока в том же забитом состоянии: обе ноги через
+    // try_publish — ответ мгновенный, первичный брокер несёт кадр.
+    let bulk_started = std::time::Instant::now();
+    let bulk_outcome = transport
+        .enqueue_publish_to_targets(
+            "lag probe bulk",
+            "p2pm2/relay/x",
+            QoS::AtMostOnce,
+            false,
+            vec![2u8],
+            MqttBrokerSet::PRIMARY.union(MqttBrokerSet::SECONDARY),
+            false,
+            true,
+        )
+        .await
+        .expect("primary must still carry the bulk fanout");
+    assert!(
+        bulk_started.elapsed() < Duration::from_millis(500),
+        "bulk fanout must not wait on either broker"
+    );
+    assert!(bulk_outcome.queued_any());
     if let Some(task) = transport.secondary_eventloop_task.take() {
         task.abort();
     }

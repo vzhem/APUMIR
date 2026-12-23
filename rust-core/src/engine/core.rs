@@ -3370,7 +3370,28 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 .then_some(envelope)
                         });
                         let Some(wire) = wire else { continue; };
-                        match transport.send_mesh_relay(&recipient, &wire).await {
+                        // Владелец 2026-12-23: «Нужно чтобы личные чаты
+                        // отправлялись и принимались как самые главные».
+                        // Личное и тревога уходят QoS1 и ждут ответа брокера —
+                        // их доставку ждёт человек. Весь служебный поток
+                        // (пробуждение, пробы, повторы устаревшего, кадры вне
+                        // очереди) идёт QoS0 без ожидания: он не должен занимать
+                        // ворота неподтверждённых публикаций и заставлять личное
+                        // ждать своей очереди по пять секунд за кадр.
+                        let class = relay_queue
+                            .as_ref()
+                            .and_then(|q| q.class_of_message(&message_id));
+                        let bulk_publish = !matches!(
+                            class,
+                            Some(crate::network::traffic_priority::TrafficClass::Personal)
+                                | Some(crate::network::traffic_priority::TrafficClass::Alert)
+                        );
+                        let publish_result = if bulk_publish {
+                            transport.send_mesh_relay_bulk(&recipient, &wire).await
+                        } else {
+                            transport.send_mesh_relay(&recipient, &wire).await
+                        };
+                        match publish_result {
                             Ok(()) => {
                                 super::outgoing_activity::POWER_COUNTERS
                                     .mqtt_relay_publishes
@@ -3410,7 +3431,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                         // retained ciphertext, on an existing retry, live-only.
                         if legacy_redelivery {
                             if let Some(raw) = retained.as_ref().and_then(|m| Self::own_legacy_retry_wire(m, crate::storage::models::now_ms())) {
-                                if let Err(error) = transport.send_mesh_relay(&recipient, &raw).await {
+                                // Дубль для старых версий — служебный поток:
+                                // QoS0, без ожидания (см. комментарий выше).
+                                if let Err(error) = transport.send_mesh_relay_bulk(&recipient, &raw).await {
                                     tracing::warn!("MESH origin: compatible retry publish failed: {}", error);
                                 }
                             }
@@ -3549,10 +3572,27 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 continue;
                             }
                         }
-                        let published = transport
-                            .send_mesh_relay(&recipient, &envelope)
-                            .await
-                            .is_ok();
+                        // Повтор своего идёт тем же QoS-разделением, что и
+                        // первая отправка: личное и тревога — QoS1 с ответом
+                        // брокера, служебный поток — QoS0 без ожидания
+                        // (владелец 2026-12-23: «личные чаты … как самые главные»).
+                        let class = q.class_of_message(&message_id);
+                        let bulk_publish = !matches!(
+                            class,
+                            Some(crate::network::traffic_priority::TrafficClass::Personal)
+                                | Some(crate::network::traffic_priority::TrafficClass::Alert)
+                        );
+                        let published = if bulk_publish {
+                            transport
+                                .send_mesh_relay_bulk(&recipient, &envelope)
+                                .await
+                                .is_ok()
+                        } else {
+                            transport
+                                .send_mesh_relay(&recipient, &envelope)
+                                .await
+                                .is_ok()
+                        };
                         if !published {
                             // Первый же отказ публикации означает, что упрётся и
                             // следующая запись: канал один на всех. Круг заканчиваем,
@@ -3786,7 +3826,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 directory.as_ref(), &node_id, peer_id, now_ms,
                             ) {
                                 if let Err(error) =
-                                    transport.send_mesh_relay(peer_id, &ask).await
+                                    transport.send_mesh_relay_bulk(peer_id, &ask).await
                                 {
                                     tracing::warn!(
                                         "IDENTITY: broker request to {} failed: {}",
@@ -4496,8 +4536,14 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                                             break;
                                                         }
 
+                                                        // Чужая пересылка —
+                                                        // служебный поток: QoS0
+                                                        // без ожидания, чтобы
+                                                        // раздача копий не
+                                                        // закрывала ворота
+                                                        // личным сообщениям.
                                                         match transport
-                                                            .send_mesh_relay(
+                                                            .send_mesh_relay_bulk(
                                                                 &message.recipient,
                                                                 &relay,
                                                             )
@@ -4622,7 +4668,8 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                             crate::network::identity_exchange::response_payload(&nonce, &signed)
                                         {
                                             // Не retained: разовый ответ, а не объявление.
-                                            match transport.send_mesh_relay(requester, &reply).await {
+                                            // Служебный кадр: QoS0 без ожидания.
+                                            match transport.send_mesh_relay_bulk(requester, &reply).await {
                                                 Ok(()) => tracing::info!(
                                                     "IDENTITY: broker response sent to {}",
                                                     requester
@@ -4753,7 +4800,8 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                     directory.as_ref(), &node_id, sender_id, ts,
                                 ) {
                                     // Разовый кадр, а не объявление: retained не нужен.
-                                    match transport.send_mesh_relay(sender_id, &ask).await {
+                                    // Служебный кадр: QoS0 без ожидания.
+                                    match transport.send_mesh_relay_bulk(sender_id, &ask).await {
                                         Ok(()) => tracing::info!(
                                             "IDENTITY: broker request sent to {}",
                                             sender_id

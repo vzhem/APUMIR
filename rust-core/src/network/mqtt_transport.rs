@@ -1211,6 +1211,30 @@ impl MqttTransport {
         result.map_err(|error| error.to_string())
     }
 
+    /// Публикация служебного потока без 5-секундного ожидания: кадр отдаётся
+    /// в канал событий мгновенно либо честно отбрасывается, если канал полон.
+    /// Повтор накроет; человеку этот кадр не показывают. Личное и тревога так
+    /// не шлются — они уходят обычным [`Self::enqueue_publish`] и ждут ответа.
+    #[cfg(not(feature = "mqtt-dual-broker"))]
+    async fn enqueue_publish_bulk(
+        &self,
+        operation: &'static str,
+        topic: &str,
+        qos: QoS,
+        retain: bool,
+        payload: Vec<u8>,
+    ) -> Result<(), String> {
+        if !publish_fits_our_limit(operation, topic, payload.len()) {
+            return Err(format!(
+                "packet exceeds our own MQTT limit of {} bytes",
+                MAX_MQTT_PACKET_BYTES
+            ));
+        }
+        self.client
+            .try_publish(topic, qos, retain, payload)
+            .map_err(|_| format!("{operation} MQTT channel is full; bulk frame dropped"))
+    }
+
     #[cfg(feature = "mqtt-dual-broker")]
     async fn enqueue_publish(
         &self,
@@ -1228,6 +1252,32 @@ impl MqttTransport {
             payload,
             self.active_brokers(),
             false,
+            false,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Публикация служебного потока без 5-секундного ожидания (двойной брокер).
+    /// Обе ноги идут через `try_publish`: ни одна не ждёт освобождения канала.
+    #[cfg(feature = "mqtt-dual-broker")]
+    async fn enqueue_publish_bulk(
+        &self,
+        operation: &'static str,
+        topic: &str,
+        qos: QoS,
+        retain: bool,
+        payload: Vec<u8>,
+    ) -> Result<(), String> {
+        self.enqueue_publish_to_targets(
+            operation,
+            topic,
+            qos,
+            retain,
+            payload,
+            self.active_brokers(),
+            false,
+            true,
         )
         .await
         .map(|_| ())
@@ -1261,6 +1311,7 @@ impl MqttTransport {
         payload: Vec<u8>,
         targets: MqttBrokerSet,
         allow_inactive_targets: bool,
+        bulk: bool,
     ) -> Result<MqttFanoutOutcome, String> {
         if !publish_fits_our_limit(operation, topic, payload.len()) {
             return Err(format!(
@@ -1285,11 +1336,24 @@ impl MqttTransport {
         let (primary_result, secondary_result) = tokio::join!(
             async {
                 let payload = primary_payload?;
-                Some(await_mqtt_request(
-                    operation,
-                    MQTT_REQUEST_ENQUEUE_TIMEOUT,
-                    self.client.publish(topic, qos, retain, payload),
-                ).await)
+                if bulk {
+                    // Служебный поток не ждёт 5-секундное окно запроса: кадр
+                    // уходит сразу или дропается без ступора — повтор накроет.
+                    // Нога вторичного брокера и так всегда через try_publish,
+                    // так что обе ноги bulk-пути не ждут. Личное сюда не
+                    // попадает: оно идёт обычным путём и ждёт подтверждения.
+                    Some(
+                        self.client
+                            .try_publish(topic, qos, retain, payload)
+                            .map_err(|_| MqttRequestError::ChannelFull { operation }),
+                    )
+                } else {
+                    Some(await_mqtt_request(
+                        operation,
+                        MQTT_REQUEST_ENQUEUE_TIMEOUT,
+                        self.client.publish(topic, qos, retain, payload),
+                    ).await)
+                }
             },
             async {
                 let payload = secondary_payload?;
@@ -1445,7 +1509,7 @@ impl MqttTransport {
         let topic = format!("p2pm2/presence/{}", self.node_id);
         if let Err(error) = self.enqueue_publish_to_targets(
             "presence reconnect refresh", &topic, QoS::AtLeastOnce, true,
-            payload.into_bytes(), target, false,
+            payload.into_bytes(), target, false, false,
         ).await {
             tracing::warn!("MQTT: presence reconnect refresh request failed: {}", error);
         }
@@ -2155,6 +2219,7 @@ impl MqttTransport {
                     payload.as_bytes().to_vec(),
                     self.active_brokers(),
                     false,
+                    false,
                 )
                 .await?;
             let mut ledger = self
@@ -2196,6 +2261,7 @@ impl MqttTransport {
                 false,
                 payload.as_bytes().to_vec(),
                 self.active_brokers(),
+                false,
                 false,
             )
             .await?;
@@ -2263,6 +2329,7 @@ impl MqttTransport {
                     Vec::new(),
                     targets,
                     true,
+                    false,
                 )
                 .await?;
             if outcome.all_attempted_queued() {
@@ -2319,6 +2386,27 @@ impl MqttTransport {
             "mesh relay publish",
             &topic,
             QoS::AtLeastOnce,
+            false,
+            payload.as_bytes().to_vec(),
+        )
+        .await
+    }
+
+    /// Bulk-версия пересылки: QoS0 и без ожидания — для служебного потока
+    /// (чужие gossip-копии, пробы, анонсы, повторы устаревшего). Так повторная
+    /// раздача чужих копий не занимает ворота неподтверждённых публикаций и не
+    /// задерживает личные сообщения (владелец 2026-12-23: «Нужно чтобы личные
+    /// чаты отправлялись и принимались как самые главные»). Доставку несёт
+    /// очередь отправителя, а не брокер: сессия эфемерная
+    /// (`set_clean_session(true)`), QoS1 здесь всё равно ничего не хранит и
+    /// только ест окно в 100 неподтверждённых публикаций. Личное и тревога
+    /// идут обычным [`Self::send_mesh_relay`] (QoS1, подтверждение брокера).
+    pub async fn send_mesh_relay_bulk(&self, to_node_id: &str, payload: &str) -> Result<(), String> {
+        let topic = format!("p2pm2/msg/{}", to_node_id);
+        self.enqueue_publish_bulk(
+            "mesh relay bulk publish",
+            &topic,
+            QoS::AtMostOnce,
             false,
             payload.as_bytes().to_vec(),
         )
