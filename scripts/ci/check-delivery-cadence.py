@@ -71,6 +71,24 @@ class DeliveryCadenceContractTest(unittest.TestCase):
         self.assertIn("CoreEvent::FileChunkReceived { .. }", events)
         self.assertIn("is_interactive(event) == prefer_interactive", events)
 
+    def test_gossip_republish_of_one_copy_is_paced_against_multiplication(self):
+        # Владелец 2026-12-23: «Нужно проверить нет ли схемы умножения одних и
+        # тех же сообщений». Схема была в gossip-круге: сводка пира без копии
+        # перепубликовывала ту же копию каждые полминуты. Повтор обязан идти по
+        # лестнице пауз, и контракт не даёт вернуть круговое умножение.
+        cadence = read(ROOT / "rust-core/src/engine/mqtt_cadence.rs")
+        core = read(ROOT / "rust-core/src/engine/core.rs")
+        self.assertIn("pub(super) fn mesh_republish_delay_secs(attempts: u32) -> u64", cadence)
+        self.assertIn("mesh_republish_state", core)
+        self.assertIn("super::mqtt_cadence::mesh_republish_delay_secs(attempts)", core)
+        self.assertIn("push_state.1 = push_state.1.saturating_add(1);", core)
+        gate = core.index("mesh_republish_state.get(&message.msg_id)")
+        self.assertLess(
+            gate,
+            core.index("send_mesh_relay_bulk", core.index("for message in &candidates")),
+            "пауза повтора должна проверяться ДО публикации копии",
+        )
+
     def test_native_send_and_lifecycle_have_distinct_lock_modes(self):
         handle = read(ROOT / "rust-core/src/lib.rs")
         self.assertIn("inner: std::sync::RwLock<P2PCore>", handle)

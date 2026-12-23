@@ -50,6 +50,29 @@ pub(super) fn own_republish_delay_secs(attempts: u32) -> u64 {
     }
 }
 
+/// Лестница пауз между gossip-публикациями ОДНОЙ И ТОЙ ЖЕ копии.
+///
+/// Владелец 2026-12-23: «Ты говоришь пересылка была больше 10 тысяч сообщений
+/// за короткое время — это случайно не одни и те же сообщения крутятся по
+/// кругу? Нужно проверить нет ли схемы умножения одних и тех же сообщений».
+/// Схема нашлась: сводка каждого пира отвечает, чего у пира НЕТ прямо сейчас
+/// (доставленное пир удаляет), и gossip-круг перепубликовывал ту же копию
+/// снова — до 32 раз в полминуты, неделями, пока запись живёт в очереди.
+/// Копия на проводе видна ВСЕМ подписчикам темы сразу, поэтому повтор — это
+/// ремонт (пропустили эфир, опоздали в рой), а не ответ каждому пиру:
+/// первый gossip-кадр копии свободен (не хуже прежнего), дальше — паузы
+/// 30 мин → 1 ч → 2 ч → 6 ч (потолок — как у своих повторов).
+#[must_use]
+pub(super) fn mesh_republish_delay_secs(attempts: u32) -> u64 {
+    match attempts {
+        0 => 0,
+        1 => 1_800,
+        2 => 3_600,
+        3 => 7_200,
+        _ => 21_600,
+    }
+}
+
 pub(super) struct MqttCadence {
     last_presence: Instant,
     last_gossip: Instant,
@@ -122,6 +145,36 @@ mod tests {
             );
             previous = delay;
         }
+    }
+
+    #[test]
+    fn gossip_republish_of_the_same_copy_spaced_so_no_multiplication() {
+        // Владелец 2026-12-23: «Нужно проверить нет ли схемы умножения одних
+        // и тех же сообщений». Схема была: сводка пира без копии каждый раунд
+        // перепубликовывала ту же копию. Теперь повтор идёт по паузам: первый
+        // кадр свободен (не хуже прежнего), дальше — 30 мин → 1 ч → 2 ч → 6 ч.
+        assert_eq!(mesh_republish_delay_secs(0), 0);
+        assert_eq!(mesh_republish_delay_secs(1), 1_800);
+        assert_eq!(mesh_republish_delay_secs(2), 3_600);
+        assert_eq!(mesh_republish_delay_secs(3), 7_200);
+        assert_eq!(mesh_republish_delay_secs(4), 21_600);
+        assert_eq!(mesh_republish_delay_secs(u32::MAX), 21_600);
+        let mut previous = 0;
+        for attempts in 0..512 {
+            let delay = mesh_republish_delay_secs(attempts);
+            assert!(delay >= previous, "пауза не должна убывать: {attempts}");
+            assert!(
+                delay <= 21_600,
+                "пауза не должна превышать потолок: {attempts}"
+            );
+            previous = delay;
+        }
+        // За сутки копия уходит в эфир единицами раз, а не десятками.
+        let pushes_per_day = 24 * 3_600 / mesh_republish_delay_secs(1);
+        assert!(
+            pushes_per_day <= 48,
+            "повтор одной копии в сутки должен быть редким: {pushes_per_day}"
+        );
     }
 
     #[test]

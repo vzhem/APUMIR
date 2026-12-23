@@ -3226,6 +3226,14 @@ impl P2PCore {
         let mut mesh_relays_sent_in_window: usize = 0;
         let mut mesh_relay_bytes_sent_in_window: usize = 0;
         let mut mesh_relay_cursor: usize = 0;
+        // Память повторных gossip-публикаций: msg_id -> (когда пытались,
+        // сколько попыток). Владелец 2026-12-23: «нужно проверить нет ли
+        // схемы умножения одних и тех же сообщений». Схема была здесь:
+        // сводка пира отвечает, чего у пира НЕТ прямо сейчас (доставленное
+        // пир удаляет), и каждый раунд перепубликовывал ту же копию снова —
+        // до 32 раз в полминуты, неделями, пока запись живёт в очереди.
+        let mut mesh_republish_state: std::collections::HashMap<String, (std::time::Instant, u32)> =
+            std::collections::HashMap::new();
 
 /// Сколько чужих сообщений не взято на хранение, потому что телефон сейчас
 /// не на зарядке или в мобильной сети (`set_foreign_transit_allowed`).
@@ -4505,6 +4513,27 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                                             continue;
                                                         }
 
+                                                        // Повтор ОДНОЙ и той же
+                                                        // копии — по лестнице пауз
+                                                        // `mesh_republish_delay_secs`:
+                                                        // первый кадр свободен,
+                                                        // дальше 30 мин → 1 ч →
+                                                        // 2 ч → 6 ч. Копия на
+                                                        // проводе видна всем
+                                                        // подписчикам темы сразу —
+                                                        // перепубликация каждому
+                                                        // пиру без копии и была
+                                                        // умножением.
+                                                        if let Some((last_at, attempts)) =
+                                                            mesh_republish_state.get(&message.msg_id).copied()
+                                                        {
+                                                            if last_at.elapsed().as_secs()
+                                                                < super::mqtt_cadence::mesh_republish_delay_secs(attempts)
+                                                            {
+                                                                continue;
+                                                            }
+                                                        }
+
                                                         let relay =
                                                             crate::network::wire::build_relay(
                                                                 &message.msg_id,
@@ -4536,6 +4565,20 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                                             break;
                                                         }
 
+                                                        // Учёт попытки ДО
+                                                        // отправки: и удачная, и
+                                                        // провальная попытка
+                                                        // продвигает паузу —
+                                                        // стоящий канал не
+                                                        // штурмуется кругами.
+                                                        if mesh_republish_state.len() >= 8_192 {
+                                                            mesh_republish_state.clear();
+                                                        }
+                                                        let push_state = mesh_republish_state
+                                                            .entry(message.msg_id.clone())
+                                                            .or_insert((std::time::Instant::now(), 0));
+                                                        push_state.0 = std::time::Instant::now();
+                                                        push_state.1 = push_state.1.saturating_add(1);
                                                         // Чужая пересылка —
                                                         // служебный поток: QoS0
                                                         // без ожидания, чтобы
