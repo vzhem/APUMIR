@@ -621,13 +621,10 @@ fun ChatDetailScreen(
                         viewModel::onScrolledToBottom,
                     )
                     if (searchOpen) {
-                        ApuFormTextField(
+                        com.vladimir.messenger.ui.components.ChatSearchField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            label = stringResource(R.string.chat_search_in_chat),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                     com.vladimir.messenger.ui.components.ChatFeedWithStickyDate(Modifier.weight(1f).fillMaxWidth(), listState, remember(shownRows) { shownRows.map { com.vladimir.messenger.ui.components.ChatDateEntry(it.key, it.orderMs) } }, dateRevision) { LazyColumn(

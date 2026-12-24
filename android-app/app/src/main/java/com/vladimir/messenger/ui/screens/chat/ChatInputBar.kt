@@ -27,9 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.KeyboardVoice
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Place
@@ -39,7 +37,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,14 +46,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.vladimir.messenger.data.voice.VoiceDictation
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.apuBubbleSurface
@@ -129,27 +124,6 @@ internal fun MessageInputBar(
     LaunchedEffect(Unit) {
         snapshotFlow { inputState.text.toString() }.collect { onTextChange(it) }
     }
-    // Диктовка текста для VIP — владелец 2026-12-24: «добавить функцию для
-    // ВИП пользователей чтобы они могли как в телеграм говорить в микрофон и
-    // текст набирался бы сам в сообщение». VIP-статус — тот же, что даёт
-    // кольцо и знак у имени: ранг по приглашённым.
-    val appContext = LocalContext.current.applicationContext
-    var isVip by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        isVip = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                com.vladimir.messenger.data.rank.PeerRankStore.isVipRank(
-                    com.vladimir.messenger.data.referral.ReferralRankStore.qualifiedDirectCount(appContext),
-                )
-            }.getOrDefault(false)
-        }
-    }
-    val dictationState by com.vladimir.messenger.data.voice.VoiceDictation.state.collectAsStateWithLifecycle()
-    var dictationPrefix by remember { mutableStateOf("") }
-    // Уход из чата посреди диктовки останавливает микрофон честно.
-    DisposableEffect(Unit) {
-        onDispose { VoiceDictation.stop() }
-    }
     // Раунд 45: подложка панели следует теме (светлая/тёмная) и полупрозрачна -
     // обои (фирменные или свои) проходят сквозь неё. Белые пузыри скрепки,
     // поля и стрелки читаются на любом фоне.
@@ -183,6 +157,7 @@ internal fun MessageInputBar(
         // Вложения и дополнительные действия находятся в верхней строке;
         // поле и одна сменная кнопка записи/отправки собраны в нижней.
         val voice = com.vladimir.messenger.ui.components.rememberVoiceRecorder(onVoiceReady)
+        val dictationState by com.vladimir.messenger.data.voice.VoiceDictation.state.collectAsStateWithLifecycle()
         var showSendOptions by remember { mutableStateOf(false) }
         var showVoiceEffectPicker by remember { mutableStateOf(false) }
         var inputFocused by remember { mutableStateOf(false) }
@@ -347,57 +322,15 @@ internal fun MessageInputBar(
                         }
                     },
             )
-            // Диктовка (VIP): говоришь — текст набирается в поле сам.
-            // Пока идёт запись голосового или отправка, кнопка молчит.
-            if (isVip && !isSelfChat) {
-                IconButton(
-                    onClick = {
-                        when (dictationState) {
-                            VoiceDictation.State.Idle -> {
-                                dictationPrefix = inputState.text.toString().trimEnd()
-                                VoiceDictation.start(
-                                    context = appContext,
-                                    onText = { spoken ->
-                                        val joined = if (dictationPrefix.isBlank()) spoken else dictationPrefix + " " + spoken
-                                        inputState.edit { replace(0, length, joined) }
-                                    },
-                                    onError = { error ->
-                                        val message = when (error) {
-                                            VoiceDictation.Error.MODEL_UNAVAILABLE -> R.string.dictation_model_needed
-                                            VoiceDictation.Error.MIC_UNAVAILABLE -> R.string.dictation_mic_error
-                                            VoiceDictation.Error.RECOGNIZE_FAILED -> R.string.dictation_error
-                                        }
-                                        android.widget.Toast.makeText(
-                                            appContext,
-                                            appContext.getString(message),
-                                            android.widget.Toast.LENGTH_LONG,
-                                        ).show()
-                                    },
-                                )
-                            }
-                            else -> VoiceDictation.stop()
-                        }
-                    },
+            // Диктовка текста голосом — с третьего ранга (владелец 2026-12-24:
+            // «Сделай чтобы эта функция работала с третьего ранга»). Кнопка
+            // сама решает, показывать ли её, и сама запускает микрофон.
+            if (!isSelfChat) {
+                com.vladimir.messenger.ui.components.DictationButton(
+                    value = inputState.text.toString(),
+                    onValueChange = { inputState.edit { replace(0, length, it) } },
                     enabled = !isSending && !isPreparingFile && !voice.recording && !voice.processing,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    when (dictationState) {
-                        VoiceDictation.State.Preparing -> ApuPremiumSpinner(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        VoiceDictation.State.Listening -> Icon(
-                            Icons.Filled.Stop,
-                            contentDescription = stringResource(R.string.dictation_stop),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        VoiceDictation.State.Idle -> Icon(
-                            Icons.Filled.KeyboardVoice,
-                            contentDescription = stringResource(R.string.dictation_start),
-                            tint = Color(0xFF5A6472),
-                        )
-                    }
-                }
+                )
             }
             val hasDraft = inputState.text.isNotBlank()
             IconButton(
@@ -417,7 +350,7 @@ internal fun MessageInputBar(
                     if (hasDraft) onSend()
                     else if (canAttach) voice.toggle() else onVoiceLocked()
                 },
-                enabled = !isSending && !isSelfChat && !isPreparingFile && dictationState == VoiceDictation.State.Idle,
+                enabled = !isSending && !isSelfChat && !isPreparingFile && dictationState == com.vladimir.messenger.data.voice.VoiceDictation.State.Idle,
                 modifier = Modifier
                     .padding(start = 4.dp)
                     .size(44.dp)

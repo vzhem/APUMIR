@@ -606,13 +606,10 @@ fun ChannelScreen(
                 }
                 // Строка поиска по постам (заголовок и текст).
                 if (searchOpen) {
-                    ApuFormTextField(
+                    com.vladimir.messenger.ui.components.ChatSearchField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        label = stringResource(R.string.chat_search_in_chat),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
                 val shownPosts = remember(uiState.posts, searchQuery, textColorRevision) {
@@ -1399,6 +1396,7 @@ private fun PostEditorDialog(
                     onValueChange = { text = it },
                     label = { Text(stringResource(R.string.channel_post_text)) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                    dictation = true,
                 )
                 Spacer(Modifier.height(8.dp))
                 if (images.isNotEmpty()) {

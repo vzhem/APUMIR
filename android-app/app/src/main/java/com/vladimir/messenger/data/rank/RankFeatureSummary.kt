@@ -21,6 +21,7 @@ object RankFeatureSummary {
         RankCapability.PROXY_MANUAL -> "Ручное добавление прокси"
         RankCapability.SEND_PHOTO -> "Отправка фото"
         RankCapability.SEND_VOICE -> "Голосовые сообщения"
+        RankCapability.DICTATION -> "Диктовка текста голосом"
         RankCapability.SEND_GIF -> "Отправка GIF"
         RankCapability.SEND_STICKER -> "Отправка стикеров"
         RankCapability.SEND_DOCUMENT -> "Отправка файлов"

@@ -1035,13 +1035,10 @@ fun GroupChatScreen(
             val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(uiState.groupId to uiState.selectedTopicId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, uiState.selectedTopicId != null && uiState.loadedMessagesTopicId == uiState.selectedTopicId)
             val dateRevision = com.vladimir.messenger.ui.components.rememberChatDateRevision()
             if (searchOpen && !showTopicsList) {
-                ApuFormTextField(
+                com.vladimir.messenger.ui.components.ChatSearchField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    label = stringResource(R.string.chat_search_in_chat),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
             com.vladimir.messenger.ui.components.ChatFeedWithStickyDate(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp), feedListState, remember(shownMessages) { shownMessages.map { com.vladimir.messenger.ui.components.ChatDateEntry(it.id, it.timestamp) } }, dateRevision) { LazyColumn(
@@ -1534,12 +1531,10 @@ fun GroupChatScreen(
                     ApuBubbleField(
                         value = uiState.draft,
                         onValueChange = { viewModel.onDraftChanged(it) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { inputFocused = it.isFocused },
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { inputFocused = it.isFocused },
                         placeholder = { Text(stringResource(R.string.group_message_placeholder)) },
-                        minLines = 1,
-                        maxLines = 6,
+                        minLines = 1, maxLines = 6,
+                        dictation = true,
                     )
                     GroupVoiceMessageControls(
                         voice, showVoiceMenu,

@@ -50,6 +50,9 @@ enum class RankCapability(val minimumQualifiedReferrals: Int) {
     /** Голосовые сообщения, в том числе с эффектами голоса. */
     SEND_VOICE(3),
 
+    /** Диктовка текста голосом в поле ввода сообщения. */
+    DICTATION(3),
+
     /** Отправка GIF из каталога. */
     SEND_GIF(3),
 

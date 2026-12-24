@@ -57,6 +57,12 @@ fun ApuBubbleField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    /**
+     * Диктовка текста голосом с третьего ранга: кнопка внутри поля,
+     * распознанное дописывается к уже набранному (владелец 2026-12-24:
+     * «Также сделай эту функцию для групп и каналов»).
+     */
+    dictation: Boolean = false,
 ) {
     val shape = RoundedCornerShape(18.dp)
     val fill = Color(0xFFF9FAFC).copy(alpha = 0.96f)
@@ -74,6 +80,11 @@ fun ApuBubbleField(
             label = label,
             placeholder = placeholder,
             leadingIcon = leadingIcon,
+            trailingIcon = if (dictation) {
+                { DictationButton(value = value, onValueChange = onValueChange) }
+            } else {
+                null
+            },
             prefix = prefix,
             supportingText = supportingText,
             singleLine = singleLine,
