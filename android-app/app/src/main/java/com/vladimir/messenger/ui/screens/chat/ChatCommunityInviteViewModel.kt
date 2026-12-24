@@ -4,7 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vladimir.messenger.data.local.dao.GroupDao
-import com.vladimir.messenger.data.local.entity.GroupEntity
+import com.vladimir.messenger.data.local.dao.InvitableGroupForPeer
 import com.vladimir.messenger.data.repository.ChatRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -31,8 +31,9 @@ internal class ChatCommunityInviteViewModel @Inject constructor(
      * запоминает через remember(peerId). Тип nullable (сам поток null не
      * отдаёт): у collectAsStateWithLifecycle один типовой параметр T, и
      * начальное значение «ещё грузится» — null — требует Flow<List<…>?>.
+     * Строки с peerIsMember = true показываются серыми и не выбираются.
      */
-    fun availableFor(peerId: String): Flow<List<GroupEntity>?> =
+    fun availableFor(peerId: String): Flow<List<InvitableGroupForPeer>?> =
         groups.observeInvitableFor(peerId.trim()).flowOn(Dispatchers.IO)
 
     private val _sending = MutableStateFlow(false)

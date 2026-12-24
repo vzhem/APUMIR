@@ -459,7 +459,9 @@
     <string name="contacts_search_group">Поиск группы или канала</string>
     <string name="contacts_attach_apk">Приложить установочный файл (APK)</string>
     <string name="contacts_no_invite_groups">Пока нет групп со ссылкой-приглашением</string>
-    <string name="contacts_no_invite_groups_for_peer">Некуда приглашать: групп нет или собеседник уже состоит во всех из них</string>
+    <string name="pps_common_groups">Общие группы и каналы</string>
+    <string name="pps_common_groups_count">Общие группы и каналы (%1$d)</string>
+    <string name="pps_common_groups_empty">Нет общих групп и каналов</string>
     <string name="contacts_channel">Канал</string>
     <string name="contacts_group">Группа</string>
     <string name="contacts_send_in_apu">Отправить в APU</string>
@@ -2750,6 +2752,7 @@
     <string name="motion_delete_hint">Облачко сообщения рассыпается на снежные крупинки.</string>
     <string name="chat_invite_selection_count">Выбрано: %1$d из %2$d</string>
     <string name="chat_invite_loading">Загружаем группы и каналы…</string>
+    <string name="chat_invite_already_member">уже состоит</string>
     <string name="chat_invite_failed">Не удалось добавить приглашение. Проверьте выбранные сообщества и попробуйте снова.</string>
     <string name="chat_invite_queued">Приглашение добавлено в переписку</string>
     <string name="ac_search_error">Не удалось выполнить поиск. Попробуйте ещё раз.</string>

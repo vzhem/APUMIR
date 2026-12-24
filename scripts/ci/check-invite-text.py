@@ -154,13 +154,15 @@ class InviteTextContractTest(unittest.TestCase):
 
 
 class InviteExistingMemberContractTest(unittest.TestCase):
-    """Нельзя пригласить в группы, где абонент уже состоит.
+    """Группы, где абонент уже состоит, видны серыми и не выбираются.
 
-    Владелец 2026-12-24 (скриншот «Пригласить Server3» со списком групп):
-    «Нужно чтобы нельзя было пригласить в группы которые абонент уже состоит».
-    Список обязан фильтроваться по составу group_members для КАЖДОГО из двух
-    диалогов (личный чат и контакты), а отправка — повторно проверять состав
-    на случай, если он изменился, пока диалог был открыт.
+    Владелец 2026-12-24 (скриншот «Пригластить Server3»): «Нужно чтобы
+    нельзя было пригласить в группы которые абонент уже состоит», затем
+    уточнение: «Да такие группы должны быть видны серыми в которых абонент
+    уже состоит». Список показывает такие группы серыми (признак
+    peerIsMember), выбрать их нельзя, отправка повторно проверяет состав.
+    И там же: в профиле человека — кнопка «Общие группы и каналы» со
+    списком, где мы состоим одновременно.
     """
 
     DAO = MAIN / "data/local/dao/GroupDao.kt"
@@ -168,6 +170,8 @@ class InviteExistingMemberContractTest(unittest.TestCase):
     CHAT_DIALOG = MAIN / "ui/screens/chat/ChatCommunityInviteDialog.kt"
     CONTACTS_VM = MAIN / "ui/screens/contacts/ContactsViewModel.kt"
     CONTACTS_SCREEN = MAIN / "ui/screens/contacts/ContactsScreen.kt"
+    PROFILE_SHEET = MAIN / "ui/components/PeerProfileSheet.kt"
+    COMMON_GROUPS = MAIN / "ui/components/PeerCommonGroups.kt"
 
     def query_for(self, method):
         """SQL из @Query перед fun method( — и suspend, и Flow-возвращающий."""
@@ -177,12 +181,13 @@ class InviteExistingMemberContractTest(unittest.TestCase):
         literals = re.findall(r'"(?:[^"\\]|\\.)*"', source[start:end])
         return "".join(json.loads(literal) for literal in literals)
 
-    def test_dao_query_excludes_groups_where_the_peer_is_a_member(self):
+    def test_dao_query_marks_groups_where_the_peer_is_a_member(self):
         dao = read(self.DAO)
-        self.assertIn("fun observeInvitableFor(nodeId: String): Flow<List<GroupEntity>>", dao)
+        self.assertIn("data class InvitableGroupForPeer(", dao)
+        self.assertIn("fun observeInvitableFor(nodeId: String): Flow<List<InvitableGroupForPeer>>", dao)
         sql = self.query_for("observeInvitableFor")
-        self.assertIn("NOT EXISTS (SELECT 1 FROM group_members m WHERE m.groupId = groups.id", sql)
-        # Забаненный тоже прячется: одобрить его заявку нельзя (resolveJoin).
+        self.assertIn("AS peerIsMember", sql)
+        self.assertIn("EXISTS (SELECT 1 FROM group_members m WHERE m.groupId = groups.id", sql)
         self.assertIn("m.nodeId = :nodeId COLLATE NOCASE", sql)
 
     def test_the_query_behaves_against_real_sqlite(self):
@@ -211,39 +216,77 @@ class InviteExistingMemberContractTest(unittest.TestCase):
             ("case", "PK_PEER", 0),  # тот же узел в другом регистре
             ("zed", "pk_peer", 0),
         ])
-        rows = [row["id"] for row in db.execute(self.query_for("observeInvitableFor"), {"nodeId": "pk_peer"})]
-        # Остаются только группы без строки участника этого узла — по названию
-        # («Другой участник» идёт раньше «Свободной» по COLLATE NOCASE).
-        self.assertEqual(["other", "free"], rows)
+        rows = [(row["id"], row["peerIsMember"]) for row in
+                db.execute(self.query_for("observeInvitableFor"), {"nodeId": "pk_peer"})]
+        # Видны ВСЕ группы со ссылкой (кроме покинутой), но у «своих» стоит
+        # признак — диалог покажет их серыми. Порядок — по названию.
+        self.assertEqual(
+            [("banned", 1), ("in", 1), ("other", 0), ("case", 1), ("free", 0), ("zed", 1)],
+            rows,
+        )
         db.close()
 
-    def test_both_invite_dialogs_filter_by_the_peer(self):
+    def test_both_invite_dialogs_show_member_groups_gray_and_disabled(self):
         chat_vm = read(self.CHAT_VM)
-        self.assertIn("fun availableFor(peerId: String): Flow<List<GroupEntity>?>", chat_vm)
+        self.assertIn("fun availableFor(peerId: String): Flow<List<InvitableGroupForPeer>?>", chat_vm)
         self.assertIn("groups.observeInvitableFor(peerId.trim())", chat_vm)
         chat_dialog = read(self.CHAT_DIALOG)
         self.assertIn("vm.availableFor(peerId)", chat_dialog)
-        # Старый нефильтрованный список диалог больше не берёт.
-        self.assertNotIn("vm.available.collectAsStateWithLifecycle()", chat_dialog)
+        # Строка участника: видна, но выбрать нельзя.
+        self.assertIn("val member = row.peerIsMember", chat_dialog)
+        self.assertIn("val enabled = !sending && !member", chat_dialog)
+        self.assertIn("chat_invite_already_member", chat_dialog)
         contacts_vm = read(self.CONTACTS_VM)
         self.assertIn("fun invitableGroupsFor(contactId: String): Flow<List<InvitableGroup>?>", contacts_vm)
-        self.assertIn("groupDao.observeInvitableFor(contactId.trim())", contacts_vm)
+        self.assertIn("alreadyMember = row.peerIsMember", contacts_vm)
         contacts_screen = read(self.CONTACTS_SCREEN)
         self.assertIn("viewModel.invitableGroupsFor(contact.id)", contacts_screen)
-        self.assertNotIn("viewModel.invitableGroups.collectAsState()", contacts_screen)
-        # Пустое состояние честно объясняет оба случая: групп нет или уже состоит.
-        self.assertIn("contacts_no_invite_groups_for_peer", chat_dialog)
-        self.assertIn("contacts_no_invite_groups_for_peer", contacts_screen)
+        self.assertIn("val member = group.alreadyMember", contacts_screen)
+        self.assertIn("clickable(enabled = !member)", contacts_screen)
+        self.assertIn("chat_invite_already_member", contacts_screen)
+        # Пустой список снова означает только «групп нет вовсе».
+        self.assertIn("contacts_no_invite_groups", chat_dialog)
+        self.assertIn("contacts_no_invite_groups", contacts_screen)
 
     def test_sending_rechecks_membership_instead_of_trusting_the_open_dialog(self):
         chat_vm = read(self.CHAT_VM)
         self.assertIn(".filter { groups.getMember(it.id, peerId) == null }", chat_vm)
+        contacts_vm = read(self.CONTACTS_VM)
+        self.assertIn("val invitable = groupIds.filter { groupDao.getMember(it, contactId) == null }", contacts_vm)
 
-    def test_the_empty_state_is_translated_to_english(self):
+    def test_the_gray_row_label_is_translated_to_english(self):
         ru = read(ROOT / "android-app/app/src/main/res/values/strings.xml")
         en = read(ROOT / "android-app/app/src/main/res/values-en/strings.xml")
-        self.assertIn('name="contacts_no_invite_groups_for_peer"', ru)
-        self.assertIn('name="contacts_no_invite_groups_for_peer"', en)
+        self.assertIn('name="chat_invite_already_member"', ru)
+        self.assertIn('name="chat_invite_already_member"', en)
+        self.assertNotIn("contacts_no_invite_groups_for_peer", ru)
+
+    def test_the_profile_has_a_common_groups_button(self):
+        # Владелец 2026-12-24: «добавить кнопку через которую можно было зайти
+        # и посмотреть общий список групп и каналов в котором я и он состоим
+        # одновременно».
+        dao = read(self.DAO)
+        self.assertIn("fun observeCommonWith(myNodeId: String, peerNodeId: String): Flow<List<GroupEntity>>", dao)
+        sql = self.query_for("observeCommonWith")
+        self.assertIn("g.isLeft = 0", sql)
+        self.assertIn("m.nodeId = :peerNodeId COLLATE NOCASE AND m.isBanned = 0", sql)
+        # Мой собственный бан исключает группу из общих.
+        self.assertIn("me.nodeId = :myNodeId COLLATE NOCASE AND me.isBanned = 1", sql)
+        sheet = read(self.PROFILE_SHEET)
+        self.assertIn("PeerCommonGroupsButton(contactId = contactId, isSelf = isSelf)", sheet)
+        self.assertIn("isSelf: Boolean = false", sheet)
+        common = read(self.COMMON_GROUPS)
+        self.assertIn("fun PeerCommonGroupsButton(contactId: String, isSelf: Boolean)", common)
+        self.assertIn("if (isSelf || contactId.isBlank()) return", common)
+        ru = read(ROOT / "android-app/app/src/main/res/values/strings.xml")
+        en = read(ROOT / "android-app/app/src/main/res/values-en/strings.xml")
+        for name in ("pps_common_groups", "pps_common_groups_count", "pps_common_groups_empty"):
+            self.assertIn('name="' + name + '"', ru)
+            self.assertIn('name="' + name + '"', en)
+
+    def test_the_invite_rule_and_the_profile_button_are_wired_into_release_build(self):
+        workflow = read(ROOT / ".github/workflows/build-release.yml")
+        self.assertIn("python3 scripts/ci/check-invite-text.py", workflow)
 
 
 if __name__ == "__main__":

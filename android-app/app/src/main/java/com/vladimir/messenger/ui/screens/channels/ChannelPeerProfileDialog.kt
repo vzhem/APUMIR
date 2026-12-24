@@ -43,6 +43,7 @@ internal fun ChannelPeerProfileDialog(
         onAntiRatingClick = if (!isSelf) ({ viewModel.togglePeerAntiRating(peerId) }) else null,
         onDismiss = viewModel::closePeerProfile,
         isContact = peerId in peerContactIds,
+        isSelf = isSelf,
         onAddContact = if (!isSelf) ({ onAddContact(peerId, peerName) }) else null,
         onMessage = if (!isSelf) ({
             peerActions.openChat(peerId, peerName) { chat ->

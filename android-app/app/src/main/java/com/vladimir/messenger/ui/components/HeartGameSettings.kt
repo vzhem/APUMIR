@@ -421,6 +421,7 @@ private fun HeartGamePeerProfileCard(
         // «показывает что он в сети хотя он не в сети»).
         isOnline = rememberPeerOnline(context, nodeId),
         isContact = nodeId in contactIds,
+        isSelf = isMe,
         heartCount = heartCount,
         heartMine = heartMine,
         onHeartClick = if (!isMe && hearts != null) {

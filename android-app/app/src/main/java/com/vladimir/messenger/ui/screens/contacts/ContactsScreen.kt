@@ -543,7 +543,7 @@ private fun InviteToGroupsDialog(
                 Spacer(Modifier.height(4.dp))
                 if (groups.isEmpty()) {
                     Text(
-                        stringResource(R.string.contacts_no_invite_groups_for_peer),
+                        stringResource(R.string.contacts_no_invite_groups),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else if (shown.isEmpty()) {
@@ -557,22 +557,30 @@ private fun InviteToGroupsDialog(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
                     ) {
                         items(items = shown, key = { it.id }) { group ->
+                            // Владелец 2026-12-24: «такие группы должны быть видны
+                            // серыми в которых абонент уже состоит» — строка
+                            // видна, но выбрать её нельзя.
+                            val member = group.alreadyMember
                             val checked = selected.contains(group.id)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
+                                    .clickable(enabled = !member) {
                                         if (checked) selected.remove(group.id)
                                         else selected.add(group.id)
                                     }
                                     .padding(horizontal = 4.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                ApuPremiumCheckbox(checked = checked, onCheckedChange = {
-                                    if (checked) selected.remove(group.id)
-                                    else selected.add(group.id)
-                                })
+                                ApuPremiumCheckbox(
+                                    checked = checked,
+                                    enabled = !member,
+                                    onCheckedChange = {
+                                        if (checked) selected.remove(group.id)
+                                        else selected.add(group.id)
+                                    },
+                                )
                                 Spacer(Modifier.width(4.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
@@ -580,11 +588,17 @@ private fun InviteToGroupsDialog(
                                             if (group.isChannel) stringResource(R.string.contacts_channel) else stringResource(R.string.contacts_group)
                                         },
                                         style = MaterialTheme.typography.bodyLarge,
+                                        color = if (member) ApuBubbleMutedColor else ApuBubbleTextColor,
                                     )
                                     Text(
-                                        (if (group.isChannel) stringResource(R.string.contacts_channel) else stringResource(R.string.contacts_group)) +
-                                            " • " + stringResource(R.string.contacts_members_tpl, group.memberCount),
+                                        if (member) {
+                                            stringResource(R.string.chat_invite_already_member)
+                                        } else {
+                                            (if (group.isChannel) stringResource(R.string.contacts_channel) else stringResource(R.string.contacts_group)) +
+                                                " • " + stringResource(R.string.contacts_members_tpl, group.memberCount)
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
+                                        color = if (member) ApuBubbleMutedColor else ApuBubbleTextColor,
                                     )
                                 }
                             }

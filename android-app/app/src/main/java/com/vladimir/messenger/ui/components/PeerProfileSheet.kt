@@ -111,6 +111,8 @@ fun PeerProfileSheet(
     isContact: Boolean = false,
     /** Уже находимся в личном чате — можно написать, даже если peer ещё не в контактах. */
     messageEnabled: Boolean = isContact,
+    /** Это мой собственный профиль: кнопку «Общие группы и каналы» не показываем. */
+    isSelf: Boolean = false,
 ) {
     val avatars by AvatarStore.avatars.collectAsState()
     val viewedStories by com.vladimir.messenger.data.story.StoryStore.seen.collectAsState()
@@ -259,6 +261,11 @@ fun PeerProfileSheet(
                         )
                     }
                 }
+
+                // Владелец 2026-12-24: «добавить кнопку через которую можно было
+                // зайти и посмотреть общий список групп и каналов в котором я и
+                // он состоим одновременно». В своём профиле кнопки нет.
+                PeerCommonGroupsButton(contactId = contactId, isSelf = isSelf)
 
                 Spacer(Modifier.height(12.dp))
 

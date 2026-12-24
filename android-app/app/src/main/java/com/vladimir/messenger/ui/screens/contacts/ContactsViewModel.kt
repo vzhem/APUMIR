@@ -30,6 +30,12 @@ data class InvitableGroup(
     val title: String,
     val isChannel: Boolean,
     val memberCount: Int,
+    /**
+     * Абонент уже состоит (или забанен) — строка видна серой и выбрать её
+     * нельзя. Владелец 2026-12-24: «такие группы должны быть видны серыми в
+     * которых абонент уже состоит».
+     */
+    val alreadyMember: Boolean = false,
 )
 
 @HiltViewModel
@@ -189,13 +195,14 @@ class ContactsViewModel @Inject constructor(
     // («ещё грузится»); сам поток null не отдаёт.
     fun invitableGroupsFor(contactId: String): Flow<List<InvitableGroup>?> =
         groupDao.observeInvitableFor(contactId.trim())
-            .map { list ->
-                list.map {
+            .map { rows ->
+                rows.map { row ->
                     InvitableGroup(
-                        id = it.id,
-                        title = it.title,
-                        isChannel = it.isChannel,
-                        memberCount = it.memberCount,
+                        id = row.group.id,
+                        title = row.group.title,
+                        isChannel = row.group.isChannel,
+                        memberCount = row.group.memberCount,
+                        alreadyMember = row.peerIsMember,
                     )
                 }
             }
@@ -254,11 +261,17 @@ class ContactsViewModel @Inject constructor(
         if (groupIds.isEmpty() || contactId.isBlank()) return
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) {
+                // Владелец 2026-12-24: не приглашать туда, где человек уже
+                // состоит — диалог такие группы не даёт выбрать, здесь та же
+                // проверка на случай, если состав изменился, пока диалог был
+                // открыт.
+                val invitable = groupIds.filter { groupDao.getMember(it, contactId) == null }
+                if (invitable.isEmpty()) return@withContext false
                 // Те же короткие https-ссылки, что и наружу: в пузыре чата
                 // кликабельны только http(s), и по нажатию APU открывает их
                 // сам. Раунд 218: с признаком «канал» - карточка получателя
                 // показывает «Подписаться» у каналов и «Вступить» у групп.
-                val invites = runCatching { groupRepository.inviteRefsFor(groupIds) }
+                val invites = runCatching { groupRepository.inviteRefsFor(invitable) }
                     .getOrDefault(emptyList())
                 if (invites.isEmpty()) return@withContext false
                 val envelope = com.vladimir.messenger.data.group.GroupInviteRequestWire.build(invites)

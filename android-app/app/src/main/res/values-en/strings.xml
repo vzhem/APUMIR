@@ -366,7 +366,9 @@
     <string name="contacts_search_group">Search groups or channels</string>
     <string name="contacts_attach_apk">Attach install file (APK)</string>
     <string name="contacts_no_invite_groups">No groups with an invitation link yet</string>
-    <string name="contacts_no_invite_groups_for_peer">Nowhere to invite: there are no groups, or this person is already in all of them</string>
+    <string name="pps_common_groups">Common groups and channels</string>
+    <string name="pps_common_groups_count">Common groups and channels (%1$d)</string>
+    <string name="pps_common_groups_empty">No common groups or channels</string>
     <string name="contacts_channel">Channel</string>
     <string name="contacts_group">Group</string>
     <string name="contacts_send_in_apu">Send in APU</string>
@@ -2733,6 +2735,7 @@ The file is not on this phone</string>
     <string name="motion_delete_hint">The message bubble dissolves into snow-like particles.</string>
     <string name="chat_invite_selection_count">Selected: %1$d of %2$d</string>
     <string name="chat_invite_loading">Loading groups and channels…</string>
+    <string name="chat_invite_already_member">already a member</string>
     <string name="chat_invite_failed">Could not add the invitation. Check the selected communities and try again.</string>
     <string name="chat_invite_queued">Invitation added to the conversation</string>
     <string name="ac_search_error">Search failed. Please try again.</string>

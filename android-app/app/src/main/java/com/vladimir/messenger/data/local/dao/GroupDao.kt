@@ -8,6 +8,7 @@ import com.vladimir.messenger.data.group.GroupWire
 import com.vladimir.messenger.data.group.GroupRole
 import com.vladimir.messenger.data.group.GroupBlockMutationPolicy
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -20,6 +21,15 @@ import com.vladimir.messenger.data.local.entity.GroupBlockMutationEntity
 import com.vladimir.messenger.data.local.entity.GroupMessageStatEntity
 import com.vladimir.messenger.data.local.entity.GroupTopicEntity
 import kotlinx.coroutines.flow.Flow
+
+/**
+ * Строка списка приглашения: сама группа и признак «собеседник уже состоит»
+ * (владелец 2026-12-24: «такие группы должны быть видны серыми»).
+ */
+data class InvitableGroupForPeer(
+    @Embedded val group: GroupEntity,
+    val peerIsMember: Boolean,
+)
 
 /** Агрегат публикации: никакого тела сообщения/фотографий в статистику не загружаем. */
 data class ChannelPostStatRow(
@@ -364,22 +374,41 @@ interface GroupDao {
     fun observeInvitable(): Flow<List<GroupEntity>>
 
     /**
-     * Те же группы, что [observeInvitable], но без групп, где собеседник уже
-     * состоит. Владелец 2026-12-24: «Нужно чтобы нельзя было пригласить в
-     * группы которые абонент уже состоит». Собеседник — это адрес контакта
-     * (contact.id и есть node id), сравнение без учёта регистра. Строка
-     * участника с isBanned = 1 тоже прячет группу: забаненного позвать нельзя —
-     * заявку забаненного владелец одобрить не может (`resolveJoin` отклоняет
-     * забаненных), значит приглашение было бы пустым. После разбана строка
-     * участника удаляется, и группа снова появляется в списке.
+     * Те же группы, что [observeInvitable], но у каждой строки есть признак
+     * «собеседник уже состоит» — такая группа показывается серой и выбрать её
+     * нельзя. Владелец 2026-12-24: «Нужно чтобы нельзя было пригласить в
+     * группы которые абонент уже состоит», затем уточнение: «такие группы
+     * должны быть видны серыми в которых абонент уже состоит». Собеседник —
+     * это адрес контакта (contact.id и есть node id), сравнение без учёта
+     * регистра. Строка участника с isBanned = 1 тоже считается «состоит»:
+     * забаненного позвать нельзя, заявку забаненного владелец одобрить не
+     * может (`resolveJoin` отклоняет забаненных).
      */
     @Query(
-        "SELECT * FROM groups WHERE isLeft = 0 AND inviteSlug != '' " +
-            "AND NOT EXISTS (SELECT 1 FROM group_members m WHERE m.groupId = groups.id " +
-            "AND m.nodeId = :nodeId COLLATE NOCASE) " +
+        "SELECT groups.*, EXISTS (SELECT 1 FROM group_members m WHERE m.groupId = groups.id " +
+            "AND m.nodeId = :nodeId COLLATE NOCASE) AS peerIsMember " +
+            "FROM groups WHERE isLeft = 0 AND inviteSlug != '' " +
             "ORDER BY title COLLATE NOCASE ASC"
     )
-    fun observeInvitableFor(nodeId: String): Flow<List<GroupEntity>>
+    fun observeInvitableFor(nodeId: String): Flow<List<InvitableGroupForPeer>>
+
+    /**
+     * Общие группы и каналы: я состою (isLeft = 0 и сам не забанен) И
+     * собеседник состоит активным участником. Для кнопки «Общие группы и
+     * каналы» в карточке профиля (владелец 2026-12-24: «чтобы я видел в
+     * профиле у человека что он состоит в тех же группах что и я»).
+     * Пустой myNodeId (узел ещё не создан) просто отключает проверку моего
+     * бана — строк с пустым nodeId в составе не бывает.
+     */
+    @Query(
+        "SELECT g.* FROM groups g WHERE g.isLeft = 0 " +
+            "AND NOT EXISTS (SELECT 1 FROM group_members me WHERE me.groupId = g.id " +
+            "AND me.nodeId = :myNodeId COLLATE NOCASE AND me.isBanned = 1) " +
+            "AND EXISTS (SELECT 1 FROM group_members m WHERE m.groupId = g.id " +
+            "AND m.nodeId = :peerNodeId COLLATE NOCASE AND m.isBanned = 0) " +
+            "ORDER BY g.title COLLATE NOCASE ASC"
+    )
+    fun observeCommonWith(myNodeId: String, peerNodeId: String): Flow<List<GroupEntity>>
 
     @Query("SELECT * FROM groups WHERE id = :groupId")
     suspend fun getGroupById(groupId: String): GroupEntity?

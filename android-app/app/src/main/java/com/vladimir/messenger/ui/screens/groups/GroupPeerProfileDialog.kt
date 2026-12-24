@@ -44,6 +44,7 @@ internal fun GroupPeerProfileDialog(
         onAntiRatingClick = if (!isSelf) ({ viewModel.togglePeerAntiRating(peerId) }) else null,
         onDismiss = viewModel::closePeerProfile,
         isContact = peerId in peerContactIds,
+        isSelf = isSelf,
         // Писать можно и постороннему участнику группы — без добавления в
         // контакты (владелец 2026-12-22: «сделай чтобы можно было написать»).
         messageEnabled = true,

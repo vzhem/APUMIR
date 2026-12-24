@@ -26,7 +26,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
-import com.vladimir.messenger.data.local.entity.GroupEntity
+import com.vladimir.messenger.data.local.dao.InvitableGroupForPeer
+import com.vladimir.messenger.ui.components.ApuBubbleMutedColor
+import com.vladimir.messenger.ui.components.ApuBubbleTextColor
 import com.vladimir.messenger.ui.components.ApuPremiumCheckbox
 import com.vladimir.messenger.ui.components.ApuSearchField
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
@@ -35,8 +37,8 @@ import com.vladimir.messenger.ui.components.ApuTextAction
 @Composable
 internal fun ChatCommunityInviteFlow(chatId: String, peerId: String, peerName: String, onDismiss: () -> Unit) {
     val vm: ChatCommunityInviteViewModel = hiltViewModel()
-    // Владелец 2026-12-24: группы, где собеседник уже состоит, не показываем.
-    val groups by remember(peerId) { vm.availableFor(peerId) }.collectAsStateWithLifecycle<List<GroupEntity>?>(null)
+    // Владелец 2026-12-24: группы, где собеседник уже состоит, видны серыми.
+    val groups by remember(peerId) { vm.availableFor(peerId) }.collectAsStateWithLifecycle<List<InvitableGroupForPeer>?>(null)
     val sending by vm.sending.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -51,7 +53,7 @@ internal fun ChatCommunityInviteFlow(chatId: String, peerId: String, peerName: S
 @Composable
 internal fun InviteCommunityDialog(
     peerName: String,
-    groups: List<GroupEntity>?,
+    groups: List<InvitableGroupForPeer>?,
     sending: Boolean,
     error: Boolean,
     onDismiss: () -> Unit,
@@ -60,7 +62,7 @@ internal fun InviteCommunityDialog(
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(emptyList<String>()) }
     val shown = remember(groups, query) {
-        groups?.filter { it.title.contains(query.trim(), ignoreCase = true) }.orEmpty()
+        groups?.filter { it.group.title.contains(query.trim(), ignoreCase = true) }.orEmpty()
     }
     ApuSettingsDialog(
         onDismissRequest = { if (!sending) onDismiss() },
@@ -73,20 +75,35 @@ internal fun InviteCommunityDialog(
                     modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
                 when {
                     groups == null -> Text(stringResource(R.string.chat_invite_loading))
-                    groups.isEmpty() -> Text(stringResource(R.string.contacts_no_invite_groups_for_peer))
+                    groups.isEmpty() -> Text(stringResource(R.string.contacts_no_invite_groups))
                     shown.isEmpty() -> Text(stringResource(R.string.contacts_nothing_found, query))
                     else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).testTag("community-invite-list")) {
-                        items(shown, key = { it.id }) { group ->
+                        items(shown, key = { it.group.id }) { row ->
+                            val group = row.group
+                            // Владелец 2026-12-24: «такие группы должны быть видны
+                            // серыми в которых абонент уже состоит» — строка
+                            // видна, но выбрать её нельзя.
+                            val member = row.peerIsMember
                             val checked = group.id in selected
-                            val enabled = !sending && (checked || selected.size < MAX_CHAT_COMMUNITY_INVITES)
-                            val toggle = { selected = toggleCommunitySelection(selected, group.id) }
+                            val enabled = !sending && !member && (checked || selected.size < MAX_CHAT_COMMUNITY_INVITES)
+                            val toggle = { if (!member) selected = toggleCommunitySelection(selected, group.id) }
                             Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = toggle).padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 ApuPremiumCheckbox(checked, { toggle() }, enabled = enabled)
                                 Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                                    Text(group.title.ifBlank { stringResource(if (group.isChannel) R.string.contacts_channel else R.string.contacts_group) })
-                                    Text(stringResource(if (group.isChannel) R.string.contacts_channel else R.string.contacts_group),
-                                        style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        group.title.ifBlank { stringResource(if (group.isChannel) R.string.contacts_channel else R.string.contacts_group) },
+                                        color = if (member) ApuBubbleMutedColor else ApuBubbleTextColor,
+                                    )
+                                    Text(
+                                        if (member) {
+                                            stringResource(R.string.chat_invite_already_member)
+                                        } else {
+                                            stringResource(if (group.isChannel) R.string.contacts_channel else R.string.contacts_group)
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (member) ApuBubbleMutedColor else ApuBubbleTextColor,
+                                    )
                                 }
                             }
                         }
