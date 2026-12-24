@@ -265,7 +265,7 @@ fun PeerProfileSheet(
                 // Владелец 2026-12-24: «добавить кнопку через которую можно было
                 // зайти и посмотреть общий список групп и каналов в котором я и
                 // он состоим одновременно». В своём профиле кнопки нет.
-                PeerCommonGroupsButton(contactId = contactId, isSelf = isSelf, onBeforeNavigate = onDismiss)
+                PeerCommonGroupsButton(contactId = contactId, contactName = name, isSelf = isSelf, onBeforeNavigate = onDismiss)
 
                 Spacer(Modifier.height(12.dp))
 

@@ -462,6 +462,7 @@
     <string name="pps_common_groups">Общие группы и каналы</string>
     <string name="pps_common_groups_count">Общие группы и каналы (%1$d)</string>
     <string name="pps_common_groups_empty">Нет общих групп и каналов</string>
+    <string name="pps_invite_community">Пригласить в сообщество</string>
     <string name="contacts_channel">Канал</string>
     <string name="contacts_group">Группа</string>
     <string name="contacts_send_in_apu">Отправить в APU</string>

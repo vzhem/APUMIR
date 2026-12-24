@@ -369,6 +369,7 @@
     <string name="pps_common_groups">Common groups and channels</string>
     <string name="pps_common_groups_count">Common groups and channels (%1$d)</string>
     <string name="pps_common_groups_empty">No common groups or channels</string>
+    <string name="pps_invite_community">Invite to a community</string>
     <string name="contacts_channel">Channel</string>
     <string name="contacts_group">Group</string>
     <string name="contacts_send_in_apu">Send in APU</string>

@@ -273,7 +273,7 @@ class InviteExistingMemberContractTest(unittest.TestCase):
         # Мой собственный бан исключает группу из общих.
         self.assertIn("me.nodeId = :myNodeId COLLATE NOCASE AND me.isBanned = 1", sql)
         sheet = read(self.PROFILE_SHEET)
-        self.assertIn("PeerCommonGroupsButton(contactId = contactId, isSelf = isSelf, onBeforeNavigate = onDismiss)", sheet)
+        self.assertIn("PeerCommonGroupsButton(contactId = contactId, contactName = name, isSelf = isSelf, onBeforeNavigate = onDismiss)", sheet)
         self.assertIn("isSelf: Boolean = false", sheet)
         common = read(self.COMMON_GROUPS)
         self.assertIn("fun PeerCommonGroupsButton(", common)
@@ -305,6 +305,28 @@ class InviteExistingMemberContractTest(unittest.TestCase):
         routes = read(MAIN / "ui/navigation/NotificationCommunityNavigation.kt")
         self.assertIn("isChannel -> listOf(Screen.Channel.createRoute(communityId))", routes)
         self.assertIn("else -> listOf(Screen.GroupChat.createRoute(communityId))", routes)
+
+    def test_the_common_groups_dialog_can_invite_to_a_community(self):
+        # Владелец 2026-12-24 (скриншот «Нет общих групп и каналов»):
+        # «Нужно добавить кнопку пригласить в сообщество».
+        common = read(self.COMMON_GROUPS)
+        self.assertIn("pps_invite_community", common)
+        self.assertIn("ProfileCommunityInviteDialog(", common)
+        # Диалог выбора — тот же список с серыми «уже состоит».
+        self.assertIn("fun invitableFor(peerId: String): Flow<List<InvitableGroupForPeer>?>", common)
+        self.assertIn("val member = row.peerIsMember", common)
+        self.assertIn("chat_invite_already_member", common)
+        self.assertIn("MAX_CHAT_COMMUNITY_INVITES", common)
+        # Отправка — конвертом «Вступить»/«Подписаться», как из контактов,
+        # и с повторной проверкой состава.
+        self.assertIn("GroupInviteRequestWire.build(invites)", common)
+        self.assertIn("val invitable = ids.filter { groupDao.getMember(it, contactId) == null }", common)
+        self.assertIn("chatRepository.getOrCreateChat(contactId, contactName)", common)
+        self.assertIn("chatRepository.sendMessage(chat.id, contactId, envelope).isSuccess", common)
+        ru = read(ROOT / "android-app/app/src/main/res/values/strings.xml")
+        en = read(ROOT / "android-app/app/src/main/res/values-en/strings.xml")
+        self.assertIn('name="pps_invite_community"', ru)
+        self.assertIn('name="pps_invite_community"', en)
 
     def test_the_invite_rule_and_the_profile_button_are_wired_into_release_build(self):
         workflow = read(ROOT / ".github/workflows/build-release.yml")
