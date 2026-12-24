@@ -98,14 +98,60 @@ class ChatPhotoContractTest(unittest.TestCase):
         self.assertLess(camera, field, "кнопка камеры должна стоять перед полем ввода")
         chat = read(self.CHAT)
         self.assertIn("rememberChatPhotoAttach(", chat)
-        self.assertIn("onCameraClick = {", chat)
+        self.assertIn("onCameraClick = if (photoAttach.allowed)", chat)
         # Выбранная в галерее картинка тоже идёт через редактор, прочие файлы — нет.
         self.assertIn("openEditorIfImage(picked)", chat)
         attach = read(self.ATTACH)
         self.assertIn("StoryCameraDialog(", attach)
         self.assertIn("ChatPhotoComposerDialog(", attach)
         self.assertIn('type.startsWith("image/")', attach)
-        self.assertIn('type.equals("image/gif", ignoreCase = true)', attach)
+        self.assertIn('type.equals("image/gif", true)', attach)
+
+    def test_photo_opens_from_the_third_rank(self):
+        # Владелец 2026-12-24: «Нужно чтобы это было доступно с третьего ранга».
+        attach = read(self.ATTACH)
+        self.assertIn("FeatureRankPolicy.isAllowed(", attach)
+        self.assertIn("RankCapability.SEND_PHOTO", attach)
+        policy = read(MAIN / "data/rank/FeatureRankPolicy.kt")
+        self.assertIn("SEND_PHOTO(3)", policy)
+        # Кнопка камеры появляется только у тех, кому ранг уже открыл фото.
+        chat = read(self.CHAT)
+        self.assertIn("onCameraClick = if (photoAttach.allowed)", chat)
+
+    def test_photo_works_in_groups_and_channels(self):
+        # Владелец 2026-12-24: «Нужно сделать и в группах и в каналах».
+        group = read(MAIN / "ui/screens/groups/GroupChatScreen.kt")
+        self.assertIn("rememberChatPhotoAttach(viewModel::onFileSelected)", group)
+        self.assertIn("photoAttach.openEditorIfImage(picked)", group)
+        self.assertIn("onCameraClick = if (photoAttach.allowed)", group)
+        # Кнопка камеры в группе и канале живёт в поле ввода — одна на обоих.
+        field = read(MAIN / "ui/components/ApuBubbleField.kt")
+        self.assertIn("onCameraClick: (() -> Unit)? = null", field)
+        self.assertIn("ChatPhotoCameraIcon(click)", field)
+        channel = read(MAIN / "ui/screens/channels/ChannelScreen.kt")
+        self.assertIn("rememberChannelPhotoAttach(", channel)
+        self.assertIn("ChatPhotoCameraIcon(onClick = { photoAttach.openCamera() })", channel)
+        # В канале фото живёт строкой в посте: кадр ужимается и уходит экрану.
+        self.assertIn("InlineImage.encodeForPost", read(MAIN / "ui/components/ChannelPhotoAttach.kt"))
+
+    def test_heavy_photo_from_the_gallery_is_also_light(self):
+        # «когда из галереи прикрепляешь тяжёлое фото то оно тоже чтобы
+        # отправлялось максимально лёгкое но качественное».
+        attach = read(self.ATTACH)
+        # Картинку узнаём не только по типу: галереи часто отдают octet-stream.
+        self.assertIn("hasImageSignature", attach)
+        self.assertIn("IMAGE_SUFFIXES", attach)
+        # Вставка картинки из клавиатуры тоже идёт через сжатие, а не как есть.
+        chat = read(self.CHAT)
+        self.assertIn("onPastedMedia = { uri -> if (!photoAttach.openEditorIfImage(uri))", chat)
+        # Уже лёгкий и небольшой снимок не пережимается повторно.
+        self.assertIn("originalBytesIfSmallEnough", attach)
+        self.assertIn("composed.untouched", attach)
+        # Фото в посте канала сжимается подбором качества, а не тупой лестницей.
+        inline = read(MAIN / "util/InlineImage.kt")
+        self.assertIn("var low = MIN_QUALITY", inline)
+        self.assertIn("var high = MAX_QUALITY", inline)
+        self.assertIn("GOOD_ENOUGH_QUALITY", inline)
 
     def test_caption_is_seen_by_both_sides(self):
         bubble = read(self.BUBBLE)

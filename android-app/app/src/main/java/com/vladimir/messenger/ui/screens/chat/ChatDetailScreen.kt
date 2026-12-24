@@ -464,9 +464,7 @@ fun ChatDetailScreen(
                 keyDesync    = uiState.keyDesync,
                 onKeyDesyncAction = viewModel::onKeyDesyncAction,
                 canAttach    = uiState.canSendAttachments,
-                onCameraClick = {
-                    if (uiState.canSendAttachments) photoAttach.openCamera() else viewModel.onAttachmentsLocked()
-                },
+                onCameraClick = if (photoAttach.allowed) ({ if (uiState.canSendAttachments) photoAttach.openCamera() else viewModel.onAttachmentsLocked() }) else null,
                 onAttach     = {
                     if (uiState.canSendAttachments) {
                         filePicker.launch(arrayOf("*/*"))
@@ -475,7 +473,7 @@ fun ChatDetailScreen(
                     }
                 },
                 isPreparingFile = uiState.isPreparingFile,
-                onPastedMedia = viewModel::onFileSelected,
+                onPastedMedia = { uri -> if (!photoAttach.openEditorIfImage(uri)) viewModel.onFileSelected(uri) },
                 onPasteLocked = viewModel::onAttachmentsLocked,
                 onGifClick = {
                     showGifCatalog = true

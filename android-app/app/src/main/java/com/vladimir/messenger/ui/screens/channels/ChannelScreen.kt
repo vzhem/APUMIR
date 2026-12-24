@@ -1365,6 +1365,9 @@ private fun PostEditorDialog(
     var pollProblem by remember { mutableStateOf<String?>(null) }
 
     val pickerCtx = LocalContext.current
+    // Снять фото и поправить его перед публикацией поста: подписью служит сам
+    // текст поста (владелец 2026-12-24: «Нужно сделать и в группах и в каналах»).
+    val photoAttach = com.vladimir.messenger.ui.components.rememberChannelPhotoAttach({ InlineImage.MAX_PHOTOS - images.size }, { images = (images + it).take(InlineImage.MAX_PHOTOS) }, { overflowHint = pickerCtx.getString(R.string.ch_one_image_failed) })
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
     ) { uris ->
@@ -1448,6 +1451,7 @@ private fun PostEditorDialog(
                             onClick = { picker.launch("image/*") },
                             enabled = !preparing && !creating && images.size < InlineImage.MAX_PHOTOS,
                         )
+                        if (photoAttach.allowed) com.vladimir.messenger.ui.components.ChatPhotoCameraIcon(onClick = { photoAttach.openCamera() })
                         if (preparing) {
                             ApuPremiumSpinner(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         }

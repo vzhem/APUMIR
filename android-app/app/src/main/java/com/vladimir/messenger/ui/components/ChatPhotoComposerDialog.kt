@@ -81,6 +81,11 @@ data class ComposedPhoto(
     val bytes: ByteArray,
     /** Подпись под фото; пустая строка — без подписи. */
     val caption: String,
+    /**
+     * Человек ничего не правил: тогда исходный файл можно отдать как есть,
+     * без повторного сжатия — так качество не теряется совсем.
+     */
+    val untouched: Boolean = false,
 )
 
 /**
@@ -149,7 +154,7 @@ internal fun ChatPhotoComposerDialog(
                                     val frame = PhotoEdit.render(source, state, ChatPhotoEncoder.adjustmentPaint(state.brightness, state.contrast, state.saturation))
                                     val bytes = ChatPhotoEncoder.encode(frame)
                                     frame.recycle()
-                                    ComposedPhoto(bytes, caption.trim())
+                                    ComposedPhoto(bytes, caption.trim(), untouched = !state.isEdited)
                                 }.getOrNull()
                             }
                             if (composed != null) onSend(composed) else sending = false

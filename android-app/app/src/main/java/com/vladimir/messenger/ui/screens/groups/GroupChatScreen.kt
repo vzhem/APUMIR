@@ -263,8 +263,11 @@ fun GroupChatScreen(
     }
     // Файл к сообщению (рой, этап 9): системный выбор → хэш и копия →
     // визитка в тексте; сам файл участники просят у автора и друг у друга.
+    // Фото из группы: снять камерой или взять из галереи, поправить и подписать —
+    // то же, что в личном чате (владелец 2026-12-24: «Нужно сделать и в группах»).
+    val photoAttach = com.vladimir.messenger.ui.components.rememberChatPhotoAttach(viewModel::onFileSelected)
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(viewModel::onFileSelected)
+        uri?.let { picked -> if (!photoAttach.openEditorIfImage(picked)) viewModel.onFileSelected(picked) }
     }
 
     // «Поделиться координатами»: фикс ждёт подтверждения в диалоге.
@@ -1535,6 +1538,7 @@ fun GroupChatScreen(
                         placeholder = { Text(stringResource(R.string.group_message_placeholder)) },
                         minLines = 1, maxLines = 6,
                         dictation = true,
+                        onCameraClick = if (photoAttach.allowed) ({ if (uiState.canAttach) photoAttach.openCamera() else viewModel.onAttachLocked() }) else null,
                     )
                     GroupVoiceMessageControls(
                         voice, showVoiceMenu,
