@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
@@ -97,6 +98,8 @@ internal fun MessageInputBar(
     keyDesync: Boolean = false,
     onKeyDesyncAction: () -> Unit = {},
     onAttach: () -> Unit = {},
+    /** Снять фото и отправить его с подписью (владелец 2026-12-24). */
+    onCameraClick: (() -> Unit)? = null,
     isPreparingFile: Boolean = false,
     canAttach: Boolean = true,
     onPastedMedia: (android.net.Uri) -> Unit = {},
@@ -164,6 +167,15 @@ internal fun MessageInputBar(
         Column {
             if (inputFocused) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onCameraClick != null) {
+                IconButton(onClick = onCameraClick, enabled = !isPreparingFile && !isSending, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        Icons.Filled.PhotoCamera,
+                        contentDescription = stringResource(R.string.chat_photo_take),
+                        tint = Color(0xFF5A6472),
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .size(48.dp)

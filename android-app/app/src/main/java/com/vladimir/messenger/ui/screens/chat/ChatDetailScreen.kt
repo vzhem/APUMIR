@@ -244,10 +244,14 @@ fun ChatDetailScreen(
             },
         )
     }
+    // Фото из чата: снять камерой или взять из галереи, поправить, подписать.
+    val photoAttach = com.vladimir.messenger.ui.components.rememberChatPhotoAttach(viewModel::onFileSelected)
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        uri?.let(viewModel::onFileSelected)
+        // Картинка сперва открывается в редакторе с подписью, прочие файлы
+        // уходят прежним путём, без правок.
+        uri?.let { picked -> if (!photoAttach.openEditorIfImage(picked)) viewModel.onFileSelected(picked) }
     }
     val retryFilePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -460,6 +464,9 @@ fun ChatDetailScreen(
                 keyDesync    = uiState.keyDesync,
                 onKeyDesyncAction = viewModel::onKeyDesyncAction,
                 canAttach    = uiState.canSendAttachments,
+                onCameraClick = {
+                    if (uiState.canSendAttachments) photoAttach.openCamera() else viewModel.onAttachmentsLocked()
+                },
                 onAttach     = {
                     if (uiState.canSendAttachments) {
                         filePicker.launch(arrayOf("*/*"))

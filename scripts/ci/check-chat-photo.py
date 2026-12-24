@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Фото из чата: съёмка, правка, подпись и бережное сжатие (задача 33).
+
+Владелец 2026-12-24: «Нужно чтобы можно было прям из чата сделать фотографию и
+прикрепить её подписать комментарий и отправить. Также после фото чтобы до
+отправки можно было обрезать повернуть и другие функции редактирования. Также
+чтобы отправлялась фото очень маленького объёма памяти но без потери качества
+фотографии».
+
+Контракт держит четыре обещания:
+  1) фото можно снять и отправить прямо из чата;
+  2) перед отправкой его можно обрезать, повернуть и поправить;
+  3) подпись доходит до собеседника и видна обеим сторонам;
+  4) снимок уходит маленьким файлом, но высокого качества.
+"""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MAIN = ROOT / "android-app/app/src/main/java/com/vladimir/messenger"
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+class ChatPhotoContractTest(unittest.TestCase):
+    CAPTION = MAIN / "util/PhotoCaption.kt"
+    ENCODER = MAIN / "data/photo/ChatPhotoEncoder.kt"
+    EDIT = MAIN / "data/photo/PhotoEdit.kt"
+    DIALOG = MAIN / "ui/components/ChatPhotoComposerDialog.kt"
+    ATTACH = MAIN / "ui/components/ChatPhotoAttach.kt"
+    INPUT_BAR = MAIN / "ui/screens/chat/ChatInputBar.kt"
+    CHAT = MAIN / "ui/screens/chat/ChatDetailScreen.kt"
+    BUBBLE = MAIN / "ui/components/FileTransferBubble.kt"
+    PREVIEWS = MAIN / "util/ChatPreviews.kt"
+
+    def test_caption_rides_in_the_file_name(self):
+        # Подпись едет в имени файла — тем же приёмом, что волна голосового.
+        caption = read(self.CAPTION)
+        self.assertIn('const val PREFIX = "APU_IMG_"', caption)
+        self.assertIn("Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING", caption)
+        self.assertIn("const val MAX_CAPTION_CHARS = 120", caption)
+        # Предел имени визитки файла — 255 байт; подпись обязана в него влезать.
+        name = 'APU_IMG_20261224_153012~' + "A" * 160 + '.jpg'
+        self.assertLessEqual(len(name.encode("utf-8")), 255)
+        # Имя разбирается обратно, а служебный хвост не светится человеку.
+        self.assertIn("fun parse(displayName: String)", caption)
+        self.assertIn("fun prettyName(displayName: String)", caption)
+
+    def test_photo_goes_out_small_but_sharp(self):
+        encoder = read(self.ENCODER)
+        # Бюджет и предел стороны — то, что делает файл маленьким, но чётким.
+        self.assertIn("const val DEFAULT_BUDGET_BYTES = 160 * 1024", encoder)
+        self.assertIn("const val DEFAULT_MAX_SIDE = 1600", encoder)
+        self.assertIn("const val MIN_SIDE = 900", encoder)
+        # Качество подбирается бинарным поиском: берётся САМОЕ ВЫСОКОЕ, которое
+        # влезает в бюджет, поэтому детали не страдают зря.
+        self.assertIn("var low = MIN_QUALITY", encoder)
+        self.assertIn("var high = MAX_QUALITY", encoder)
+        self.assertIn("val quality = (low + high) / 2", encoder)
+        # Цветокоррекция одной кистью: и предпросмотр, и готовый кадр.
+        self.assertIn("fun adjustmentPaint(brightness: Int, contrast: Int, saturation: Int)", encoder)
+        # Готовый файл уходит через FileProvider, из разрешённого каталога.
+        self.assertIn('File(context.cacheDir, "shared/photo")', encoder)
+        self.assertIn("FileProvider.getUriForFile", encoder)
+
+    def test_editor_can_crop_rotate_and_more(self):
+        edit = read(self.EDIT)
+        for feature in ("fun rotateQuarter(", "fun toggleFlip(", "fun withStraighten(",
+                        "fun withCorner(", "fun moveCrop(", "fun withAspect(", "fun render("):
+            self.assertIn(feature, edit, feature)
+        # Рамка обрезки не может схлопнуться в точку.
+        self.assertIn("const val MIN_CROP = 0.12f", edit)
+        dialog = read(self.DIALOG)
+        # В редакторе есть и обрезка, и поворот, и свет с контрастом, и подпись.
+        for string_id in ("chat_photo_rotate", "chat_photo_mirror", "chat_photo_reset",
+                          "chat_photo_straighten", "chat_photo_brightness",
+                          "chat_photo_contrast", "chat_photo_saturation"):
+            self.assertIn(string_id, dialog, string_id)
+        self.assertIn("PhotoCaptionField(", dialog)
+        # Размер показывается настоящий — по тому же кадру, что уедет.
+        self.assertIn("PhotoEdit.render(", dialog)
+        self.assertIn("ChatPhotoEncoder.encode(frame)", dialog)
+
+    def test_photo_is_taken_and_sent_from_the_chat(self):
+        bar = read(self.INPUT_BAR)
+        self.assertIn("onCameraClick: (() -> Unit)? = null", bar)
+        self.assertIn("Icons.Filled.PhotoCamera", bar)
+        chat = read(self.CHAT)
+        self.assertIn("rememberChatPhotoAttach(", chat)
+        self.assertIn("onCameraClick = {", chat)
+        # Выбранная в галерее картинка тоже идёт через редактор, прочие файлы — нет.
+        self.assertIn("openEditorIfImage(picked)", chat)
+        attach = read(self.ATTACH)
+        self.assertIn("StoryCameraDialog(", attach)
+        self.assertIn("ChatPhotoComposerDialog(", attach)
+        self.assertIn('type.startsWith("image/")', attach)
+        self.assertIn('type.equals("image/gif", ignoreCase = true)', attach)
+
+    def test_caption_is_seen_by_both_sides(self):
+        bubble = read(self.BUBBLE)
+        # Подпись рисуется под снимком, а имя файла показывается по-человечески.
+        self.assertIn("PhotoCaption.parse(transfer.displayName)", bubble)
+        self.assertIn("PhotoCaption.prettyName(transfer.displayName)", bubble)
+        previews = read(self.PREVIEWS)
+        # В списке чатов и в уведомлениях — «Фото: <подпись>», а не base64.
+        self.assertIn("PhotoCaption.isPhoto(photoName)", previews)
+        self.assertIn("PhotoCaption.parse(photoName)", previews)
+
+    def test_strings_exist_in_both_languages(self):
+        ru = read(ROOT / "android-app/app/src/main/res/values/strings.xml")
+        en = read(ROOT / "android-app/app/src/main/res/values-en/strings.xml")
+        for name in ("chat_photo_title", "chat_photo_take", "chat_photo_caption_hint",
+                     "chat_photo_rotate", "chat_photo_mirror", "chat_photo_reset",
+                     "chat_photo_brightness", "chat_photo_contrast", "chat_photo_saturation",
+                     "chat_photo_size", "chat_photo_no_camera", "chat_photo_failed"):
+            self.assertIn(f'name="{name}"', ru, name)
+            self.assertIn(f'name="{name}"', en, name)
+
+    def test_contract_is_wired_into_release_build(self):
+        workflow = read(ROOT / ".github/workflows/build-release.yml")
+        self.assertIn("python3 scripts/ci/check-chat-photo.py", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

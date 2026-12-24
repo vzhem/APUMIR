@@ -2799,4 +2799,19 @@ The file is not on this phone</string>
     <string name="chat_delivery_file_local">File on this device</string>
     <string name="chat_delivery_file_expired">File transfer expired</string>
     <string name="section_exit">Sign out and delete</string>
+    <string name="chat_photo_title">Photo</string>
+    <string name="chat_photo_take">Take a photo</string>
+    <string name="chat_photo_caption_hint">Add a caption…</string>
+    <string name="chat_photo_aspect_original">As shot</string>
+    <string name="chat_photo_rotate">Rotate</string>
+    <string name="chat_photo_mirror">Mirror</string>
+    <string name="chat_photo_reset">Reset</string>
+    <string name="chat_photo_straighten">Angle</string>
+    <string name="chat_photo_brightness">Brightness</string>
+    <string name="chat_photo_contrast">Contrast</string>
+    <string name="chat_photo_saturation">Saturation</string>
+    <string name="chat_photo_size">Size after compression: %1$s</string>
+    <string name="chat_photo_size_counting">Calculating size…</string>
+    <string name="chat_photo_no_camera">No camera access: allow it in settings</string>
+    <string name="chat_photo_failed">Could not prepare the photo</string>
 </resources>

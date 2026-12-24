@@ -2815,4 +2815,19 @@
     <string name="chat_delivery_failed">Не удалось отправить</string>
     <string name="chat_delivery_file_local">Файл на этом устройстве</string>
     <string name="chat_delivery_file_expired">Срок передачи файла истёк</string>
+    <string name="chat_photo_title">Фото</string>
+    <string name="chat_photo_take">Сделать фото</string>
+    <string name="chat_photo_caption_hint">Добавить подпись…</string>
+    <string name="chat_photo_aspect_original">Как сняли</string>
+    <string name="chat_photo_rotate">Повернуть</string>
+    <string name="chat_photo_mirror">Отразить</string>
+    <string name="chat_photo_reset">Сбросить</string>
+    <string name="chat_photo_straighten">Угол</string>
+    <string name="chat_photo_brightness">Свет</string>
+    <string name="chat_photo_contrast">Контраст</string>
+    <string name="chat_photo_saturation">Насыщенность</string>
+    <string name="chat_photo_size">Размер после сжатия: %1$s</string>
+    <string name="chat_photo_size_counting">Считаем размер…</string>
+    <string name="chat_photo_no_camera">Нет доступа к камере: разрешите его в настройках</string>
+    <string name="chat_photo_failed">Не удалось подготовить фото</string>
 </resources>
