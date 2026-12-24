@@ -22,6 +22,7 @@ object RankFeatureSummary {
         RankCapability.SEND_PHOTO -> "Отправка фото"
         RankCapability.SEND_VOICE -> "Голосовые сообщения"
         RankCapability.DICTATION -> "Диктовка текста голосом"
+        RankCapability.PET_NAME -> "Своё имя питомцу"
         RankCapability.SEND_GIF -> "Отправка GIF"
         RankCapability.SEND_STICKER -> "Отправка стикеров"
         RankCapability.SEND_DOCUMENT -> "Отправка файлов"

@@ -2830,4 +2830,12 @@
     <string name="chat_photo_size_counting">Считаем размер…</string>
     <string name="chat_photo_no_camera">Нет доступа к камере: разрешите его в настройках</string>
     <string name="chat_photo_failed">Не удалось подготовить фото</string>
+    <string name="pet_name_title">Имя питомца</string>
+    <string name="pet_name_placeholder">Как зовут питомца</string>
+    <string name="pet_name_hint">Имя до %1$d знаков. Оно хранится на этом устройстве.</string>
+    <string name="pet_name_set">Дать имя</string>
+    <string name="pet_name_change">Изменить имя</string>
+    <string name="pet_name_clear">Убрать имя</string>
+    <string name="pet_name_default_is">Обычно зовётся «%1$s»</string>
+    <string name="pet_name_rank_hint">Своё имя питомцу можно дать с ранга «Круг друзей» — нужен третий ранг или выше.</string>
 </resources>

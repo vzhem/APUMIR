@@ -31,8 +31,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,10 +48,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
+import com.vladimir.messenger.data.pet.PetNamePolicy
 import com.vladimir.messenger.data.pet.PetProgressStore
+import com.vladimir.messenger.data.referral.ReferralRankStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.vladimir.messenger.ui.components.ApuBackButton
 import com.vladimir.messenger.ui.components.ApuPremiumButton
+import com.vladimir.messenger.ui.components.ApuBubbleField
 import com.vladimir.messenger.ui.components.ApuPremiumSwitch
+import com.vladimir.messenger.ui.components.ApuSettingsDialog
+import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.ApuSettingsCard
 import com.vladimir.messenger.ui.components.ApuSettingsHeader
 import com.vladimir.messenger.ui.components.ChatWallpaper
@@ -69,7 +79,19 @@ fun PetScreen(onBackClick: () -> Unit) {
     val revision by PetProgressStore.revision.collectAsStateWithLifecycle()
     val progress = remember(context, revision) { PetProgressStore.read(context) }
     val selected = petOptions.firstOrNull { it.id == progress.selectedPet } ?: petOptions.first()
-    val selectedName = stringResource(selected.name)
+    val defaultName = stringResource(selected.name)
+    // Своё имя питомцу — с третьего ранга (владелец 2026-12-24: «Питомцу
+    // можно ставить имя если у тебя есть третий ранг или выше»). Пока имя не
+    // задано, показываем стандартное имя выбранного питомца.
+    val selectedName = progress.petName.ifEmpty { defaultName }
+    var canNamePet by remember { mutableStateOf(false) }
+    var nameDialog by remember { mutableStateOf(false) }
+    var nameDraft by remember { mutableStateOf("") }
+    LaunchedEffect(revision) {
+        canNamePet = withContext(Dispatchers.IO) {
+            runCatching { PetNamePolicy.canNamePet(ReferralRankStore.qualifiedDirectCount(context)) }.getOrDefault(false)
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         ChatWallpaper()
         Scaffold(
@@ -100,11 +122,45 @@ fun PetScreen(onBackClick: () -> Unit) {
                                 active = progress.enabled && progress.animationEnabled,
                             )
                             Text(selectedName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            if (progress.petName.isNotEmpty()) {
+                                Text(
+                                    stringResource(R.string.pet_name_default_is, defaultName),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             Text(
                                 stringResource(R.string.pet_level, progress.level, PetProgressStore.MAX_LEVEL),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = Color(0xFF8C5A16),
                             )
+                            if (canNamePet) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ApuTextAction(
+                                        label = stringResource(
+                                            if (progress.petName.isEmpty()) R.string.pet_name_set else R.string.pet_name_change,
+                                        ),
+                                        onClick = {
+                                            nameDraft = progress.petName
+                                            nameDialog = true
+                                        },
+                                    )
+                                    if (progress.petName.isNotEmpty()) {
+                                        ApuTextAction(
+                                            label = stringResource(R.string.pet_name_clear),
+                                            onClick = { PetProgressStore.clearPetName(context) },
+                                            danger = true,
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    stringResource(R.string.pet_name_rank_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                )
+                            }
                         }
                     }
                 }
@@ -246,7 +302,64 @@ fun PetScreen(onBackClick: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                item {
+                    if (nameDialog) {
+                        PetNameDialog(
+                            draft = nameDraft,
+                            onDraft = { nameDraft = it },
+                            onDismiss = { nameDialog = false },
+                            onSave = { name ->
+                                PetProgressStore.setPetName(context, name)
+                                nameDialog = false
+                            },
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * Окно ввода имени питомца. Поле одно, подпись внутри — второй такой же
+ * надписи сверху нет (владелец 2026-12-24 отдельно просил не дублировать
+ * подписи в полях).
+ */
+@Composable
+private fun PetNameDialog(
+    draft: String,
+    onDraft: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    ApuSettingsDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.pet_name_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ApuBubbleField(
+                    value = draft,
+                    onValueChange = { onDraft(it.take(PetNamePolicy.MAX_NAME_CHARS)) },
+                    placeholder = { Text(stringResource(R.string.pet_name_placeholder)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    stringResource(R.string.pet_name_hint, PetNamePolicy.MAX_NAME_CHARS),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            ApuTextAction(
+                label = stringResource(R.string.action_save),
+                enabled = PetNamePolicy.isValid(draft),
+                onClick = { onSave(draft) },
+            )
+        },
+        dismissButton = {
+            ApuTextAction(label = stringResource(R.string.action_cancel), onClick = onDismiss)
+        },
+    )
 }

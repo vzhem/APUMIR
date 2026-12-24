@@ -2814,4 +2814,12 @@ The file is not on this phone</string>
     <string name="chat_photo_size_counting">Calculating size…</string>
     <string name="chat_photo_no_camera">No camera access: allow it in settings</string>
     <string name="chat_photo_failed">Could not prepare the photo</string>
+    <string name="pet_name_title">Pet name</string>
+    <string name="pet_name_placeholder">What is your pet called</string>
+    <string name="pet_name_hint">Up to %1$d characters. The name is stored on this device.</string>
+    <string name="pet_name_set">Give a name</string>
+    <string name="pet_name_change">Rename</string>
+    <string name="pet_name_clear">Remove name</string>
+    <string name="pet_name_default_is">Usually called “%1$s”</string>
+    <string name="pet_name_rank_hint">You can name your pet from the “Friend Circle” rank — the third rank or higher.</string>
 </resources>
