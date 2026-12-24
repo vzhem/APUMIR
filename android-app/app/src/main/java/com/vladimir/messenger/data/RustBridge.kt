@@ -701,7 +701,8 @@ object RustBridge {
         if (isMainThread()) return cachedConnectedPeers
         val livePeers = engine?.let { runCatching { it.connectedPeers().toLong() }.getOrNull() }
         if (livePeers != null) cachedConnectedPeers = livePeers
-        return livePeers ?: cachedConnectedPeers
+        // Живой замер «на связи» пишет суточный пик онлайна (2026-12-24); диск — только при росте пика.
+        return (livePeers ?: cachedConnectedPeers).also { com.vladimir.messenger.data.diagnostics.NetworkOnlineDays.noteConnected(it, System.currentTimeMillis()) }
     }
 
     /** Counts only an open QUIC session with a signed/bound APUX1 response.

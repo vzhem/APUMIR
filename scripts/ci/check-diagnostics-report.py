@@ -1711,6 +1711,56 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("IncomingAckDeduplicator.sendDeliveryAck", group)
         self.assertLess(group.index("groupRouter.routeIncoming("), group.index("IncomingAckDeduplicator.sendDeliveryAck"))
 
+    def test_online_days_peaks_are_recorded_and_rendered(self):
+        """Учёт онлайна: пик за сутки пишется, копится за всё время и виден в логе.
+
+        Владелец 2026-12-24: «В логах надо добавить чтобы фиксировал
+        максимальное онлайн подключёных в эти сутки. Не общее количество а
+        самая большая цифра в эти сутки. Чтобы с логов можно было статистику
+        снять хотя бы за последний месяц хотя можно и чтобы за всё время
+        копились данные». Обе половины закреплены здесь: хуки записи стоят
+        (иначе копилка вечно пуста), и раздел [онлайн за сутки] строится
+        именно из этой копилки (иначе в логе числа не появятся).
+        """
+        store = source(DIAG / "NetworkOnlineDays.kt")
+        for marker in (
+            "fun notePresence(online: Long, atMs: Long)",
+            "fun noteConnected(connected: Long, atMs: Long)",
+            "fun attach(filesDir: File)",
+            "fun encode()",
+            "fun decodeInto(text: String)",
+            "network_online_days_v1",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, store)
+        # Сутки не удаляются: копилка за всё время, а не за месяц.
+        self.assertNotIn("purge", store)
+        self.assertNotIn("days.remove", store)
+        self.assertNotIn("days.clear", store)
+        # Хуки записи: «в сети» — датчик присутствия, «на связи» — живой опрос ядра.
+        presence = source(MAIN / "service/PresenceRecovery.kt")
+        self.assertIn("NetworkOnlineDays.notePresence(online.toLong(), now)", presence)
+        bridge = source(MAIN / "data/RustBridge.kt")
+        self.assertIn("NetworkOnlineDays.noteConnected(", bridge)
+        app = source(MAIN / "MessengerApplication.kt")
+        self.assertIn("NetworkOnlineDays.attach(this.filesDir)", app)
+        # Раздел отчёта строится из копилки и честно называет пик пиком.
+        report_strings = source(DIAG / "OnlineDaysReportStrings.kt")
+        for marker in (
+            '"[онлайн за сутки]"',
+            "не общее количество",
+            "по дням",
+            "за всё время",
+            "самая большая цифра за сутки",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, report_strings)
+        report = source(DIAG / "DiagnosticsReport.kt")
+        self.assertIn(
+            "OnlineDaysReportStrings.appendOnlineDaysLine(NetworkOnlineDays.snapshot(facts.createdAtMs), facts.createdAtMs)",
+            report,
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

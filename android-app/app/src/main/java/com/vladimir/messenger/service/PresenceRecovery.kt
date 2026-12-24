@@ -9,6 +9,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.vladimir.messenger.data.diagnostics.NetworkOnlineDays
 import com.vladimir.messenger.data.diagnostics.PresenceReportStrings
 import com.vladimir.messenger.data.diagnostics.TransferDiagnostics
 
@@ -208,6 +209,9 @@ internal class PresenceRecovery(
         }
         TransferDiagnostics.gauge(PresenceReportStrings.PRESENCE_ONLINE_NOW, online.toLong())
         TransferDiagnostics.gauge(PresenceReportStrings.PRESENCE_TRACKED_PEERS, peers.size.toLong())
+        // Суточный пик «в сети» — владельцу 2026-12-24 нужна статистика
+        // онлайна из логов; копилка пишет на диск только при росте пика.
+        NetworkOnlineDays.notePresence(online.toLong(), now)
     }
 
     private suspend fun retire(peerId: String, peer: Peer, expired: Boolean) {

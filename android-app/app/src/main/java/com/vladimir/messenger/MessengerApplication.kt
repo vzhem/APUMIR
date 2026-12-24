@@ -109,6 +109,8 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         // поэтому контекст нужен ему до первого кадра звонка или истории.
         com.vladimir.messenger.data.background.PersonSegmenter.attach(this)
         com.vladimir.messenger.data.story.StoryStore.attach(this)
+        // Суточные пики онлайна сети для «Логов» (владелец 2026-12-24).
+        com.vladimir.messenger.data.diagnostics.NetworkOnlineDays.attach(this.filesDir)
         // Видеоаватары собеседников: догоняющие просьбы, анонс своего, уборка.
         avatarVideos.start()
         // Якорь физического устройства и синхронизация подсказки профиля в APU_VAULT.
