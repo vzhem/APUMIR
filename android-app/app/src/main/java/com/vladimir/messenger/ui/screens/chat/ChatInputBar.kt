@@ -167,15 +167,6 @@ internal fun MessageInputBar(
         Column {
             if (inputFocused) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-            if (onCameraClick != null) {
-                IconButton(onClick = onCameraClick, enabled = !isPreparingFile && !isSending, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                        Icons.Filled.PhotoCamera,
-                        contentDescription = stringResource(R.string.chat_photo_take),
-                        tint = Color(0xFF5A6472),
-                    )
-                }
-            }
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -282,6 +273,17 @@ internal fun MessageInputBar(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+            // Камера слева от поля: «прям из чата сделать фотографию» должно
+            // быть доступно сразу, а не только когда поле в фокусе.
+            if (onCameraClick != null && !isSelfChat) {
+                IconButton(onClick = onCameraClick, enabled = !isPreparingFile && !isSending, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        Icons.Filled.PhotoCamera,
+                        contentDescription = stringResource(R.string.chat_photo_take),
+                        tint = Color(0xFF5A6472),
+                    )
+                }
+            }
             BasicTextField(
                 state     = inputState,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(

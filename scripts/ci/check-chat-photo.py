@@ -88,6 +88,14 @@ class ChatPhotoContractTest(unittest.TestCase):
         bar = read(self.INPUT_BAR)
         self.assertIn("onCameraClick: (() -> Unit)? = null", bar)
         self.assertIn("Icons.Filled.PhotoCamera", bar)
+        # Кнопка стоит в нижнем ряду, слева от поля: снять фото можно сразу,
+        # не начиная набирать текст (ряд над полем виден только при наборе).
+        field = bar.find("            BasicTextField(")
+        camera = bar.find("Icons.Filled.PhotoCamera")
+        focused_row = bar.find("if (inputFocused) {")
+        self.assertGreater(field, 0, "поле ввода в панели не найдено")
+        self.assertGreater(camera, focused_row, "кнопка камеры уехала в ряд набора текста")
+        self.assertLess(camera, field, "кнопка камеры должна стоять перед полем ввода")
         chat = read(self.CHAT)
         self.assertIn("rememberChatPhotoAttach(", chat)
         self.assertIn("onCameraClick = {", chat)
