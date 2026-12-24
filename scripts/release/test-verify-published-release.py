@@ -145,6 +145,28 @@ else printf 'Signer #1 certificate SHA-256 digest: %064d\\n' 0; fi
         self.assertIn('not published by this check', result.stdout)
         self.assertIn('Checking draft v1.2.3', result.stdout)
 
+    def test_published_prerelease_is_verified_without_the_site(self):
+        # Пре-релиз опубликован, Latest остаётся на предыдущем stable, и сайт
+        # не трогается: apu.clan.su живёт только для stable-релизов.
+        self.candidate.update(prerelease=True)
+        self.metadata(self.old, self.candidate)
+        (self.site / 'latest.json').unlink()  # prerelease verification must not read the site
+        result = self.run_check(APU_VERIFY_STAGE='prerelease')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Public prerelease v1.2.3 APKs verified', result.stdout)
+        self.assertIn('stable Latest untouched', result.stdout)
+        self.assertNotIn('Site file verified', result.stdout)
+
+    def test_prerelease_is_not_accepted_as_stable_release(self):
+        self.candidate.update(prerelease=True)
+        self.metadata(self.old, self.candidate)
+        self.assertNotEqual(self.run_check(APU_VERIFY_STAGE='public').returncode, 0)
+
+    def test_prerelease_that_replaced_latest_rejected(self):
+        self.candidate.update(prerelease=True)
+        self.metadata(self.candidate, self.candidate)
+        self.assertNotEqual(self.run_check(APU_VERIFY_STAGE='prerelease').returncode, 0)
+
     def test_requested_stage_must_match_release(self):
         self.assertNotEqual(self.run_check(APU_VERIFY_STAGE='draft').returncode, 0)
 

@@ -15,12 +15,13 @@ on:
   workflow_dispatch:
     inputs:
       stage:
-        description: 'Verify a draft or a published stable release'
+        description: 'Verify a draft, a published prerelease or a published stable release'
         required: true
         type: choice
         default: public
         options:
           - draft
+          - prerelease
           - public
       tag:
         description: 'Release tag (empty: nearest tag on this branch)'
@@ -35,6 +36,15 @@ jobs:
     uses: ./.github/workflows/verify-release-impl.yml
     with:
       stage: draft
+      tag: ${{ inputs.tag }}
+
+  prerelease:
+    if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[verify-publication-prerelease]')) || (github.event_name == 'workflow_dispatch' && inputs.stage == 'prerelease')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify-release-impl.yml
+    with:
+      stage: prerelease
       tag: ${{ inputs.tag }}
 
   public:
