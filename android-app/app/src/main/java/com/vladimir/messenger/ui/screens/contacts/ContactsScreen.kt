@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.domain.model.Contact
 import com.vladimir.messenger.ui.components.BubbleKind
 import com.vladimir.messenger.ui.components.BubbleMenuAction
@@ -321,7 +322,10 @@ fun ContactsScreen(
     inviteFor?.let { contact ->
         InviteToGroupsDialog(
             contactName = contact.displayName,
-            groups = viewModel.invitableGroups.collectAsState().value,
+            // Владелец 2026-12-24: группы, где человек уже состоит, не показываем.
+            groups = remember(contact.id) { viewModel.invitableGroupsFor(contact.id) }
+                .collectAsStateWithLifecycle<List<InvitableGroup>, List<InvitableGroup>?>(null)
+                ?: emptyList(),
             onDismiss = { inviteFor = null },
             // В APU — отдельным приглашением в сообщества, без сообщения в личку.
             onSendInApp = { ids ->
@@ -539,7 +543,7 @@ private fun InviteToGroupsDialog(
                 Spacer(Modifier.height(4.dp))
                 if (groups.isEmpty()) {
                     Text(
-                        stringResource(R.string.contacts_no_invite_groups),
+                        stringResource(R.string.contacts_no_invite_groups_for_peer),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else if (shown.isEmpty()) {

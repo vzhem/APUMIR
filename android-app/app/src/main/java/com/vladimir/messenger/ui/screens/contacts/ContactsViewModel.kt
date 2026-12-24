@@ -11,6 +11,7 @@ import com.vladimir.messenger.util.GroupInviteRef
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -178,27 +179,25 @@ class ContactsViewModel @Inject constructor(
         )
 
     /**
-     * Группы и каналы, куда можно позвать человека. Чтение базы уводим с
-     * главного потока: холодный поток исполняется на потоке собирателя.
+     * Группы и каналы, куда можно позвать ИМЕННО этого человека. Те, где он уже
+     * состоит (или забанен), в список не попадают — владелец 2026-12-24: «Нужно
+     * чтобы нельзя было пригласить в группы которые абонент уже состоит».
+     * Чтение базы уводим с главного потока: холодный поток исполняется на потоке
+     * собирателя; диалог запоминает его через remember(contact.id).
      */
-    val invitableGroups: StateFlow<List<InvitableGroup>> = groupDao
-        .observeInvitable()
-        .map { list ->
-            list.map {
-                InvitableGroup(
-                    id = it.id,
-                    title = it.title,
-                    isChannel = it.isChannel,
-                    memberCount = it.memberCount,
-                )
+    fun invitableGroupsFor(contactId: String): Flow<List<InvitableGroup>> =
+        groupDao.observeInvitableFor(contactId.trim())
+            .map { list ->
+                list.map {
+                    InvitableGroup(
+                        id = it.id,
+                        title = it.title,
+                        isChannel = it.isChannel,
+                        memberCount = it.memberCount,
+                    )
+                }
             }
-        }
-        .flowOn(Dispatchers.IO)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList()
-        )
+            .flowOn(Dispatchers.IO)
 
     /**
      * Собрать ссылки-приглашения для выбранных групп и отдать их экрану.

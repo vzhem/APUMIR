@@ -35,7 +35,8 @@ import com.vladimir.messenger.ui.components.ApuTextAction
 @Composable
 internal fun ChatCommunityInviteFlow(chatId: String, peerId: String, peerName: String, onDismiss: () -> Unit) {
     val vm: ChatCommunityInviteViewModel = hiltViewModel()
-    val groups by vm.available.collectAsStateWithLifecycle()
+    // Владелец 2026-12-24: группы, где собеседник уже состоит, не показываем.
+    val groups by remember(peerId) { vm.availableFor(peerId) }.collectAsStateWithLifecycle<List<GroupEntity>, List<GroupEntity>?>(null)
     val sending by vm.sending.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -72,7 +73,7 @@ internal fun InviteCommunityDialog(
                     modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall)
                 when {
                     groups == null -> Text(stringResource(R.string.chat_invite_loading))
-                    groups.isEmpty() -> Text(stringResource(R.string.contacts_no_invite_groups))
+                    groups.isEmpty() -> Text(stringResource(R.string.contacts_no_invite_groups_for_peer))
                     shown.isEmpty() -> Text(stringResource(R.string.contacts_nothing_found, query))
                     else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).testTag("community-invite-list")) {
                         items(shown, key = { it.id }) { group ->

@@ -459,6 +459,7 @@
     <string name="contacts_search_group">Поиск группы или канала</string>
     <string name="contacts_attach_apk">Приложить установочный файл (APK)</string>
     <string name="contacts_no_invite_groups">Пока нет групп со ссылкой-приглашением</string>
+    <string name="contacts_no_invite_groups_for_peer">Некуда приглашать: групп нет или собеседник уже состоит во всех из них</string>
     <string name="contacts_channel">Канал</string>
     <string name="contacts_group">Группа</string>
     <string name="contacts_send_in_apu">Отправить в APU</string>

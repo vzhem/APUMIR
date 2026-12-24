@@ -366,6 +366,7 @@
     <string name="contacts_search_group">Search groups or channels</string>
     <string name="contacts_attach_apk">Attach install file (APK)</string>
     <string name="contacts_no_invite_groups">No groups with an invitation link yet</string>
+    <string name="contacts_no_invite_groups_for_peer">Nowhere to invite: there are no groups, or this person is already in all of them</string>
     <string name="contacts_channel">Channel</string>
     <string name="contacts_group">Group</string>
     <string name="contacts_send_in_apu">Send in APU</string>

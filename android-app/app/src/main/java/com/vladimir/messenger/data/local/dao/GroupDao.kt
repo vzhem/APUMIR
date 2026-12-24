@@ -363,6 +363,24 @@ interface GroupDao {
     )
     fun observeInvitable(): Flow<List<GroupEntity>>
 
+    /**
+     * Те же группы, что [observeInvitable], но без групп, где собеседник уже
+     * состоит. Владелец 2026-12-24: «Нужно чтобы нельзя было пригласить в
+     * группы которые абонент уже состоит». Собеседник — это адрес контакта
+     * (contact.id и есть node id), сравнение без учёта регистра. Строка
+     * участника с isBanned = 1 тоже прячет группу: забаненного позвать нельзя —
+     * заявку забаненного владелец одобрить не может (`resolveJoin` отклоняет
+     * забаненных), значит приглашение было бы пустым. После разбана строка
+     * участника удаляется, и группа снова появляется в списке.
+     */
+    @Query(
+        "SELECT * FROM groups WHERE isLeft = 0 AND inviteSlug != '' " +
+            "AND NOT EXISTS (SELECT 1 FROM group_members m WHERE m.groupId = groups.id " +
+            "AND m.nodeId = :nodeId COLLATE NOCASE) " +
+            "ORDER BY title COLLATE NOCASE ASC"
+    )
+    fun observeInvitableFor(nodeId: String): Flow<List<GroupEntity>>
+
     @Query("SELECT * FROM groups WHERE id = :groupId")
     suspend fun getGroupById(groupId: String): GroupEntity?
 
