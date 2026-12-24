@@ -273,16 +273,38 @@ class InviteExistingMemberContractTest(unittest.TestCase):
         # Мой собственный бан исключает группу из общих.
         self.assertIn("me.nodeId = :myNodeId COLLATE NOCASE AND me.isBanned = 1", sql)
         sheet = read(self.PROFILE_SHEET)
-        self.assertIn("PeerCommonGroupsButton(contactId = contactId, isSelf = isSelf)", sheet)
+        self.assertIn("PeerCommonGroupsButton(contactId = contactId, isSelf = isSelf, onBeforeNavigate = onDismiss)", sheet)
         self.assertIn("isSelf: Boolean = false", sheet)
         common = read(self.COMMON_GROUPS)
-        self.assertIn("fun PeerCommonGroupsButton(contactId: String, isSelf: Boolean)", common)
+        self.assertIn("fun PeerCommonGroupsButton(", common)
+        self.assertIn("onBeforeNavigate: () -> Unit = {}", common)
         self.assertIn("if (isSelf || contactId.isBlank()) return", common)
         ru = read(ROOT / "android-app/app/src/main/res/values/strings.xml")
         en = read(ROOT / "android-app/app/src/main/res/values-en/strings.xml")
         for name in ("pps_common_groups", "pps_common_groups_count", "pps_common_groups_empty"):
             self.assertIn('name="' + name + '"', ru)
             self.assertIn('name="' + name + '"', en)
+
+    def test_tapping_a_common_group_opens_that_group_or_channel(self):
+        # Владелец 2026-12-24: «Нужно чтобы когда нажимаешь на группу или
+        # канал чтобы переходил в группу или канал».
+        common = read(self.COMMON_GROUPS)
+        self.assertIn("openCommunity(context, group.id)", common)
+        self.assertIn("onBeforeNavigate()", common)
+        self.assertIn("private fun openCommunity(context: Context, communityId: String)", common)
+        self.assertIn("Intent(context, MainActivity::class.java)", common)
+        self.assertIn("NotificationHelper.EXTRA_CHAT_ID, communityId", common)
+        sheet = read(self.PROFILE_SHEET)
+        self.assertIn("onBeforeNavigate = onDismiss", sheet)
+        # Сам путь «открыть по id» — тот же, что у тапа по уведомлению:
+        # MainActivity singleTask принимает onNewIntent, NavGraph по базе
+        # решает, группа это или канал. Держим цепочку целиком.
+        nav_graph = read(MAIN / "ui/navigation/NavGraph.kt")
+        self.assertIn("pendingChatLink", nav_graph)
+        self.assertIn("notificationCommunityRoutes(chatId, topicId, group.isChannel)", nav_graph)
+        routes = read(MAIN / "ui/navigation/NotificationCommunityNavigation.kt")
+        self.assertIn("isChannel -> listOf(Screen.Channel.createRoute(communityId))", routes)
+        self.assertIn("else -> listOf(Screen.GroupChat.createRoute(communityId))", routes)
 
     def test_the_invite_rule_and_the_profile_button_are_wired_into_release_build(self):
         workflow = read(ROOT / ".github/workflows/build-release.yml")

@@ -1,5 +1,8 @@
 package com.vladimir.messenger.ui.components
 
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,7 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,15 +28,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vladimir.messenger.MainActivity
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.local.dao.GroupDao
 import com.vladimir.messenger.data.local.entity.GroupEntity
+import com.vladimir.messenger.service.NotificationHelper
 import com.vladimir.messenger.util.OwnInvite
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -66,9 +74,17 @@ internal class PeerCommonGroupsViewModel @Inject constructor(
 /**
  * Кнопка «Общие группы и каналы» в карточке профиля: с числом общих, если
  * они есть, и со списком по нажатию. В своём профиле кнопки нет.
+ *
+ * [onBeforeNavigate] закрывает карточку профиля, когда человек нажал строку
+ * списка и мы уходим в группу или канал (владелец 2026-12-24: «чтобы когда
+ * нажимаешь на группу или канал чтобы переходил в группу или канал»).
  */
 @Composable
-internal fun PeerCommonGroupsButton(contactId: String, isSelf: Boolean) {
+internal fun PeerCommonGroupsButton(
+    contactId: String,
+    isSelf: Boolean,
+    onBeforeNavigate: () -> Unit = {},
+) {
     if (isSelf || contactId.isBlank()) return
     val vm: PeerCommonGroupsViewModel = hiltViewModel()
     val context = LocalContext.current
@@ -110,8 +126,20 @@ internal fun PeerCommonGroupsButton(contactId: String, isSelf: Boolean) {
                     )
                     else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
                         items(list, key = { it.id }) { group ->
+                            // Владелец 2026-12-24: «чтобы когда нажимаешь на
+                            // группу или канал чтобы переходил в группу или
+                            // канал». Список и профиль закрываются, экран
+                            // группы или канала открывается поверх.
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        open = false
+                                        onBeforeNavigate()
+                                        openCommunity(context, group.id)
+                                    }
+                                    .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
@@ -129,6 +157,12 @@ internal fun PeerCommonGroupsButton(contactId: String, isSelf: Boolean) {
                                         color = ApuBubbleMutedColor,
                                     )
                                 }
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = ApuBubbleMutedColor,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                         }
                     }
@@ -137,6 +171,22 @@ internal fun PeerCommonGroupsButton(contactId: String, isSelf: Boolean) {
             confirmButton = {
                 ApuTextAction(label = stringResource(R.string.action_close), onClick = { open = false })
             },
+        )
+    }
+}
+
+/**
+ * Открыть группу или канал по идентификатору — тем же путём, что тап по
+ * уведомлению: MainActivity объявлена singleTask, получает onNewIntent с
+ * extra_chat_id, а NavGraph по базе сам решает, группа это или канал, и
+ * открывает нужный экран. Отдельного колбэка через все экраны не нужно.
+ */
+private fun openCommunity(context: Context, communityId: String) {
+    runCatching {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .putExtra(NotificationHelper.EXTRA_CHAT_ID, communityId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
 }
