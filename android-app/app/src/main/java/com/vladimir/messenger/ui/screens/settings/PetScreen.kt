@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
@@ -302,20 +305,23 @@ fun PetScreen(onBackClick: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                item {
-                    if (nameDialog) {
-                        PetNameDialog(
-                            draft = nameDraft,
-                            onDraft = { nameDraft = it },
-                            onDismiss = { nameDialog = false },
-                            onSave = { name ->
-                                PetProgressStore.setPetName(context, name)
-                                nameDialog = false
-                            },
-                        )
-                    }
-                }
             }
+        }
+        // Окно ввода имени живёт ПОВЕРХ экрана, а не строкой списка. Список
+        // здесь ленивый (LazyColumn): его нижняя строка не создаётся, пока до
+        // неё не прокрутишь, и окно появлялось только после прокрутки вниз
+        // (владелец 2026-12-24: «Нажимаю на дать имя и окно с полем смены
+        // имени появляется если только когда прокручиваешь экран вниз»).
+        if (nameDialog) {
+            PetNameDialog(
+                draft = nameDraft,
+                onDraft = { nameDraft = it },
+                onDismiss = { nameDialog = false },
+                onSave = { name ->
+                    PetProgressStore.setPetName(context, name)
+                    nameDialog = false
+                },
+            )
         }
     }
 }
@@ -342,6 +348,10 @@ private fun PetNameDialog(
                     onValueChange = { onDraft(it.take(PetNamePolicy.MAX_NAME_CHARS)) },
                     placeholder = { Text(stringResource(R.string.pet_name_placeholder)) },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = { if (PetNamePolicy.isValid(draft)) onSave(draft) },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(

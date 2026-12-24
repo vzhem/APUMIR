@@ -72,6 +72,22 @@ class PetNameContractTest(unittest.TestCase):
         self.assertIn("petName: String", overlay)
         self.assertIn("petName = progress.petName", overlay)
 
+    def test_name_dialog_opens_at_once_without_scrolling(self):
+        # Владелец 2026-12-24: «Нажимаю на дать имя и окно с полем смены имени
+        # появляется если только когда прокручиваешь экран вниз». Причина: окно
+        # стояло последней строкой LazyColumn, а ленивый список не создаёт
+        # невидимые строки. Окно обязано жить поверх экрана.
+        screen = read(self.SCREEN)
+        self.assertIn("if (nameDialog) {", screen)
+        self.assertNotRegex(
+            screen,
+            r'item\s*\{\s*if \(nameDialog\)',
+            "окно ввода имени снова попало строкой в ленивый список",
+        )
+        # «Готово» на клавиатуре сохраняет имя, как и кнопка.
+        self.assertIn("ImeAction.Done", screen)
+        self.assertIn("onDone = { if (PetNamePolicy.isValid(draft)) onSave(draft) }", screen)
+
     def test_strings_exist_in_both_languages(self):
         ru = read(ROOT / "android-app/app/src/main/res/values/strings.xml")
         en = read(ROOT / "android-app/app/src/main/res/values-en/strings.xml")
