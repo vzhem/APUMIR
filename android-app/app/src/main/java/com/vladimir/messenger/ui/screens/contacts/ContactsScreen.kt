@@ -324,7 +324,7 @@ fun ContactsScreen(
             contactName = contact.displayName,
             // Владелец 2026-12-24: группы, где человек уже состоит, не показываем.
             groups = remember(contact.id) { viewModel.invitableGroupsFor(contact.id) }
-                .collectAsStateWithLifecycle<List<InvitableGroup>, List<InvitableGroup>?>(null)
+                .collectAsStateWithLifecycle<List<InvitableGroup>?>(null)
                 ?: emptyList(),
             onDismiss = { inviteFor = null },
             // В APU — отдельным приглашением в сообщества, без сообщения в личку.

@@ -36,7 +36,7 @@ import com.vladimir.messenger.ui.components.ApuTextAction
 internal fun ChatCommunityInviteFlow(chatId: String, peerId: String, peerName: String, onDismiss: () -> Unit) {
     val vm: ChatCommunityInviteViewModel = hiltViewModel()
     // Владелец 2026-12-24: группы, где собеседник уже состоит, не показываем.
-    val groups by remember(peerId) { vm.availableFor(peerId) }.collectAsStateWithLifecycle<List<GroupEntity>, List<GroupEntity>?>(null)
+    val groups by remember(peerId) { vm.availableFor(peerId) }.collectAsStateWithLifecycle<List<GroupEntity>?>(null)
     val sending by vm.sending.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val context = LocalContext.current

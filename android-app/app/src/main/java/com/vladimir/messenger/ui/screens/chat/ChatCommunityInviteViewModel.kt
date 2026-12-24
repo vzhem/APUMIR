@@ -28,9 +28,11 @@ internal class ChatCommunityInviteViewModel @Inject constructor(
      * состоит (или забанен), в список не попадают — владелец 2026-12-24:
      * «Нужно чтобы нельзя было пригласить в группы которые абонент уже состоит».
      * Поток холодный и адресный: диалог зовёт его с адресом контакта и
-     * запоминает через remember(peerId).
+     * запоминает через remember(peerId). Тип nullable (сам поток null не
+     * отдаёт): у collectAsStateWithLifecycle один типовой параметр T, и
+     * начальное значение «ещё грузится» — null — требует Flow<List<…>?>.
      */
-    fun availableFor(peerId: String): Flow<List<GroupEntity>> =
+    fun availableFor(peerId: String): Flow<List<GroupEntity>?> =
         groups.observeInvitableFor(peerId.trim()).flowOn(Dispatchers.IO)
 
     private val _sending = MutableStateFlow(false)

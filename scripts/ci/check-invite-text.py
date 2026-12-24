@@ -219,14 +219,14 @@ class InviteExistingMemberContractTest(unittest.TestCase):
 
     def test_both_invite_dialogs_filter_by_the_peer(self):
         chat_vm = read(self.CHAT_VM)
-        self.assertIn("fun availableFor(peerId: String): Flow<List<GroupEntity>>", chat_vm)
+        self.assertIn("fun availableFor(peerId: String): Flow<List<GroupEntity>?>", chat_vm)
         self.assertIn("groups.observeInvitableFor(peerId.trim())", chat_vm)
         chat_dialog = read(self.CHAT_DIALOG)
         self.assertIn("vm.availableFor(peerId)", chat_dialog)
         # Старый нефильтрованный список диалог больше не берёт.
         self.assertNotIn("vm.available.collectAsStateWithLifecycle()", chat_dialog)
         contacts_vm = read(self.CONTACTS_VM)
-        self.assertIn("fun invitableGroupsFor(contactId: String): Flow<List<InvitableGroup>>", contacts_vm)
+        self.assertIn("fun invitableGroupsFor(contactId: String): Flow<List<InvitableGroup>?>", contacts_vm)
         self.assertIn("groupDao.observeInvitableFor(contactId.trim())", contacts_vm)
         contacts_screen = read(self.CONTACTS_SCREEN)
         self.assertIn("viewModel.invitableGroupsFor(contact.id)", contacts_screen)

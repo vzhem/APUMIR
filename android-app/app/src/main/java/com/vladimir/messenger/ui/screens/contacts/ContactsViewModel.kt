@@ -185,7 +185,9 @@ class ContactsViewModel @Inject constructor(
      * Чтение базы уводим с главного потока: холодный поток исполняется на потоке
      * собирателя; диалог запоминает его через remember(contact.id).
      */
-    fun invitableGroupsFor(contactId: String): Flow<List<InvitableGroup>> =
+    // Nullable-тип потока — ради начального null в collectAsStateWithLifecycle
+    // («ещё грузится»); сам поток null не отдаёт.
+    fun invitableGroupsFor(contactId: String): Flow<List<InvitableGroup>?> =
         groupDao.observeInvitableFor(contactId.trim())
             .map { list ->
                 list.map {
