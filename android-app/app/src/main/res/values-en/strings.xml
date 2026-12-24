@@ -1958,6 +1958,11 @@ The file is not on this phone</string>
     <string name="voice_transcribe_hint">The model downloads once; after that everything is recognized on the phone, offline.</string>
     <string name="voice_model_error">Could not download the recognition model. Check the internet and try again.</string>
     <string name="voice_transcribe_error">Could not transcribe this voice message.</string>
+    <string name="dictation_start">Dictation: speak and the text will type itself</string>
+    <string name="dictation_stop">Stop dictation</string>
+    <string name="dictation_model_needed">Dictation needs the “Voice to text” pack: Settings → Feature packs</string>
+    <string name="dictation_mic_error">Microphone unavailable</string>
+    <string name="dictation_error">Could not recognize speech</string>
     <string name="voice_empty">No speech found in this message.</string>
     <string name="voice_too_long">This message is too long to transcribe (up to 12 minutes).</string>
     <string name="voice_play">Play</string>

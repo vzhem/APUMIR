@@ -135,6 +135,7 @@ jobs:
           python3 scripts/ci/check-map-opening.py
           python3 scripts/ci/check-topic-read-contract.py
           python3 scripts/ci/check-invite-text.py
+          python3 scripts/ci/check-dictation.py
           # Прокрутка внутри прокручивающегося диалога роняет Compose при
           # открытии окна (падение на «Удалить и модерация…», 2026-11-19).
           # Тест сторожа рядом: правило уже трижды пропускало дефект, поэтому
