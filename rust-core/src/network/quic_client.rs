@@ -141,6 +141,7 @@ impl QuicConnection {
         write_length_prefixed(&mut send, payload).await?;
 
         super::quic_stream::finish_and_await_stopped(&mut send)
+            .await
             .map_err(QuicClientError::SendFailed)
     }
 
@@ -163,6 +164,7 @@ impl QuicConnection {
         write_length_prefixed(&mut send, payload).await?;
 
         super::quic_stream::finish_and_await_stopped(&mut send)
+            .await
             .map_err(QuicClientError::SendFailed)
     }
 
