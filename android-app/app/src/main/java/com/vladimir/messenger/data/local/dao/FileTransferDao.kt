@@ -26,7 +26,18 @@ interface FileTransferDao {
     @Query("SELECT * FROM file_transfers WHERE displayName LIKE 'apu-story-video-%'")
     suspend fun getStoryVideoTransfers(): List<FileTransferEntity>
 
-    @Query("SELECT * FROM file_transfers WHERE chatId = :chatId ORDER BY createdAtMs ASC")
+    /**
+     * Передачи, которые видны в чате как карточки файлов.
+     *
+     * Служебные ролики остаются в file_transfers для транспортной докачки и
+     * кольца принятых байтов вокруг аватара, но не становятся вложениями чата.
+     */
+    @Query(
+        "SELECT * FROM file_transfers WHERE chatId = :chatId " +
+            "AND displayName NOT LIKE 'apu-story-video-%' " +
+            "AND displayName NOT LIKE 'apu-avatar-video-%' " +
+            "ORDER BY createdAtMs ASC"
+    )
     fun observeForChat(chatId: String): Flow<List<FileTransferEntity>>
 
     /** Ограниченная выборка служебного чата для отчёта о месте и уборки копий обновления. */
