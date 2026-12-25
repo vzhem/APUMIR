@@ -1332,7 +1332,7 @@ impl FileParallelSendStream {
             operation: "finish parallel data stream",
             reason: error.to_string(),
         })?;
-        timeout_result(
+        let stopped = timeout_result(
             self.limits.operation_timeout,
             "confirm parallel data stream close",
             self.send.stopped(),
@@ -1341,6 +1341,12 @@ impl FileParallelSendStream {
         .map_err(|error| FileSessionError::Io {
             operation: "confirm parallel data stream close",
             reason: error.to_string(),
+        })?;
+        crate::network::quic_stream::stopped_result(stopped).map_err(|reason| {
+            FileSessionError::Io {
+                operation: "confirm parallel data stream close",
+                reason,
+            }
         })?;
         Ok(())
     }

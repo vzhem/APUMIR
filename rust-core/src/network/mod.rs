@@ -56,6 +56,7 @@ pub mod presence_observation;
 pub mod presence_scope;
 pub mod identity_exchange;
 pub mod quic_client;
+pub(crate) mod quic_stream;
 pub mod relay;
 pub mod relay_queue;
 pub mod router;

@@ -140,19 +140,8 @@ impl QuicConnection {
         // Отправляем длину + payload
         write_length_prefixed(&mut send, payload).await?;
 
-        // Закрываем стрим (сигнал EOF)
-        // finish() отправляет FIN и данные будут доставлены пока
-        // соединение живо — за это отвечает вызывающий код.
-        send.finish()
-            .map_err(|e| QuicClientError::SendFailed(e.to_string()))?;
-
-        // Wait for receiver acknowledgment (FIN acknowledged).
-        // Without this, data is lost when endpoint is dropped in send_via_quic.
-        send.stopped()
-            .await
-            .map_err(|e| QuicClientError::SendFailed(e.to_string()))?;
-
-        Ok(())
+        super::quic_stream::finish_and_await_stopped(&mut send)
+            .map_err(QuicClientError::SendFailed)
     }
 
     /// Отправить бинарный кадр файла (K3): тот же формат «длина + payload»
@@ -173,16 +162,8 @@ impl QuicConnection {
 
         write_length_prefixed(&mut send, payload).await?;
 
-        send.finish()
-            .map_err(|e| QuicClientError::SendFailed(e.to_string()))?;
-
-        // FIN должен быть подтверждён, иначе данные теряются, когда
-        // endpoint сбросит соединение (то же, что в `send_message`).
-        send.stopped()
-            .await
-            .map_err(|e| QuicClientError::SendFailed(e.to_string()))?;
-
-        Ok(())
+        super::quic_stream::finish_and_await_stopped(&mut send)
+            .map_err(QuicClientError::SendFailed)
     }
 
     /// Принять одно сообщение (ожидает открытия входящего uni stream).
