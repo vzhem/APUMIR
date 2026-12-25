@@ -22,9 +22,13 @@ impl MqttTransport {
                 match self.event_rx.recv().await {
                     Some(MqttNotification::ConnectionAcknowledged(token)) => {
                         if !self.primary_connection.is_current(token) { continue; }
-                        match self.enqueue_subscribe(
-                            "initial wildcard subscribe", "p2pm2/#", QoS::AtLeastOnce,
-                        ).await {
+                        // Подписка при старте — та же, что и при
+                        // переподключении: широкий `p2pm2/#` только при
+                        // включённом «Я сервер», иначе — свои темы. Раньше
+                        // старт всегда подписывался на `p2pm2/#`, и телефон
+                        // без посредничества получал через наш Worker весь
+                        // чужой поток сети и тут же его выбрасывал.
+                        match self.subscribe_primary_topics().await {
                             Ok(()) if self.primary_connection.mark_ready(token) => {
                                 primary_connack_seen();
                                 tracing::info!("MQTT: initial primary subscription requested");

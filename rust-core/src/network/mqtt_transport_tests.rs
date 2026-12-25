@@ -124,3 +124,48 @@ fn receipt_topic_rejects_unsafe_origin_and_unbounded_message_id() {
     assert!(mesh_receipt_topic("pk_origin", "").is_err());
     assert!(mesh_receipt_topic("pk_origin", &"m".repeat(257)).is_err());
 }
+
+/// Подписка без «Я сервер» не должна приносить чужой поток.
+///
+/// Владелец 2026-12-25: «проверь логи… не остались ли у нас места где
+/// зацикливаются запросы или идут лишним… ест запросы впустую и делает
+/// большие очереди ненужные». Подписка `p2pm2/#` была именно таким местом:
+/// брокер присылал телефону каждую публикацию каждого узла сети через наш
+/// Cloudflare Worker, а телефон без посредничества тут же её выбрасывал.
+#[test]
+fn scoped_subscription_keeps_own_topics_and_drops_the_wildcard() {
+    let topics = subscription_topics("pk_me", false);
+    assert!(
+        !topics.iter().any(|topic| topic == "p2pm2/#"),
+        "без «Я сервер» широкая подписка недопустима: {:?}",
+        topics
+    );
+    // Всё, что нужно живому телефону, остаётся: свои личные сообщения,
+    // присутствие соседей, gossip, сопряжение и пинг.
+    assert!(topics.contains(&"p2pm2/msg/pk_me".to_string()));
+    assert!(topics.contains(&"p2pm2/presence/+".to_string()));
+    assert!(topics.contains(&"p2pm2/gossip/broadcast".to_string()));
+    assert!(topics.contains(&"p2pm2/pair/+".to_string()));
+    assert!(topics.contains(&"p2pm2/ping/pk_me".to_string()));
+    // Ни одна тема не шире одной ступени после своего префикса: `+` и `#`
+    // без привязки к нашему id означали бы возврат чужого потока.
+    assert!(!topics.iter().any(|topic| topic == "p2pm2/msg/+"));
+    assert!(!topics.iter().any(|topic| topic == "p2pm2/ping/+"));
+}
+
+/// С включённым «Я сервер» охват прежний: телефон хранит и пересылает чужое.
+#[test]
+fn server_mode_keeps_the_wildcard_subscription() {
+    assert_eq!(subscription_topics("pk_me", true), vec!["p2pm2/#".to_string()]);
+}
+
+/// Смена режима меняет набор тем, и ни одна своя тема при этом не теряется.
+#[test]
+fn switching_scope_never_drops_own_personal_topic() {
+    let narrow = subscription_topics("pk_me", false);
+    let wide = subscription_topics("pk_me", true);
+    assert!(narrow.contains(&"p2pm2/msg/pk_me".to_string()));
+    assert!(wide.iter().any(|topic| topic == "p2pm2/#"));
+    // Узкий и широкий наборы не совпадают: переключение имеет смысл.
+    assert_ne!(narrow, wide);
+}

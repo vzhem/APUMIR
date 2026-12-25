@@ -357,6 +357,60 @@ static RECONNECT_WAKE: mqtt_reconnect::ReconnectWake = mqtt_reconnect::Reconnect
 /// через тот же путь, что и «зависшая» сессия (`restart_reason`).
 static BROKER_SETTINGS_GENERATION: AtomicU64 = AtomicU64::new(1);
 
+/// Подписываться ли на ВСЕ темы брокера (`p2pm2/#`).
+///
+/// Владелец 2026-12-25: «проверь логи… не остались ли у нас места где
+/// зацикливаются запросы или идут лишним… кто ест запросы впустую и делает
+/// большие очереди ненужные». Место нашлось здесь.
+///
+/// Подписка `p2pm2/#` означает, что брокер присылает телефону КАЖДУЮ
+/// публикацию КАЖДОГО узла сети — и всё это идёт через наш Cloudflare
+/// Worker (мост WSS). Телефон при этом почти всё тут же выбрасывает: чужие
+/// сообщения он имеет право брать на хранение ТОЛЬКО при включённом «Я
+/// сервер» (`set_foreign_transit_allowed`, по умолчанию выключен), и в
+/// журнале это видно строкой `MESH transit: foreign custody paused, record
+/// not taken`. То есть весь чужой поток приходил и выбрасывался — чистый
+/// расход дневного лимита Cloudflare.
+///
+/// Пока посредничество выключено, телефону нужны только ЕГО темы: личные
+/// сообщения (`p2pm2/msg/<свой id>`), присутствие соседей, gossip и
+/// сопряжение. Личное, ACK, подсказка адреса `ppres` и просьба о нашей
+/// identity приходят именно в нашу тему — их доставка не страдает. Чужие
+/// копии мы и так не храним и не пересылаем.
+static RELAY_WILDCARD_ALLOWED: AtomicBool = AtomicBool::new(false);
+
+/// Включить или выключить широкую подписку (`p2pm2/#`). Ставит ядро, когда
+/// человек переключает «Я сервер»; применяется к текущей сессии сразу, без
+/// переподключения (`MqttTransport::apply_subscription_scope`).
+pub fn set_relay_wildcard_allowed(allowed: bool) {
+    RELAY_WILDCARD_ALLOWED.store(allowed, Ordering::Release);
+}
+
+/// Читает текущее желаемое состояние широкой подписки.
+#[must_use]
+pub fn relay_wildcard_allowed() -> bool {
+    RELAY_WILDCARD_ALLOWED.load(Ordering::Acquire)
+}
+
+/// Темы, на которые подписывается эта сессия.
+///
+/// `relay_wildcard = true` (включено «Я сервер») — прежний `p2pm2/#`: телефон
+/// берёт чужое на хранение и пересылает. `false` — только свои темы, потому
+/// что чужое всё равно не принимается (см. [RELAY_WILDCARD_ALLOWED]).
+#[must_use]
+pub(crate) fn subscription_topics(node_id: &str, relay_wildcard: bool) -> Vec<String> {
+    if relay_wildcard {
+        return vec!["p2pm2/#".to_string()];
+    }
+    vec![
+        format!("p2pm2/msg/{node_id}"),
+        "p2pm2/presence/+".to_string(),
+        "p2pm2/gossip/broadcast".to_string(),
+        "p2pm2/pair/+".to_string(),
+        format!("p2pm2/ping/{node_id}"),
+    ]
+}
+
 /// Текущее поколение настроек брокера.
 pub fn broker_settings_generation() -> u64 {
     BROKER_SETTINGS_GENERATION.load(Ordering::Acquire)
@@ -1023,7 +1077,16 @@ impl MqttTransport {
                 None => tracing::warn!("MQTT: WSS bridge chosen but TLS setup failed; plain TCP as before"),
             }
         }
-        opts.set_keep_alive(Duration::from_secs(60));
+        // KeepAlive — это ПУСТЫЕ кадры: PINGREQ каждые keep_alive секунд и
+        // PINGRESP в ответ, оба идут через наш Cloudflare Worker (мост WSS) и
+        // не несут ни байта пользы. При 60 с это 2 880 пустых кадров в сутки
+        // с каждого телефона (владелец 2026-12-25: «ест запросы впустую»).
+        // Мост на Durable Object переживает сон клиента (WebSocket Hibernation)
+        // и сам по себе сокеты по простою не рвёт, а живость соединения и так
+        // сторожит свой watchdog (45 с проверка, 90 с застой). 180 с — втрое
+        // меньше пустых кадров; смерть клиента брокер заметит через 270 с, и
+        // это не страшно: соседи снимают «в сети» молчанием за 200 с.
+        opts.set_keep_alive(Duration::from_secs(180));
         opts.set_clean_session(true);
         // Свой предел вместо умолчания rumqttc в 10 240 байт (см.
         // MAX_MQTT_PACKET_BYTES): иначе наши же пакеты историй не уходят, а
@@ -1105,7 +1168,8 @@ impl MqttTransport {
                     None => tracing::warn!("MQTT: secondary WSS chosen but TLS setup failed"),
                 }
             }
-            secondary_options.set_keep_alive(Duration::from_secs(60));
+            // Тот же довод, что и у primary: пустые кадры через мост.
+            secondary_options.set_keep_alive(Duration::from_secs(180));
             secondary_options.set_clean_session(true);
             secondary_options.set_max_packet_size(MAX_MQTT_PACKET_BYTES, MAX_MQTT_PACKET_BYTES);
             if !ephemeral_client_id {
@@ -1445,6 +1509,62 @@ impl MqttTransport {
         Ok(outcome)
     }
 
+    /// Подписаться на темы этой сессии: широкий `p2pm2/#` при включённом
+    /// «Я сервер», иначе — только свои (см. [subscription_topics]).
+    async fn subscribe_primary_topics(&self) -> Result<(), String> {
+        let topics = subscription_topics(&self.node_id, relay_wildcard_allowed());
+        let wide = topics.len() == 1;
+        let operation = if wide {
+            "primary wildcard subscribe"
+        } else {
+            "primary scoped subscribe"
+        };
+        for topic in &topics {
+            self.enqueue_subscribe(operation, topic, QoS::AtLeastOnce).await?;
+        }
+        tracing::info!(
+            "MQTT: подписка {} ({} тем){}",
+            if wide { "на все темы p2pm2/#" } else { "только на свои темы" },
+            topics.len(),
+            if wide { ": чужие сообщения берём на хранение" } else { ": чужое не приходит и не тратит лимит" }
+        );
+        Ok(())
+    }
+
+    /// Переключить охват подписки на живой сессии.
+    ///
+    /// Нужно, когда человек включает или выключает «Я сервер»: включать
+    /// широкую подписку надо сразу, иначе телефон, ставший посредником, не
+    /// увидит чужие сообщения до переподключения брокера. Обратный переход
+    /// важнее для лимита: подписка на `p2pm2/#` снимается, и чужой поток
+    /// перестаёт приходить через наш Worker.
+    pub async fn apply_subscription_scope(&self, relay_wildcard: bool) -> Result<(), String> {
+        let wanted = subscription_topics(&self.node_id, relay_wildcard);
+        let unwanted = subscription_topics(&self.node_id, !relay_wildcard);
+        for topic in &unwanted {
+            if wanted.contains(topic) {
+                continue;
+            }
+            if let Err(error) = await_mqtt_request(
+                "unsubscribe",
+                MQTT_REQUEST_ENQUEUE_TIMEOUT,
+                self.client.unsubscribe(topic.clone()),
+            )
+            .await
+            {
+                tracing::warn!("MQTT: unsubscribe {} failed: {}", topic, error);
+            }
+        }
+        for topic in &wanted {
+            self.enqueue_subscribe("rescope subscribe", topic, QoS::AtLeastOnce).await?;
+        }
+        tracing::info!(
+            "MQTT: охват подписки изменён на {}",
+            if relay_wildcard { "все темы p2pm2/# (включено «Я сервер»)" } else { "только свои темы («Я сервер» выключен)" }
+        );
+        Ok(())
+    }
+
     async fn enqueue_subscribe(
         &self,
         operation: &'static str,
@@ -1486,15 +1606,21 @@ impl MqttTransport {
         if self.secondary_duplicates_primary {
             return Ok(());
         }
-        let result = await_mqtt_request(
-            "secondary wildcard subscribe",
-            MQTT_REQUEST_ENQUEUE_TIMEOUT,
-            self.secondary_client
-                .subscribe("p2pm2/#", QoS::AtLeastOnce),
-        )
-        .await;
-        self.record_secondary_request_result(&result);
-        result.map_err(|error| error.to_string())
+        let mut outcome: Result<(), String> = Ok(());
+        for topic in subscription_topics(&self.node_id, relay_wildcard_allowed()) {
+            let result = await_mqtt_request(
+                "secondary subscribe",
+                MQTT_REQUEST_ENQUEUE_TIMEOUT,
+                self.secondary_client.subscribe(topic.clone(), QoS::AtLeastOnce),
+            )
+            .await;
+            self.record_secondary_request_result(&result);
+            if let Err(error) = result {
+                outcome = Err(error.to_string());
+                break;
+            }
+        }
+        outcome
     }
 
     /// A broker can become ready after the initial announcement or reconnect
@@ -2534,9 +2660,7 @@ impl MqttTransport {
             Some(MqttNotification::ConnectionAcknowledged(token)) => {
                 // ConnAck can be queued before a disconnect or replacement.
                 if self.primary_connection.is_current(token) {
-                    match self.enqueue_subscribe(
-                        "primary wildcard subscribe", "p2pm2/#", QoS::AtLeastOnce,
-                    ).await {
+                    match self.subscribe_primary_topics().await {
                         Ok(()) if self.primary_connection.mark_ready(token) => {
                             mqtt_initial::primary_connack_seen();
                             #[cfg(feature = "mqtt-dual-broker")]

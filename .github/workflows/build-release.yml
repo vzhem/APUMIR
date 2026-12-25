@@ -138,6 +138,7 @@ jobs:
           python3 scripts/ci/check-dictation.py
           python3 scripts/ci/check-chat-photo.py
           python3 scripts/ci/check-pet-name.py
+          python3 scripts/ci/check-worker-quota.py
           # Прокрутка внутри прокручивающегося диалога роняет Compose при
           # открытии окна (падение на «Удалить и модерация…», 2026-11-19).
           # Тест сторожа рядом: правило уже трижды пропускало дефект, поэтому

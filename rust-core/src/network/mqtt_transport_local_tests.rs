@@ -22,6 +22,11 @@ struct TestBroker {
     addr: SocketAddr,
     publications: mpsc::UnboundedReceiver<Publication>,
     subscriptions: Arc<AtomicU64>,
+    /// Сколько раз брокер принял CONNECT. Считается отдельно от подписок:
+    /// с тех пор как телефон подписывается на СВОИ темы, а не на один
+    /// `p2pm2/#`, подписок на одно подключение приходит несколько, и ждать
+    /// переподключения по их числу больше нельзя.
+    connections: Arc<AtomicU64>,
     listeners: Listeners,
     task: JoinHandle<()>,
 }
@@ -42,12 +47,15 @@ impl TestBroker {
         let task_listeners = Arc::clone(&listeners);
         let subscriptions = Arc::new(AtomicU64::new(0));
         let subscription_counter = Arc::clone(&subscriptions);
+        let connections = Arc::new(AtomicU64::new(0));
+        let connection_counter = Arc::clone(&connections);
         let (publications_tx, publications) = mpsc::unbounded_channel();
         let task = tokio::spawn(async move {
             loop {
                 let Ok((stream, _)) = listener.accept().await else { break };
                 let listeners = Arc::clone(&task_listeners);
                 let subscriptions = Arc::clone(&subscription_counter);
+                let connections = Arc::clone(&connection_counter);
                 let publications = publications_tx.clone();
                 let connack_allowed = Arc::clone(&connack_allowed);
                 tokio::spawn(async move {
@@ -69,6 +77,7 @@ impl TestBroker {
                                 while !connack_allowed.load(Ordering::Acquire) {
                                     tokio::time::sleep(Duration::from_millis(10)).await;
                                 }
+                                connections.fetch_add(1, Ordering::AcqRel);
                                 let _ = tx.send(vec![0x20, 2, 0, 0]);
                             }
                             0x80 if body.len() >= 2 => {
@@ -102,7 +111,7 @@ impl TestBroker {
                 });
             }
         });
-        Self { addr, publications, subscriptions, listeners, task }
+        Self { addr, publications, subscriptions, connections, listeners, task }
     }
 
     fn disconnect_all(&self) {
@@ -286,7 +295,7 @@ async fn local_sessions_replay_current_presence_on_late_secondary_and_reconnect(
     // observation, not invent a new timestamp for a possibly old address.
     wss_identity.disconnect_all();
     timeout(Duration::from_secs(10), async {
-        while wss_identity.subscriptions.load(Ordering::Acquire) < 2 {
+        while wss_identity.connections.load(Ordering::Acquire) < 2 {
             sender.poll_event().await;
         }
     }).await.expect("secondary did not reconnect and subscribe");
@@ -298,7 +307,7 @@ async fn local_sessions_replay_current_presence_on_late_secondary_and_reconnect(
         crate::storage::models::now_ms() - crate::network::presence_scope::LIVE_PRESENCE_TTL_MS - 1;
     wss_identity.disconnect_all();
     timeout(Duration::from_secs(10), async {
-        while wss_identity.subscriptions.load(Ordering::Acquire) < 3 {
+        while wss_identity.connections.load(Ordering::Acquire) < 3 {
             sender.poll_event().await;
         }
     }).await.expect("secondary did not reconnect a second time");
@@ -307,7 +316,7 @@ async fn local_sessions_replay_current_presence_on_late_secondary_and_reconnect(
 
     public_identity.disconnect_all();
     timeout(Duration::from_secs(10), async {
-        while public_identity.subscriptions.load(Ordering::Acquire) < 2 {
+        while public_identity.connections.load(Ordering::Acquire) < 2 {
             sender.poll_event().await;
         }
     }).await.expect("primary did not reconnect and subscribe");
