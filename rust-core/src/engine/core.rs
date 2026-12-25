@@ -855,16 +855,26 @@ impl P2PCore {
         // не-истёкшие расшифрованные записи (bounded), истёкшие удаляем БЕЗ
         // доставки в UI, нерасшифровываемые — в quarantine. Абсолютный
         // expires_at_ms при этом НЕ продлевается — дедлайн сохраняется как был.
+        // Отчёт владельца 2026-12-25 (10:49, CUBOT KINGKONG 9): `starting_engine`
+        // занял 9514 мс, в предыдущем отчёте — 9502 мс. Почти одинаково, и это
+        // похоже на постоянное ожидание, а не на объём работы, но по коду
+        // виновника не назвать: под `start()` живут и восстановление склада
+        // (в том отчёте 8068 записей, из них 7591 чужих), и запуск сети.
+        // Поэтому печатаем раскладку по шагам — она попадёт в следующий отчёт.
+        let startup_at = std::time::Instant::now();
         restore_relay_custody(
             self.relay_queue.as_ref(),
             self.relay_custody.as_ref(),
             &node_id,
         );
+        let restore_ms = startup_at.elapsed().as_millis();
 
         let _ = self
             .storage
             .save_user(node_id.clone(), self.config.display_name.clone(), true);
+        let save_user_ms = startup_at.elapsed().as_millis() - restore_ms;
 
+        let network_at = std::time::Instant::now();
         if !self.network.start(node_id.clone()) {
             self.state = EngineState::Failed("Network init failed".into());
             self.events.emit(CoreEvent::Error {
@@ -874,7 +884,18 @@ impl P2PCore {
             return false;
         }
 
+        let network_ms = network_at.elapsed().as_millis();
+        let runtime_at = std::time::Instant::now();
         self.start_async_runtime(node_id.clone());
+        let runtime_ms = runtime_at.elapsed().as_millis();
+        tracing::info!(
+            "ENGINE START BREAKDOWN: restore={}ms save_user={}ms network={}ms runtime={}ms total={}ms",
+            restore_ms,
+            save_user_ms,
+            network_ms,
+            runtime_ms,
+            startup_at.elapsed().as_millis()
+        );
         self.replay_file_session_ingress();
 
         // K4: отдельный поток личного presence «своим». Поток, а не задача
