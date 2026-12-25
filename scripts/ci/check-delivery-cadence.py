@@ -122,7 +122,15 @@ class DeliveryCadenceContractTest(unittest.TestCase):
         cadence = read(ROOT / "rust-core/src/engine/mqtt_cadence.rs")
         self.assertIn("transport.poll_event_or(outbound_rx.recv()).await", core)
         self.assertIn("super::mqtt_wait::wait(", transport)
-        self.assertLess(transport.index("super::mqtt_wait::wait("), transport.index('"primary wildcard subscribe"'))
+        # Маркер подписки сменился 2026-12-25 (задача 37): телефон без «Я
+        # сервер» подписывается на свои темы, поэтому строка `"primary wildcard
+        # subscribe"` переехала в выбор темы внутри `subscribe_primary_topics`.
+        # Смысл проверки прежний: сперва ждём событие брокера, и только потом
+        # подписываемся на подтверждённом ConnAck.
+        self.assertLess(
+            transport.index("super::mqtt_wait::wait("),
+            transport.index("self.subscribe_primary_topics().await"),
+        )
         self.assertIn("PRESENCE_INTERVAL: Duration = Duration::from_secs(60)", cadence)
         self.assertIn("GOSSIP_INTERVAL: Duration = Duration::from_secs(300)", cadence)
 
