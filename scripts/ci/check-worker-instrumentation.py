@@ -113,6 +113,42 @@ class WorkerInstrumentationContract(unittest.TestCase):
             "PushWakeWorkManager.enqueue.",
         )
 
+    # 5а) пробуждение не плодит собственные запросы ----------------------------
+    def test_wake_requests_live_in_one_named_chain(self):
+        """У пробуждения одна цепочка запросов, а не по новому на каждый сигнал.
+
+        Отчёт владельца 2026-12-25 (10:49, CUBOT KINGKONG 9, v11.74.625): 22
+        метки `MAILBOX_STARTED`/`MAILBOX_RETRY` за три минуты, два
+        `MAILBOX_STARTED` с разницей 3 мс (две задачи разом), 11 проходов
+        пробуждения и 31,4 с за шесть минут. Пауза не росла, хотя стоит
+        `BackoffPolicy.EXPONENTIAL, 15 с`: каждый сигнал ставил НОВЫЙ
+        независимый запрос, и отсчёт начинался заново. Внутри процесса запросы
+        склеивал `PushWakeScheduleGate`, но WorkManager хранит их поверх
+        перезапуска процесса.
+        """
+        policy = read(JAVA / "data/push/PushWakeDrainPolicy.kt")
+        self.assertIn('const val UNIQUE_NAME = "apu_push_wake_drain_v1"', policy)
+        # Именно APPEND_OR_REPLACE: KEEP выбросил бы сигнал, пришедший пока
+        # прежняя задача ещё возвращается, то есть потерял бы прибытие.
+        self.assertIn('const val CHAIN_POLICY_NAME = "APPEND_OR_REPLACE"', policy)
+        self.assertIn("fun startsFreshBackoff(chainAlreadyExists: Boolean): Boolean = !chainAlreadyExists", policy)
+        manager = read(JAVA / "data/push/PushWakeWorkManager.kt")
+        self.assertIn("manager.enqueueUniqueWork(", manager)
+        self.assertIn("ExistingWorkPolicy.APPEND_OR_REPLACE", manager)
+        self.assertIn("PushWakeDrainPolicy.UNIQUE_NAME", manager)
+        # Прежний путь — безымянный независимый запрос — обязан исчезнуть.
+        self.assertNotIn("{ manager.enqueue(it).result }", manager)
+        worker = read(JAVA / "worker/PushWakeWorker.kt")
+        self.assertIn("internal const val WORK_NAME = PushWakeDrainPolicy.UNIQUE_NAME", worker)
+        tests = read(TESTS / "data/push/PushWakeDrainPolicyTest.kt")
+        for name in (
+            "theChainHasExactlyOneName",
+            "anExistingChainNeverStartsItsBackoffAgain",
+            "theFirstSignalStillStartsImmediately",
+            "theChainAppendsInsteadOfDroppingALateSignal",
+        ):
+            self.assertIn(f"fun {name}()", tests)
+
     # 6) отметка «переписка идёт» не пишется на каждое сообщение --------------
     def test_desync_marker_is_not_rewritten_on_every_message(self):
         self.assertIn("OPEN_WRITE_MIN_INTERVAL_MS", self.desync)

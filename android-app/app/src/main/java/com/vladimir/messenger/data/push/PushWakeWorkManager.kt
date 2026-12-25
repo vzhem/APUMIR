@@ -3,6 +3,7 @@ package com.vladimir.messenger.data.push
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
@@ -18,14 +19,17 @@ import java.util.concurrent.TimeUnit
  * WorkManager backend for a future enabled push runtime. It does not itself
  * start a worker, read Firebase, or connect this feature to the application.
  *
- * One-off requests are deliberately independent, not unique KEEP/REPLACE and
- * not children of a running request. Thus an arrival after the final inbox
- * check can run even while the previous worker returns, and cannot inherit its
- * eventual cancellation/failure. [PushWakeScheduleGate] coalesces normal
- * in-process requests; SQLite leases and idempotent message processing are
- * still required when jobs overlap or a process is restarted. The run loop
- * limits concurrent drains within one classloader, but not across processes or
- * other effects: the future runtime must bound shared sync work accordingly.
+ * One-off requests go into ONE named chain ([PushWakeDrainPolicy.UNIQUE_NAME])
+ * with `APPEND_OR_REPLACE`. An arrival after the final inbox check can still run
+ * even while the previous worker returns — it is appended behind it — and a
+ * failed or cancelled chain is replaced rather than dragging the new signal down
+ * with it. Independent unnamed requests, which this class used to submit,
+ * accumulated in WorkManager's own queue across process restarts, where
+ * [PushWakeScheduleGate] could no longer coalesce them: the owner's report of
+ * 2026-12-25 showed 22 wake stages in three minutes, two workers starting 3 ms
+ * apart, and a backoff that never grew because every request started it again.
+ * SQLite leases and idempotent message processing are still required when jobs
+ * overlap or a process is restarted.
  *
  * Before accepting FCM callbacks the caller must durably install [recovery]
  * and wait for its [Operation.result] to succeed. The periodic worker needs
@@ -44,9 +48,15 @@ internal class PushWakeWorkManager(
     private val drainWorker: Class<out ListenableWorker>,
     private val recoveryWorker: Class<out ListenableWorker>,
     // The seam permits testing the asynchronous enqueue-failure window; the
-    // default always submits an ordinary independent WorkManager request.
+    // default submits the request into ONE named chain (see PushWakeDrainPolicy).
     private val startOneOff: (OneTimeWorkRequest) -> ListenableFuture<Operation.State.SUCCESS> =
-        { manager.enqueue(it).result },
+        {
+            manager.enqueueUniqueWork(
+                PushWakeDrainPolicy.UNIQUE_NAME,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                it,
+            ).result
+        },
 ) {
     /** Suitable as [PushWakeScheduleGate]'s enqueue callback. */
     fun enqueue(recordFailure: () -> Unit): Boolean = try {

@@ -9,6 +9,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.vladimir.messenger.data.push.PushServiceLocator
 import com.vladimir.messenger.data.push.PushWakeEngine
+import com.vladimir.messenger.data.push.PushWakeDrainPolicy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
@@ -83,13 +84,14 @@ class PushWakeWorker @AssistedInject constructor(
         private const val TAG = "PushWakeWorker"
 
         /**
-         * Метка независимых запросов (её ставит `PushWakeWorkManager`).
+         * Имя единственной цепочки запросов пробуждения.
          *
          * Своего `enqueue` здесь больше нет: единственным его вызывающим была
          * ветка повтора ниже, то есть цепочка сама себя порождала. Сигнал
          * провайдера ставит запрос через `PushWakeWorkManager.enqueue` — одна
-         * дорога вместо двух.
+         * дорога вместо двух. Само имя теперь живёт в [PushWakeDrainPolicy]:
+         * по нему WorkManager и находит уже существующую цепочку.
          */
-        internal const val WORK_NAME = "apu_push_wake_drain_v1"
+        internal const val WORK_NAME = PushWakeDrainPolicy.UNIQUE_NAME
     }
 }
