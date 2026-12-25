@@ -38,7 +38,7 @@ internal data class EngineStartBreakdown(
             val line = lines.lastOrNull { it.contains(MARKER) } ?: return null
             val tail = line.substringAfter(MARKER)
             fun value(name: String): Long? =
-                Regex("$name=(\\\\d+)ms").find(tail)?.groupValues?.get(1)?.toLongOrNull()
+                Regex("$name=(\\d+)ms").find(tail)?.groupValues?.get(1)?.toLongOrNull()
             return EngineStartBreakdown(
                 restoreMs = value("restore") ?: return null,
                 saveUserMs = value("save_user") ?: return null,
