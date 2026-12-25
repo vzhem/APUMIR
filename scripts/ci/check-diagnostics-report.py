@@ -1728,6 +1728,21 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("IncomingAckDeduplicator.sendDeliveryAck", group)
         self.assertLess(group.index("groupRouter.routeIncoming("), group.index("IncomingAckDeduplicator.sendDeliveryAck"))
 
+    def test_engine_start_breakdown_reaches_the_report(self):
+        """Раскладка запуска ядра не должна отбрасываться отбором строк logcat.
+
+        Владельцу было обещано, что следующий отчёт назовёт причину долгого
+        старта движка (`starting_engine:9514`, `9502`, `5556`). Строка
+        `ENGINE START BREAKDOWN` писалась в logcat тегом `p2p_core`, но отчёт
+        берёт из logcat только строки со словами из `relevantLogWords`, и этого
+        слова там не было — то есть обещание молча не выполнялось.
+        """
+        diagnostics = source(MAIN / "data/diagnostics/TransferDiagnostics.kt")
+        self.assertIn('"ENGINE START BREAKDOWN"', diagnostics)
+        self.assertIn('knownLogTags = listOf(\n        "p2p_core",', diagnostics.replace("\r\n", "\n"))
+        core = source(ROOT / "rust-core/src/engine/core.rs")
+        self.assertIn("ENGINE START BREAKDOWN: restore={}ms save_user={}ms network={}ms runtime={}ms total={}ms", core)
+
     def test_repeated_group_frames_do_not_cost_a_second_handling(self):
         """Один и тот же групповой кадр не разбирается дважды.
 
