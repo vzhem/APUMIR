@@ -5304,7 +5304,19 @@ class GroupRepository(
             // A newly received row is useful to peers that missed the original
             // admission fanout. Relay the merged snapshot, not only the one-entry
             // packet, so convergence proceeds through the existing group graph.
-            if (changed) {
+            // Пересылаем только то, чего получатели ещё не слышали. Отчёт
+            // владельца 2026-12-25 14:12 (CUBOT KINGKONG X, v11.74.627):
+            // `grp_handle=12525 мс (48 раз, макс 4088 мс)` при одном показанном
+            // сообщении. Пересылка состава шла на КАЖДОЕ изменение, а изменением
+            // считалась и разница в имени одного участника, поэтому телефоны
+            // гоняли один и тот же снимок по кругу. Разосланный снимок
+            // запоминается, и такой же второй раз не уходит: нового в нём ничего
+            // нет, а сети и батарее он стоит одинаково.
+            if (changed && GroupRosterRelayLedger.shouldRelay(packet.groupId, GroupFrameDedupe.sha16(
+                    mergedEntries.joinToString("\u0002") { "${it.nodeId}\u0001${it.displayName}\u0001${it.role}" } +
+                        "\u0003" + expectedCount,
+                ))
+            ) {
                 relayRoster(
                     groupId = packet.groupId,
                     senderId = senderId,
