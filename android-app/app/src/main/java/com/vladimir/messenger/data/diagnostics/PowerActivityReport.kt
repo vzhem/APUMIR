@@ -234,6 +234,7 @@ data class PowerActivitySnapshot(
             DiagnosticOperation.PIGGYBACK_FLUSH -> "попутное_окно_15с"
             DiagnosticOperation.PIGGYBACK_TASK -> "попутная_задача"
             DiagnosticOperation.FILE_PUMP_WAIT -> "ожидание_очереди_файлов"
+            DiagnosticOperation.HELLO_SWEEP -> "обмен_ключами_файлов"
             // Своё имя у каждой задачи: общий счётчик называет пул, а не задачу.
             DiagnosticOperation.WORKER -> "фоновые_задачи"
         }

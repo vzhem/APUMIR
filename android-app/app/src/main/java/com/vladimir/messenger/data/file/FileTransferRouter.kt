@@ -820,7 +820,7 @@ class FileTransferRouter @Inject constructor(
                 Log.d(TAG, "File pump skipped: engine not running")
                 return@withContext null
             }
-            runCatching { sendHelloHandshakes() }
+            runCatching { com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.measure(com.vladimir.messenger.data.diagnostics.DiagnosticOperation.HELLO_SWEEP) { sendHelloHandshakes() } }
                 .onFailure { Log.w(TAG, "File HELLO sweep failed: ${it.message}") }
             // р230: о своих отправленных файлах рассказываем партнёрскому
             // устройству личности - оно покажет те же карточки.
@@ -1720,7 +1720,7 @@ class FileTransferRouter @Inject constructor(
 
     /** Когда последний раз проверяли, со всеми ли обменялись ключами. */
     @Volatile private var lastHelloSweepAt = 0L
-    fun scheduleHelloSweep() { lastHelloSweepAt = 0L }
+    fun scheduleHelloSweep() { lastHelloSweepAt = 0L; FileSweepCadence.forget(appContext) }
 
     private suspend fun sendHelloHandshakes() {
         val now = System.currentTimeMillis()
@@ -1731,8 +1731,8 @@ class FileTransferRouter @Inject constructor(
         // через ответ на своё же HELLO.
         // Первый проход после запуска выполняем ВСЕГДА: иначе обмен ключами
         // с новым контактом отложился бы на пять минут.
-        if (lastHelloSweepAt != 0L && now - lastHelloSweepAt < HELLO_SWEEP_INTERVAL_MS) return
-        lastHelloSweepAt = now
+        if (!FileSweepCadence.helloSweepDue(appContext, lastHelloSweepAt, now, HELLO_SWEEP_INTERVAL_MS)) return
+        lastHelloSweepAt = now; FileSweepCadence.noteHelloSweep(appContext, now)
 
         val myBinding = FileExchangeKeyStore.publicBinding(appContext) ?: return
         val targets = FileHandshakeCandidates.collectUnpinned(

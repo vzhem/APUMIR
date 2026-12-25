@@ -144,7 +144,18 @@ class CoreStartupContracts(unittest.TestCase):
         self.assertNotIn("displayName", progress)
         self.assertNotIn("existingPrivateKey", progress)
         report = text("data/diagnostics/ServiceStartupDiagnostics.kt")
-        self.assertIn("ServiceStartupReport.render(progress.snapshot())", report)
+        self.assertIn("ServiceStartupReport.render(progress.snapshot(), coreBreakdown)", report)
+        # Раскладка запуска ядра обязана печататься в разделе, который владелец
+        # присылает всегда. Раздел `[лог процесса]` он не присылает вовсе,
+        # поэтому строка из журнала до него не доходила дважды подряд.
+        progress_source = text("data/diagnostics/ServiceStartupProgress.kt")
+        self.assertIn("core_start_breakdown=", progress_source)
+        breakdown = text("data/diagnostics/EngineStartBreakdown.kt")
+        self.assertIn('private const val MARKER = "ENGINE START BREAKDOWN:"', breakdown)
+        # Читается из ПОЛНОЙ выборки журнала: отбор строк для `[лог процесса]`
+        # эту строку однажды уже выбросил.
+        diagnostics = text("data/diagnostics/TransferDiagnostics.kt")
+        self.assertIn("engineStartBreakdown = EngineStartBreakdown.parse(all),", diagnostics)
 
     def test_preliminary_report_is_available_before_native_or_database_queries(self):
         collector = text("data/diagnostics/TransferDiagnostics.kt")

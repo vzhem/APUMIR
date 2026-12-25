@@ -1784,6 +1784,40 @@ class DiagnosticsContractsTest(unittest.TestCase):
         ):
             self.assertIn(f"fun {name}()", tests)
 
+    def test_key_exchange_sweep_survives_process_restart(self):
+        """Проход обмена файловыми ключами не повторяется на каждый подъём процесса.
+
+        Отчёт владельца 2026-12-25 16:22 (CUBOT KINGKONG X, v11.74.628, сессия
+        37 с): `файлы=10949 мс (4 раз, макс 5427 мс)` — самая большая оставшаяся
+        цифра, при десятках `process_start` в журнале фаз. Проход начинался с
+        нуля в каждом новом процессе и заново перебирал все чаты, контакты,
+        группы и всех их участников, а затем рассылал `File HELLO` каждому, у
+        кого ещё нет ключа.
+        """
+        cadence = source(MAIN / "data/file/FileSweepCadence.kt")
+        self.assertIn("fun helloSweepDueFor(storedAtMs: Long, inProcessAtMs: Long, nowMs: Long, intervalMs: Long): Boolean", cadence)
+        # Первый запуск по-прежнему ищет сразу — иначе новый контакт ждал бы.
+        self.assertIn("if (storedAtMs <= 0L) return true", cadence)
+        # А подъём процесса вскоре после прохода — нет.
+        self.assertIn("return nowMs - storedAtMs >= intervalMs", cadence)
+        router = source(MAIN / "data/file/FileTransferRouter.kt")
+        self.assertIn("FileSweepCadence.helloSweepDue(appContext, lastHelloSweepAt, now, HELLO_SWEEP_INTERVAL_MS)", router)
+        self.assertIn("FileSweepCadence.noteHelloSweep(appContext, now)", router)
+        # Проход виден в отчёте отдельной строкой, а не внутри общей суммы «файлы».
+        health = source(MAIN / "data/diagnostics/RuntimeHealth.kt")
+        self.assertIn("HELLO_SWEEP,", health)
+        power = source(MAIN / "data/diagnostics/PowerActivityReport.kt")
+        self.assertIn('DiagnosticOperation.HELLO_SWEEP -> "обмен_ключами_файлов"', power)
+        self.assertIn("DiagnosticOperation.HELLO_SWEEP) { sendHelloHandshakes() }", router)
+        tests = source(TESTS / "data/file/FileSweepCadenceTest.kt")
+        for name in (
+            "aFreshInstallStillSweepsImmediately",
+            "processRestartRightAfterASweepDoesNotRepeatIt",
+            "aRealColdStartAfterTheIntervalStillSweeps",
+            "clockGoingBackwardsDoesNotBlockTheSweepForever",
+        ):
+            self.assertIn(f"fun {name}()", tests)
+
     def test_online_days_peaks_are_recorded_and_rendered(self):
         """Учёт онлайна: пик за сутки пишется, копится за всё время и виден в логе.
 

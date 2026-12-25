@@ -139,7 +139,7 @@ internal class ServiceStartupProgress(private val clock: () -> Long) {
 
 /** Only enum names and durations are exported; missing stages were not observed. */
 internal object ServiceStartupReport {
-    fun render(sample: ServiceStartupProgress.Snapshot): String {
+    fun render(sample: ServiceStartupProgress.Snapshot, coreBreakdown: EngineStartBreakdown? = null): String {
         fun ms(phase: ServiceStartupProgress.Phase): Long = sample.phaseMs[phase] ?: 0L
         val steps = ServiceStartupProgress.EnginePhase.values().mapNotNull { step ->
             sample.enginePhaseMs[step]?.let { "${step.name.lowercase()}:$it" }
@@ -150,6 +150,10 @@ internal object ServiceStartupReport {
             "waiting_lifecycle_ms=${ms(ServiceStartupProgress.Phase.WAITING_LIFECYCLE)} · " +
             "initializing_engine_ms=${ms(ServiceStartupProgress.Phase.INITIALIZING_ENGINE)}\n" +
             "engine_step=${sample.enginePhase.name.lowercase()} · engine_step_ms=$steps\n" +
+            // Куда уходит `starting_engine` — единственное место, где владелец
+            // это число видит: раздел `[лог процесса]` он не присылает.
+            (coreBreakdown?.render()
+                ?: "core_start_breakdown=ядро такой строки ещё не писало (нужна v11.74.626 или новее и один запуск движка)\n") +
             "Время включает сон устройства; отсчёт начинается с создания службы, не с Application.onCreate. " +
             "FINISHED означает завершение заставки, не подтверждение работающего ядра. " +
             "Возврат и этапы запуска не доказывают успех; при ошибке очистка может войти в последний этап.\n"
