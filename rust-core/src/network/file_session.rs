@@ -1363,6 +1363,12 @@ impl FileParallelReceiveStream {
     ) -> Result<FileChunkDataV1, FileSessionError> {
         let record = read_record_timeout(&mut self.recv, self.limits.operation_timeout).await?;
         if record.record_type == SESSION_RECORD_CLOSE {
+            super::quic_stream::consume_to_fin(&mut self.recv)
+                .await
+                .map_err(|reason| FileSessionError::Io {
+                    operation: "drain parallel data stream close",
+                    reason,
+                })?;
             return Err(FileSessionError::Closed);
         }
         if record.record_type != SESSION_RECORD_CHUNK {
@@ -2226,6 +2232,53 @@ mod tests {
             capabilities(),
             NOW
         ).unwrap()
+    }
+
+    #[tokio::test]
+    async fn parallel_close_reports_peer_reset() {
+        let server_endpoint = Arc::new(QuicClient::new(any_port()).unwrap());
+        let server_addr = server_endpoint.local_address();
+        let client_endpoint = QuicClient::new(any_port()).unwrap();
+        let server_task = tokio::spawn(async move {
+            let connection = server_endpoint.accept().await.unwrap();
+            let (send, mut recv) = connection.accept_file_session_stream().await.unwrap();
+            let record = read_record_timeout(&mut recv, limits().operation_timeout)
+                .await
+                .unwrap();
+            assert_eq!(record.record_type, SESSION_RECORD_CLOSE);
+            // Reset after the complete close record, not during its write.
+            recv.stop(23u32.into()).unwrap();
+            (connection, send, recv)
+        });
+
+        let connection = client_endpoint
+            .connect(server_addr, "p2p-messenger")
+            .await
+            .unwrap();
+        let (send, recv) = connection.open_file_session_stream().await.unwrap();
+        let stream = FileParallelSendStream {
+            stream_id: 1,
+            send,
+            recv,
+            limits: limits(),
+        };
+        let error = tokio::time::timeout(Duration::from_secs(5), stream.close())
+            .await
+            .expect("parallel close did not observe the peer reset")
+            .unwrap_err();
+        match error {
+            FileSessionError::Io { operation, reason } => {
+                assert_eq!(operation, "confirm parallel data stream close");
+                assert!(reason.contains("peer stopped stream"), "{reason}");
+                assert!(reason.contains("23"), "{reason}");
+            }
+            other => panic!("unexpected parallel close error: {other:?}"),
+        }
+        let (_server_connection, _send, _recv) =
+            tokio::time::timeout(Duration::from_secs(5), server_task)
+                .await
+                .unwrap()
+                .unwrap();
     }
 
     #[test]

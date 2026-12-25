@@ -177,7 +177,11 @@ impl QuicConnection {
             .await
             .map_err(|e| QuicClientError::ReceiveFailed(e.to_string()))?;
 
-        read_length_prefixed(&mut recv).await
+        let payload = read_length_prefixed(&mut recv).await?;
+        super::quic_stream::consume_to_fin(&mut recv)
+            .await
+            .map_err(QuicClientError::ReceiveFailed)?;
+        Ok(payload)
     }
 
     /// Отправить запрос и получить ответ в том же bidirectional stream.
@@ -907,6 +911,73 @@ mod tests {
         assert_eq!(client_addr_on_server, client.local_address());
 
         println!("✅ Два endpoint успешно установили QUIC-соединение");
+    }
+
+    #[tokio::test]
+    async fn peer_reset_fails_send_message_and_send_file_data() {
+        for file_data in [false, true] {
+            let server = Arc::new(QuicClient::new(any_port()).unwrap());
+            let server_addr = server.local_address();
+            let client = QuicClient::new(any_port()).unwrap();
+            let server_task = tokio::spawn(async move {
+                let connection = server.accept().await.unwrap();
+                let mut recv = connection.inner.accept_uni().await.unwrap();
+                assert_eq!(read_length_prefixed(&mut recv).await.unwrap(), b"reset");
+                // Reset only after the complete frame was read. Otherwise an
+                // early write error could hide the discarded stopped() result.
+                recv.stop(7u32.into()).unwrap();
+                (connection, recv)
+            });
+
+            let connection = client.connect(server_addr, "p2p-messenger").await.unwrap();
+            let result = tokio::time::timeout(Duration::from_secs(5), async {
+                if file_data {
+                    connection.send_file_data(b"reset").await
+                } else {
+                    connection.send_message(b"reset").await
+                }
+            })
+            .await
+            .expect("send did not observe the peer reset")
+            .unwrap_err();
+            match result {
+                QuicClientError::SendFailed(reason) => {
+                    assert!(reason.contains("peer stopped stream"), "{reason}");
+                    assert!(reason.contains('7'), "{reason}");
+                }
+                other => panic!("unexpected send error: {other:?}"),
+            }
+            let (_server_connection, _recv) = tokio::time::timeout(Duration::from_secs(5), server_task)
+                .await
+                .unwrap()
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn normal_fin_is_transport_ack_not_application_or_durable_receipt() {
+        let server = Arc::new(QuicClient::new(any_port()).unwrap());
+        let server_addr = server.local_address();
+        let client = QuicClient::new(any_port()).unwrap();
+        let server_task = tokio::spawn(async move {
+            let connection = server.accept().await.unwrap();
+            // There is deliberately no application response and no durable
+            // sink: success can only mean transport acknowledgement of FIN.
+            let message = connection.receive_message().await.unwrap();
+            let file = connection.receive_message().await.unwrap();
+            (connection, message, file)
+        });
+
+        let connection = client.connect(server_addr, "p2p-messenger").await.unwrap();
+        connection.send_message(b"message").await.unwrap();
+        connection.send_file_data(b"file").await.unwrap();
+        let (_server_connection, message, file) =
+            tokio::time::timeout(Duration::from_secs(5), server_task)
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(message, b"message");
+        assert_eq!(file, b"file");
     }
 
     #[tokio::test]
