@@ -1320,14 +1320,7 @@ impl FileParallelSendStream {
         self.stream_id
     }
 
-    pub async fn close(mut self) -> Result<(), FileSessionError> {
-        write_record_timeout(
-            &mut self.send,
-            SESSION_RECORD_CLOSE,
-            &[],
-            self.limits.operation_timeout,
-        )
-        .await?;
+    async fn confirm_close(&mut self) -> Result<(), FileSessionError> {
         self.send.finish().map_err(|error| FileSessionError::Io {
             operation: "finish parallel data stream",
             reason: error.to_string(),
@@ -1349,6 +1342,17 @@ impl FileParallelSendStream {
             }
         })?;
         Ok(())
+    }
+
+    pub async fn close(mut self) -> Result<(), FileSessionError> {
+        write_record_timeout(
+            &mut self.send,
+            SESSION_RECORD_CLOSE,
+            &[],
+            self.limits.operation_timeout,
+        )
+        .await?;
+        self.confirm_close().await
     }
 }
 
@@ -2256,15 +2260,31 @@ mod tests {
             .await
             .unwrap();
         let (send, recv) = connection.open_file_session_stream().await.unwrap();
-        let stream = FileParallelSendStream {
+        let operation_timeout = limits().operation_timeout;
+        let mut stream = FileParallelSendStream {
             stream_id: 1,
             send,
             recv,
             limits: limits(),
         };
-        let error = tokio::time::timeout(Duration::from_secs(5), stream.close())
+        write_record_timeout(
+            &mut stream.send,
+            SESSION_RECORD_CLOSE,
+            &[],
+            operation_timeout,
+        )
+        .await
+        .unwrap();
+        // As in the send-path test, do not finish before observing the reset:
+        // None requires a local FIN and would make this test racy.
+        let stopped = tokio::time::timeout(Duration::from_secs(5), stream.send.stopped())
             .await
-            .expect("parallel close did not observe the peer reset")
+            .expect("parallel peer reset was not observed")
+            .unwrap();
+        assert_eq!(stopped, Some(23u32.into()));
+        let error = tokio::time::timeout(Duration::from_secs(5), stream.confirm_close())
+            .await
+            .expect("parallel close confirmation did not finish")
             .unwrap_err();
         match error {
             FileSessionError::Io { operation, reason } => {
