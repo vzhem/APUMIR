@@ -57,6 +57,62 @@ class WorkerQuotaContractTest(unittest.TestCase):
         workflow = read(ROOT / ".github/workflows/build-release.yml")
         self.assertIn("mqtt_transport", workflow)
 
+    def test_every_inbound_topic_the_core_parses_is_subscribed(self):
+        """Урок v11.74.622: узкая подписка потеряла тему квитанций.
+
+        MQTT сопоставляет темы по уровням, поэтому `p2pm2/msg/<id>` НЕ
+        покрывает `p2pm2/msg/<id>/receipt/<hash>`. Проверка берёт все темы,
+        которые ядро реально разбирает на входе, и требует, чтобы каждая была
+        подписана в узком режиме — либо явно объяснена как «нужна только
+        режиму Я сервер».
+        """
+        core = read(CORE)
+        transport = read(TRANSPORT)
+        # Что ядро разбирает на входе (префиксы из core.rs).
+        inbound = set(re.findall(r'evt\.topic\.starts_with\("(p2pm2/[^"]+)"\)', core))
+        inbound |= set(re.findall(r'evt\.topic == "(p2pm2/[^"]+)"', core))
+        # Темы, которые подписаны узко: собираем из subscription_topics.
+        narrow = transport.split("if relay_wildcard {", 1)[1].split("}", 1)[1].split("]", 1)[0]
+        # Осознанно не подписаны в узком режиме: очистка чужих копий нужна
+        # только узлам, которые держат чужое, то есть режиму «Я сервер»
+        # (там подписка `p2pm2/#`).
+        server_only = {"p2pm2/receipt/cleanup/"}
+        self.assertTrue(inbound, "не удалось найти входящие темы в core.rs")
+        for prefix in sorted(inbound):
+            if prefix in server_only:
+                continue
+            covered = any(
+                topic.strip('"').format(node_id="ID").startswith(prefix)
+                or prefix.startswith(topic.strip('"').format(node_id="ID").rstrip("+"))
+                for topic in re.findall(r'"(p2pm2/[^"]*)"', narrow)
+            )
+            self.assertTrue(
+                covered,
+                f"ядро разбирает {prefix}, но узкая подписка её не покрывает: {narrow.strip()}",
+            )
+        # Отдельно — самая дорогая ошибка: квитанции о доставке. Проверяем не
+        # вхождение, а ЗАКРЫТЫЙ список узких тем: любая пропавшая строка роняет
+        # проверку, и её нельзя не заметить.
+        narrow_topics = set(
+            a or b for a, b in re.findall(
+                r'"(p2pm2/[^"]*)"|format!\("(p2pm2/[^"]*)"\)', narrow
+            )
+        )
+        expected = {
+            "p2pm2/msg/{node_id}",
+            "p2pm2/msg/{node_id}/receipt/+",
+            "p2pm2/presence/+",
+            "p2pm2/gossip/broadcast",
+            "p2pm2/pair/+",
+            "p2pm2/ping/{node_id}",
+        }
+        self.assertEqual(
+            narrow_topics,
+            expected,
+            "список узких тем изменился: каждая тема здесь — чья-то доставка, "
+            "и пропажа любой из них тихо ломает её (v11.74.622 потерял так квитанции)",
+        )
+
     def test_identity_request_is_answered_only_by_its_addressee(self):
         identity = read(IDENTITY)
         self.assertIn("pub fn request_addressed_to_us(topic: &str, node_id: &str) -> bool", identity)

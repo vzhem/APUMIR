@@ -402,8 +402,18 @@ pub(crate) fn subscription_topics(node_id: &str, relay_wildcard: bool) -> Vec<St
     if relay_wildcard {
         return vec!["p2pm2/#".to_string()];
     }
+    // ВАЖНО (исправлено 2026-12-25, сразу после v11.74.622): в v11.74.622
+    // список был из пяти тем, и в нём НЕ было темы квитанций. Авторитетная
+    // сохранённая квитанция о доставке публикуется в `p2pm2/msg/<свой
+    // id>/receipt/<sha256(msg_id)>`, а MQTT сопоставляет темы ПО УРОВНЯМ:
+    // подписка `p2pm2/msg/<id>` НЕ получает `p2pm2/msg/<id>/receipt/...`.
+    // Телефон без «Я сервер» переставал получать свои квитанции, а
+    // сохранённые квитанции копились на брокере навсегда. Поэтому здесь
+    // `p2pm2/msg/{node_id}/receipt/+` — это ОТДЕЛЬНАЯ тема, а не часть
+    // личной. Держать её обязан контракт check-worker-quota.py.
     vec![
         format!("p2pm2/msg/{node_id}"),
+        format!("p2pm2/msg/{node_id}/receipt/+"),
         "p2pm2/presence/+".to_string(),
         "p2pm2/gossip/broadcast".to_string(),
         "p2pm2/pair/+".to_string(),

@@ -169,3 +169,21 @@ fn switching_scope_never_drops_own_personal_topic() {
     // Узкий и широкий наборы не совпадают: переключение имеет смысл.
     assert_ne!(narrow, wide);
 }
+
+#[test]
+fn own_delivery_receipts_stay_subscribed_when_the_wildcard_is_off() {
+    // v11.74.622 потерял квитанции: авторитетная квитанция приходит в
+    // `p2pm2/msg/<свой id>/receipt/<hash>`, а подписка `p2pm2/msg/<id>` её не
+    // покрывает — MQTT сравнивает темы по уровням. Проверяем, что тема
+    // квитанций подписана всегда, когда широкой подписки нет.
+    let topics = subscription_topics("pk_me", false);
+    assert!(
+        topics.iter().any(|topic| topic == "p2pm2/msg/pk_me/receipt/+"),
+        "тема своих квитанций обязана быть подписана: {topics:?}"
+    );
+    // Личная тема при этом остаётся отдельной: квитанции приходят не в неё.
+    assert!(topics.iter().any(|topic| topic == "p2pm2/msg/pk_me"));
+    assert!(!topics.iter().any(|topic| topic == "p2pm2/msg/pk_me/receipt/hash"));
+    // И широкая подписка (режим «Я сервер») покрывает всё, включая квитанции.
+    assert_eq!(subscription_topics("pk_me", true), vec!["p2pm2/#".to_string()]);
+}
