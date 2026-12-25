@@ -692,8 +692,25 @@ async fn forward_incoming_publish(
 ) -> Result<(), &'static str> {
     liveness.mark_incoming_publish();
 
+    // Замер по брокерам (владелец 2026-12-25: «сначала чтобы у нас были
+    // отчёты и данные чтобы было видно где поправлять»). Считаем, сколько
+    // входящих кадров пришло с нашего моста (через Cloudflare) и сколько — с
+    // публичного брокера: без этой цифры нельзя решать, можно ли публичный
+    // брокер сделать аварийным и не получать с него постоянный поток.
+    match broker_id {
+        "secondary" => crate::engine::outgoing_activity::POWER_COUNTERS
+            .mqtt_inbound_public
+            .fetch_add(1, Ordering::Relaxed),
+        _ => crate::engine::outgoing_activity::POWER_COUNTERS
+            .mqtt_inbound_relay
+            .fetch_add(1, Ordering::Relaxed),
+    };
+
     #[cfg(feature = "mqtt-dual-broker")]
     if !shared_state.should_accept(&topic, payload) {
+        crate::engine::outgoing_activity::POWER_COUNTERS
+            .mqtt_inbound_duplicates
+            .fetch_add(1, Ordering::Relaxed);
         let total = shared_state.mark_duplicate_drop();
         if should_log_bounded_counter(total) {
             tracing::info!(

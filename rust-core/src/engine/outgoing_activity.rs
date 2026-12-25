@@ -27,6 +27,12 @@ pub struct NativePowerCounters {
     pub mqtt_gossip_publishes: AtomicU64,
     pub mqtt_relay_publishes: AtomicU64,
     pub mqtt_inbound_events: AtomicU64,
+    /// Входящие кадры ИМЕННО с нашего моста (WSS через Cloudflare).
+    pub mqtt_inbound_relay: AtomicU64,
+    /// Входящие кадры с ПУБЛИЧНОГО брокера (emqx.io и подобные).
+    pub mqtt_inbound_public: AtomicU64,
+    /// Сколько входящих кадров отброшено как точный дубль второго брокера.
+    pub mqtt_inbound_duplicates: AtomicU64,
     pub quic_connects_out: AtomicU64,
     pub quic_accepts_in: AtomicU64,
     pub quic_frames_out: AtomicU64,
@@ -47,6 +53,9 @@ impl NativePowerCounters {
             mqtt_gossip_publishes: AtomicU64::new(0),
             mqtt_relay_publishes: AtomicU64::new(0),
             mqtt_inbound_events: AtomicU64::new(0),
+            mqtt_inbound_relay: AtomicU64::new(0),
+            mqtt_inbound_public: AtomicU64::new(0),
+            mqtt_inbound_duplicates: AtomicU64::new(0),
             quic_connects_out: AtomicU64::new(0),
             quic_accepts_in: AtomicU64::new(0),
             quic_frames_out: AtomicU64::new(0),
@@ -57,7 +66,7 @@ impl NativePowerCounters {
 
     pub fn summary_line(&self, active_window: bool) -> String {
         format!(
-            "APU_POWER: window_active={} windows={} stun={} mdns_scan={} mdns_pub={} pex={} ppres={} mqtt_pres={} mqtt_gossip={} mqtt_relay_out={} mqtt_in={} quic_conn_out={} quic_conn_in={} quic_out={} quic_in={} quic_idle_closed={}",
+            "APU_POWER: window_active={} windows={} stun={} mdns_scan={} mdns_pub={} pex={} ppres={} mqtt_pres={} mqtt_gossip={} mqtt_relay_out={} mqtt_in={} mqtt_in_relay={} mqtt_in_public={} mqtt_in_dup={} quic_conn_out={} quic_conn_in={} quic_out={} quic_in={} quic_idle_closed={}",
             active_window,
             self.piggyback_windows.load(Ordering::Relaxed),
             self.stun_probes.load(Ordering::Relaxed),
@@ -69,6 +78,9 @@ impl NativePowerCounters {
             self.mqtt_gossip_publishes.load(Ordering::Relaxed),
             self.mqtt_relay_publishes.load(Ordering::Relaxed),
             self.mqtt_inbound_events.load(Ordering::Relaxed),
+            self.mqtt_inbound_relay.load(Ordering::Relaxed),
+            self.mqtt_inbound_public.load(Ordering::Relaxed),
+            self.mqtt_inbound_duplicates.load(Ordering::Relaxed),
             self.quic_connects_out.load(Ordering::Relaxed),
             self.quic_accepts_in.load(Ordering::Relaxed),
             self.quic_frames_out.load(Ordering::Relaxed),
