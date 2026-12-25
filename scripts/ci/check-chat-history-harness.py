@@ -118,6 +118,21 @@ class HistoryHarnessIsComplete(unittest.TestCase):
         self.assertIn(test, files)
         self.assertIn("com.vladimir.messenger.data.group.GroupAuthorityWireTest", SCRIPT.read_text())
 
+    def test_engine_start_breakdown_is_compiled_and_run(self):
+        files = kotlinc_files()
+        self.assertIn(
+            MAIN / "com/vladimir/messenger/data/diagnostics/EngineStartBreakdown.kt",
+            files,
+        )
+        self.assertIn(
+            ROOT / "android-app/app/src/test/java/com/vladimir/messenger/data/diagnostics/EngineStartBreakdownTest.kt",
+            files,
+        )
+        self.assertIn(
+            "com.vladimir.messenger.data.diagnostics.EngineStartBreakdownTest",
+            SCRIPT.read_text(),
+        )
+
     def test_every_referenced_project_type_is_compiled(self):
         files = compiled_files()
         self.assertGreater(len(files), 40, "не удалось разобрать список компиляции")
