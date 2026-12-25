@@ -83,6 +83,9 @@ class WorkerQuotaContractTest(unittest.TestCase):
         # ждущие переподключения, обязаны считать соединения.
         tests = read(LOCAL_TESTS)
         self.assertIn("connections: Arc<AtomicU64>", tests)
+        # Счётчик подписок считает соединения, а не пакеты подписки: иначе
+        # тест решил бы, что подписались все клиенты, когда второй ещё нет.
+        self.assertIn("counted_this_connection", tests)
         self.assertNotIn(".subscriptions.load(Ordering::Acquire) < 2", tests)
         self.assertNotIn(".subscriptions.load(Ordering::Acquire) < 3", tests)
 

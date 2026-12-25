@@ -21,11 +21,12 @@ type Publication = (String, Vec<u8>);
 struct TestBroker {
     addr: SocketAddr,
     publications: mpsc::UnboundedReceiver<Publication>,
+    /// Сколько СОЕДИНЕНИЙ прислали хотя бы одну подписку (не сколько пакетов
+    /// подписки). Телефон подписывается на несколько своих тем разом, поэтому
+    /// счётчик пакетов позволял тесту решить, что подписались уже все клиенты,
+    /// когда второй ещё не успел, — и публикация уходила мимо него.
     subscriptions: Arc<AtomicU64>,
-    /// Сколько раз брокер принял CONNECT. Считается отдельно от подписок:
-    /// с тех пор как телефон подписывается на СВОИ темы, а не на один
-    /// `p2pm2/#`, подписок на одно подключение приходит несколько, и ждать
-    /// переподключения по их числу больше нельзя.
+    /// Сколько раз брокер принял CONNECT. Считается отдельно от подписок.
     connections: Arc<AtomicU64>,
     listeners: Listeners,
     task: JoinHandle<()>,
@@ -62,6 +63,9 @@ impl TestBroker {
                     let (mut reader, mut writer) = stream.into_split();
                     let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
                     let subscribed = Arc::new(AtomicBool::new(false));
+                    // Подписки приходят пакетом на каждую свою тему, но
+                    // соединение в счётчике подписавшихся должно быть одно.
+                    let counted_this_connection = Arc::new(AtomicBool::new(false));
                     listeners.lock().unwrap().push(Listener {
                         tx: tx.clone(), subscribed: Arc::clone(&subscribed),
                     });
@@ -82,7 +86,9 @@ impl TestBroker {
                             }
                             0x80 if body.len() >= 2 => {
                                 subscribed.store(true, Ordering::Release);
-                                subscriptions.fetch_add(1, Ordering::AcqRel);
+                                if !counted_this_connection.swap(true, Ordering::AcqRel) {
+                                    subscriptions.fetch_add(1, Ordering::AcqRel);
+                                }
                                 let _ = tx.send(vec![0x90, 3, body[0], body[1], 1]);
                             }
                             0x30 if body.len() >= 2 => {
