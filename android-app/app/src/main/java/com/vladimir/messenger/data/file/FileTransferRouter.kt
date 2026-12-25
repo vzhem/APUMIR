@@ -329,9 +329,9 @@ class FileTransferRouter @Inject constructor(
         val sendFilePayload: (String, String, Boolean) -> Boolean = { recipientId, payload, allowBroker ->
             // F4-F: LAN direct channel first (phone-to-phone TCP over shared
             // Wi-Fi). Falls back to the QUIC direct path when LAN is not
-            // available. Mesh signalling is used to find the endpoint, and
-            // when the mesh itself is dead a /24 subnet discovery scan runs.
-            // The router singleton is created before the Rust engine is up,
+            // available. Endpoint discovery runs over the mesh AND a /24 subnet
+            // scan at the same time (see establishLanChannel). The router
+            // singleton is created before the Rust engine is up,
             // so the LAN identity is re-synced here on every use (during
             // startup RustBridge.nodeId() is null and the old one-shot
             // assignment left myNodeId empty — servers then rejected every
@@ -344,10 +344,9 @@ class FileTransferRouter @Inject constructor(
                 if (quick) {
                     true
                 } else {
-                    val viaSignal = lan.awaitChannel(recipientId, System.currentTimeMillis()) { requestText ->
+                    val established = establishLanChannel(lan, recipientId) { requestText ->
                         transportLocal.send("lan-seek-" + System.nanoTime(), scope, recipientId, requestText)
                     }
-                    val established = viaSignal || lan.discoverPeer(recipientId)
                     established && lan.sendPacket(recipientId, scope, "lan-" + System.nanoTime(), payload)
                 }
             }
