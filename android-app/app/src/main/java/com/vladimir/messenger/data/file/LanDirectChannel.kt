@@ -277,6 +277,17 @@ class LanDirectChannel internal constructor() {
             diag("lan-discover skipped: no local Wi-Fi endpoint")
             return@withContext false
         }
+        // Скан всей /24 стоит около четырёх секунд (254 подключения по 300 мс
+        // при 24 одновременно) и повторялся раз в минуту на собеседника. Если
+        // ядро видело его ТОЛЬКО через брокер и ни разу в нашей сети — он не
+        // в этой Wi-Fi, и 254 подключения заведомо пусты. В отчёте владельца
+        // 2026-12-25 это было `op=file_pump max_ms=4260` при передаче файла
+        // собеседнику в мобильной сети. Неизвестные соседи сканируются как
+        // прежде, так что потерять никого нельзя.
+        if (!LanLocalPeers.shouldScanLocalNetwork(recipientNodeId, System.currentTimeMillis())) {
+            diag("lan-discover skipped for $recipientNodeId: core sees it only via the broker, not on our Wi-Fi")
+            return@withContext false
+        }
         // Повторный скан той же пары в пределах TTL не даёт новой информации, а
         // стоит секунд на каждый кусок файла (см. lastDiscoveryAt). Ограничитель
         // стоит ЗДЕСЬ, а не в начале: ранние выходы (нет Wi-Fi, чужой порт)

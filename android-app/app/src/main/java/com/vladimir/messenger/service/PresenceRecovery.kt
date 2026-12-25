@@ -85,8 +85,28 @@ internal class PresenceRecovery(
      * the time at which a delayed/retained event happened to be drained.
      * Without a timestamp there is no evidence of freshness.
      */
-    suspend fun observe(peerId: String, contactId: String?, eventAtMs: Long?): Observation? =
+    suspend fun observe(
+        peerId: String,
+        contactId: String?,
+        eventAtMs: Long?,
+        /**
+         * Ядро видело соседа в НАШЕЙ локальной сети (`peer_discovered` с
+         * `is_local = true`: mDNS или прямое соединение с локального адреса).
+         *
+         * Зачем здесь: по этому признаку [com.vladimir.messenger.data.file.LanLocalPeers]
+         * решает, сканировать ли подсеть в поисках собеседника для прямой
+         * передачи файла. Раньше скан шёл всегда — 254 подключения и около
+         * четырёх секунд на собеседника, который был в мобильной сети и в LAN
+         * не находился никогда. Признак запоминается даже у отброшенного
+         * наблюдения: точка, откуда мы видели соседа, верна независимо от
+         * того, свежее ли само наблюдение.
+         */
+        isLocal: Boolean = false,
+    ): Observation? =
         mutex.withLock {
+            val localNow = nowMs()
+            if (isLocal) com.vladimir.messenger.data.file.LanLocalPeers.noteLocal(peerId, localNow)
+            else com.vladimir.messenger.data.file.LanLocalPeers.noteRemote(peerId, localNow)
             ensureReset()
             val now = nowMs()
             val eventAt = eventAtMs ?: 0L

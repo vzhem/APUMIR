@@ -2702,7 +2702,7 @@ class CoreServerService : Service() {
                 val peerName = event.displayName?.takeIf { it.isNotBlank() } ?: "Anonymous"
                 try {
                     val existing = resolvePresenceContact(contactRepository, peerId)
-                    val observation = presence.observe(peerId, existing?.id, event.timestamp) ?: return
+                    val observation = presence.observe(peerId, existing?.id, event.timestamp, event.isLocal == true) ?: return
                     val lightTouch = observation.lightTouch
                     // Routine presence refreshes must not keep every idle pump on its fast cadence.
                     if (!lightTouch) DeliveryCadence.touch()

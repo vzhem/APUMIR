@@ -63,6 +63,38 @@ class LanDirectChannelContractTest(unittest.TestCase):
         ):
             self.assertIn(f"fun {name}()", tests)
 
+    def test_subnet_scan_is_skipped_for_peers_that_are_never_local(self):
+        """Скан всей /24 больше не идёт на собеседника, которого нет в нашей сети.
+
+        Отчёт владельца 2026-12-25: `op=file_pump max_ms=4260` и `файлы=8945 мс
+        (19 раз)` за шесть минут — 254 подключения по 300 мс раз в минуту на
+        собеседника в мобильной сети.
+        """
+        local_peers = read(
+            ROOT / "android-app/app/src/main/java/com/vladimir/messenger/data/file/LanLocalPeers.kt"
+        )
+        self.assertIn("fun shouldScanLocalNetwork(", local_peers)
+        # Выключаем ТОЛЬКО при прямом свидетельстве «бывает лишь через интернет».
+        self.assertIn("return !remoteSeenAt.containsKey(peerId)", local_peers)
+        lan = read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/data/file/LanDirectChannel.kt")
+        self.assertIn("LanLocalPeers.shouldScanLocalNetwork(", lan)
+        # Признак приходит из ядра: mDNS и прямые соединения дают is_local = true.
+        service = read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/service/CoreServerService.kt")
+        self.assertIn("event.isLocal == true", service)
+        presence = read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/service/PresenceRecovery.kt")
+        self.assertIn("isLocal: Boolean = false", presence)
+        tests = read(
+            ROOT / "android-app/app/src/test/java/com/vladimir/messenger/data/file/LanLocalPeersTest.kt"
+        )
+        for name in (
+            "unknownPeerIsStillScannedSoNobodyIsLost",
+            "peerSeenOnlyViaBrokerIsNotWorthScanningFor",
+            "localSightingWinsOverRemoteOne",
+            "comingToOurWifiReopensTheScan",
+            "staleLocalSightingExpiresInsteadOfBlockingForever",
+        ):
+            self.assertIn(f"fun {name}()", tests)
+
     def test_contract_is_wired_into_release_build(self):
         workflow = read(ROOT / ".github/workflows/build-release.yml")
         self.assertIn("python3 scripts/ci/check-lan-direct.py", workflow)
