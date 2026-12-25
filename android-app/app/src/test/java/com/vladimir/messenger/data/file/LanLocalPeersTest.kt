@@ -63,12 +63,15 @@ class LanLocalPeersTest {
 
     @Test
     fun staleLocalSightingExpiresInsteadOfBlockingForever() {
-        val now = 10L * 60_000L
         LanLocalPeers.noteLocal("pk_old", 1_000L)
+        // Пока находка свежая — сосед считается «рядом», скан разрешён.
+        val soon = 1_000L + 10L * 60_000L
+        assertTrue(LanLocalPeers.isKnownLocal("pk_old", soon))
         // Через полчаса находка устарела — считаем, что ничего не известно,
-        // и разрешаем скан, а не запрещаем навсегда.
-        assertFalse(LanLocalPeers.isKnownLocal("pk_old", 1_000L + now))
-        assertTrue(LanLocalPeers.shouldScanLocalNetwork("pk_old", 1_000L + now))
+        // и снова разрешаем скан, а не запрещаем навсегда.
+        val muchLater = 1_000L + 31L * 60_000L
+        assertFalse(LanLocalPeers.isKnownLocal("pk_old", muchLater))
+        assertTrue(LanLocalPeers.shouldScanLocalNetwork("pk_old", muchLater))
     }
 
     @Test
