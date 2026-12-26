@@ -81,6 +81,12 @@ pub struct NativePowerCounters {
     /// и сколько это заняло (опросный снимок `sess=`).
     pub queue_restore_count: AtomicU64,
     pub queue_restore_ms: AtomicU64,
+    /// Часть queue_restore_ms: purge протухших записей при старте (диаг J:
+    /// restore 10513 мс против обычных ~1200 — без разделения не видно, что именно тормозило).
+    pub queue_restore_purge_ms: AtomicU64,
+    /// Сколько раз ConnAck НЕ сбросил лестницу реконнекта из-за короткой
+    /// предыдущей сессии (флап-демпфирование сработало, диаг J).
+    pub mqtt_flap_damps: AtomicU64,
 }
 
 impl NativePowerCounters {
@@ -123,6 +129,8 @@ impl NativePowerCounters {
             pex_public_suppressed_rounds: AtomicU64::new(0),
             queue_restore_count: AtomicU64::new(0),
             queue_restore_ms: AtomicU64::new(0),
+            queue_restore_purge_ms: AtomicU64::new(0),
+            mqtt_flap_damps: AtomicU64::new(0),
         }
     }
 

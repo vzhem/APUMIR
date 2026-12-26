@@ -1849,6 +1849,11 @@ impl MqttTransport {
                                 .mqtt_connacks
                                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             reconnect_backoff_secs = settled_backoff(reconnect_backoff_secs, connected_at);
+                            if reconnect_backoff_secs > 1 {
+                                crate::engine::outgoing_activity::POWER_COUNTERS
+                                    .mqtt_flap_damps
+                                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            }
                             connected_at = Some(Instant::now());
                             has_connected_once = true;
                             let connection_token = secondary_connection.connected();
@@ -2128,6 +2133,11 @@ impl MqttTransport {
                             .mqtt_connacks
                             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         reconnect_backoff_secs = settled_backoff(reconnect_backoff_secs, connected_at);
+                        if reconnect_backoff_secs > 1 {
+                            crate::engine::outgoing_activity::POWER_COUNTERS
+                                .mqtt_flap_damps
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
                         connected_at = Some(Instant::now());
                         MQTT_POLL_ERROR_STREAK.store(0, Ordering::Relaxed);
                         if MQTT_WSS_ACTIVE.load(Ordering::Relaxed) {

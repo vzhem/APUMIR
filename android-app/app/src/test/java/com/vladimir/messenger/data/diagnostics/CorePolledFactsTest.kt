@@ -95,7 +95,7 @@ class CorePolledFactsTest {
     }
 
     private val extended = " qfail=2,3,4,5,6 pexd=7,8,9 pexs=10,11,12 tr=13,14,15 " +
-        "mr=16,17,18,19,20 pv=21,22,23 pubchg=24 stunage=25 stundue=26 sess=-1,27,28,29,30,31"
+        "mr=16,17,18,19,20 pv=21,22,23 pubchg=24 stunage=25 stundue=26 sess=-1,27,28,29,30,31,32,33"
 
     @Test fun parsesExtendedFailureGroupsFromDirectLine() {
         val ext = CoreExtendedFacts.parse(full + extended)!!
@@ -130,6 +130,8 @@ class CorePolledFactsTest {
         assertEquals(29L, ext.pexSuppressedRounds)
         assertEquals(30L, ext.queueRestoreCount)
         assertEquals(31L, ext.queueRestoreMs)
+        assertEquals(32L, ext.queueRestorePurgeMs)
+        assertEquals(33L, ext.mqttFlapDamps)
     }
 
     @Test fun extendedFactsAbsentOrMalformedOnOldCore() {
@@ -167,8 +169,8 @@ class CorePolledFactsTest {
         assertTrue(text.contains("MQTT перезапуски сессии по причинам (с запуска): завис=16"))
         assertTrue(text.contains("последний успех 25 с назад, плановое обновление через 26 с"))
         assertTrue(text.contains("первой готовности в этом запуске ещё не было"))
-        assertTrue(text.contains("ConnAck всего=27; окно прямого поиска: осталось 28 с"))
-        assertTrue(text.contains("очередь восстановлена при старте: записей=30 за 31 мс"))
+        assertTrue(text.contains("ConnAck всего=27; окно прямого поиска: осталось 28 с; флап-демпфирование=33 раз"))
+        assertTrue(text.contains("очередь восстановлена при старте: записей=30 за 31 мс (purge 32 мс)"))
         // Без расширенных фактов рендер молчит, а не печатает нули.
         val silent = StringBuilder().apply { appendExtendedCoreFacts(facts()) }.toString()
         assertEquals("", silent)

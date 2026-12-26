@@ -395,6 +395,10 @@ fn restore_relay_custody(
                     restore_started.elapsed().as_millis() as u64,
                     std::sync::atomic::Ordering::Relaxed,
                 );
+                counters.queue_restore_purge_ms.store(
+                    purge_ms as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
             }
             if transient_dropped > 0 {
                 // Отдельной строкой: это не «потеря», а уборка служебного хлама,
@@ -6071,13 +6075,15 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
         // брокеров (флап без рестартов), остаток swarm-окна, подавленные
         // раунды PEX по публичным адресам, восстановление очереди при старте.
         let sess_facts = format!(
-            " sess={},{},{},{},{},{}",
+            " sess={},{},{},{},{},{},{},{}",
             p.mqtt_first_ready_ms.load(std::sync::atomic::Ordering::Relaxed),
             load(&p.mqtt_connacks),
             self.swarm_first.fallback_remaining_ms(now) / 1000,
             load(&p.pex_public_suppressed_rounds),
             load(&p.queue_restore_count),
             load(&p.queue_restore_ms),
+            load(&p.queue_restore_purge_ms),
+            load(&p.mqtt_flap_damps),
         );
         format!(
             "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}{}{}{}{}",

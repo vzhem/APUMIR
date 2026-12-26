@@ -193,6 +193,10 @@ data class CoreExtendedFacts(
     /** Записей relay-очереди восстановлено при старте и время восстановления, мс. */
     val queueRestoreCount: Long,
     val queueRestoreMs: Long,
+    /** Часть времени восстановления: purge протухших записей при старте, мс. */
+    val queueRestorePurgeMs: Long,
+    /** Сколько раз ConnAck не сбросил лестницу реконнекта (флап-демпфирование). */
+    val mqttFlapDamps: Long,
 ) {
     companion object {
         private fun nums(status: String, token: String, count: Int): List<Long>? {
@@ -217,7 +221,7 @@ data class CoreExtendedFacts(
             val pubchg = one(directStatus, "pubchg") ?: return null
             val stunAge = one(directStatus, "stunage") ?: return null
             val stunDue = one(directStatus, "stundue") ?: return null
-            val sess = nums(directStatus, "sess", 6) ?: return null
+            val sess = nums(directStatus, "sess", 8) ?: return null
             return CoreExtendedFacts(
                 quicFailQueue = qfail[0],
                 quicFailConnect = qfail[1],
@@ -250,6 +254,8 @@ data class CoreExtendedFacts(
                 pexSuppressedRounds = sess[3],
                 queueRestoreCount = sess[4],
                 queueRestoreMs = sess[5],
+                queueRestorePurgeMs = sess[6],
+                mqttFlapDamps = sess[7],
             )
         }
     }
@@ -303,10 +309,11 @@ internal fun StringBuilder.appendExtendedCoreFacts(facts: DiagnosticsFacts) {
     } else {
         "закрыто (трафик через брокер разрешён)"
     }
-    appendLine("MQTT старт: $readyText; ConnAck всего=${ext.mqttConnacks}; окно прямого поиска: $windowText")
+    appendLine("MQTT старт: $readyText; ConnAck всего=${ext.mqttConnacks}; окно прямого поиска: $windowText; флап-демпфирование=${ext.mqttFlapDamps} раз")
     appendLine(
         "стартовая уборка: PEX по публичным адресам подавлено раундов=${ext.pexSuppressedRounds} " +
-            "(признак мёртвого UDP); очередь восстановлена при старте: записей=${ext.queueRestoreCount} за ${ext.queueRestoreMs} мс",
+            "(признак мёртвого UDP); очередь восстановлена при старте: записей=${ext.queueRestoreCount} " +
+            "за ${ext.queueRestoreMs} мс (purge ${ext.queueRestorePurgeMs} мс)",
     )
     val stunText = if (ext.stunAgeSecs < 0L) {
         "успешного STUN ещё не было"
