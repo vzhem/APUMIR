@@ -997,6 +997,11 @@
     <string name="call_mic_on">Включить микрофон</string>
     <string name="call_mic_off">Выключить микрофон</string>
     <string name="call_end">Завершить</string>
+    <string name="call_log_outgoing">Исходящий звонок</string>
+    <string name="call_log_incoming">Входящий звонок</string>
+    <string name="call_log_missed">Пропущенный звонок</string>
+    <string name="call_log_declined">Входящий звонок отклонён</string>
+    <string name="call_log_failed">Звонок не состоялся</string>
     <string name="call_speaker_off">Громкая связь выкл</string>
     <string name="call_speaker">Громкая связь</string>
     <string name="call_cancel">Отменить</string>
@@ -2205,6 +2210,7 @@
     <string name="story_reaction_add">Реакция на историю</string>
     <string name="story_reactions_empty">Пока никто не отреагировал</string>
     <string name="story_reactions_count">Реакции: %1$d</string>
+    <string name="story_reactions_who">Кто отреагировал</string>
     <string name="story_comments">Комментарии к истории</string>
     <string name="story_comments_open">Комментарии</string>
     <string name="story_comments_count">Комментарии: %1$d</string>

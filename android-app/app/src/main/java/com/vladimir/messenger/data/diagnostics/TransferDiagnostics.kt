@@ -58,7 +58,7 @@ object TransferDiagnostics {
     private const val MAX_LOGCAT_LINES = 120
 
     /** Сколько строк журнала процесса читать (последние, самые свежие). */
-    private const val LOGCAT_LINE_LIMIT = 20_000
+    private const val LOGCAT_LINE_LIMIT = 40_000
 
     /** Сколько ждать чтение журнала процесса, прежде чем собрать отчёт без него. */
     private const val LOGCAT_BUDGET_MS = 2_500L
@@ -445,7 +445,7 @@ object TransferDiagnostics {
         // Из журнала процесса в факты попадают только агрегаты: уровни W/E,
         // исходы STUN, состояние очереди и сигналы ядра. Сырые строки отдельно
         // фильтруются/редактируются; телефон второй раз не опрашиваем.
-        val facts = if (logcat.isEmpty) {
+        val logcatFacts = if (logcat.isEmpty) {
             quickFacts
         } else {
             quickFacts.copy(
@@ -469,6 +469,12 @@ object TransferDiagnostics {
                 logcatErrors = logcat.severities.errors,
             )
         }
+        // Опрос ядра перекрывает logcat-выборку там, где ядро токены шлёт:
+        // очередь/отбросы становятся снимком момента, а не счастьем хвоста.
+        val directStatusNow = runCatching { RustBridge.directChannelStatus() }.getOrNull()
+        val facts = logcatFacts
+            .withRelayQueueCoreFacts(RelayQueueCoreFacts.parse(directStatusNow))
+            .withCoreExtendedFacts(CoreExtendedFacts.parse(directStatusNow))
         onStage?.invoke(STAGE_REPORT)
         // On-demand storage inspection runs AFTER the immediately visible partial report.
         // No background polling, no cleanup, no identity/key-store access.
@@ -482,7 +488,7 @@ object TransferDiagnostics {
             ServiceStartupDiagnostics.report(logcat.engineStartBreakdown) +
             OperationalDiagnostics.storageTrend(storage) + OperationalDiagnostics.journalReport() +
             OperationalDiagnostics.wakeReport() + com.vladimir.messenger.service.IncomingAckDeduplicator.reportLine() + "\n" +
-            powerBreakdown(context.applicationContext, createdAtMs, logcat.powerActivity, health.operations) +
+            powerBreakdown(context.applicationContext, createdAtMs, if (logcat.powerActivity.nativePresent) logcat.powerActivity else parsePolledPower(runCatching { RustBridge.directChannelStatus() }.getOrNull()) ?: logcat.powerActivity, health.operations) +
             logcat.relayCleanup.render() +
             com.vladimir.messenger.data.story.DurableStorySender.report(context.applicationContext) +
             com.vladimir.messenger.data.avatavideo.PeerVideoAvatarStore.report(context.applicationContext) +
@@ -491,7 +497,7 @@ object TransferDiagnostics {
             com.vladimir.messenger.data.schedule.ScheduledSendStore.cancelDiagnostics() +
             CrashTrace.report(context.applicationContext)
         snapshotOf(facts.copy(relayStorage = storage, runtimeHealth = health,
-            operationalHealth = OperationalDiagnostics.tracker.snapshot(), operationalDetails = details,
+            operationalHealth = OperationalDiagnostics.tracker.snapshot().withPreviousGoodput(OperationalDiagnostics.lastGoodput(true), OperationalDiagnostics.lastGoodput(false), System.currentTimeMillis()), operationalDetails = details,
             push = facts.push ?: pushSnapshot(context.applicationContext)),
             journalSnapshot.first, logcat.lines, createdAtMs)
     }
@@ -605,6 +611,11 @@ object TransferDiagnostics {
         val runningState = runCatching { RustBridge.runningForDiagnostics() }.getOrNull()
         val running = runningState == true
         val liveDirect = if (running) runCatching { RustBridge.liveSwarmPeerIds().size }.getOrNull() else null
+        // Опрос ядра сейчас (диаг 2026-12-26, пп. A/B): очередь и отбросы —
+        // фактом, а не счастьем хвоста logcat. Старое ядро токенов не шлёт — null.
+        val directStatusNow = if (running) runCatching { RustBridge.directChannelStatus() }.getOrNull() else null
+        val coreQueueFacts = RelayQueueCoreFacts.parse(directStatusNow)
+        val coreExtendedFacts = CoreExtendedFacts.parse(directStatusNow)
         val externalAllowed = if (running) runCatching { RustBridge.externalTransportAllowed() }.getOrNull() else null
         // Полное имя java.lang.Runtime: иначе песочница, где нет JDK, видит
         // «Runtime» как имя без объявления (ложное срабатывание проверки).
@@ -699,13 +710,24 @@ object TransferDiagnostics {
             helloKeyMismatch = helloKeyMismatch,
             openedKeyMismatch = openedKeyMismatch,
             coreMessageSignals = logcat.coreMessageSignals,
-            relayQueueFull = logcat.relayQueueFull,
-            relayQueueOwn = logcat.queueOwn,
-            relayQueueForeign = logcat.queueForeign,
-            relayQueueOwnSignals = logcat.queueOwnSignals,
-            relayQueueOwnLimit = logcat.queueOwnLimit,
-            relayQueueOwnOldestSecs = logcat.queueOwnOldestSecs,
-            relayQueueByClass = logcat.queueByClass,
+            relayQueueFull = coreQueueFacts?.droppedFullForeign ?: logcat.relayQueueFull,
+            relayQueueFullCumulative = coreQueueFacts != null,
+            relayQueueDroppedOwnFull = coreQueueFacts?.droppedFullOwn ?: 0L,
+            relayQueueDroppedPersonal = coreQueueFacts?.droppedPersonal,
+            relayQueueDroppedWake = coreQueueFacts?.droppedWake,
+            relayQueueOwnAtLimit = coreQueueFacts?.ownAtLimit,
+            relayQueueForeignAtLimit = coreQueueFacts?.foreignAtLimit,
+            coreExtended = coreExtendedFacts,
+            relayQueuePolled = coreQueueFacts != null,
+            relayQueueOwn = coreQueueFacts?.own ?: logcat.queueOwn,
+            relayQueueForeign = coreQueueFacts?.foreign ?: logcat.queueForeign,
+            relayQueueOwnSignals = coreQueueFacts?.ownTransients ?: logcat.queueOwnSignals,
+            relayQueueRecipients = coreQueueFacts?.recipients ?: logcat.queueRecipients,
+            relayQueueOwnLimit = coreQueueFacts?.ownLimit ?: logcat.queueOwnLimit,
+            relayQueueOwnOldestSecs = coreQueueFacts?.ownOldestSecs?.takeIf { it >= 0L } ?: logcat.queueOwnOldestSecs,
+            relayQueueByClass = coreQueueFacts?.byClass ?: logcat.queueByClass,
+            relayQueueOwnEvictions = coreQueueFacts?.ownEvictions ?: logcat.queueOwnEvictions,
+            relayQueueOwnEvictionsAreCumulative = coreQueueFacts != null || logcat.queueOwnEvictionsAreCumulative,
         )
     }
 
@@ -966,6 +988,9 @@ object TransferDiagnostics {
     private fun scanLogcat(budgetMs: Long = LOGCAT_BUDGET_MS): LogcatScan = runCatching {
         val process = ProcessBuilder(
             "logcat",
+            // main+system+crash: краш-буфер переживает смерть процесса и
+            // показывает последние ошибки до падения (диаг 2026-12-26, п. E).
+            "-b", "main,system,crash",
             "-d",
             "-t", LOGCAT_LINE_LIMIT.toString(),
             "-v",

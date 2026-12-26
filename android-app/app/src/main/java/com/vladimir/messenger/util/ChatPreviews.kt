@@ -103,6 +103,9 @@ object ChatPreviews {
         if (com.vladimir.messenger.util.SosMessage.isSos(raw)) {
             return human(com.vladimir.messenger.util.SosMessage.strip(raw), voiceLabel, videoNoteLabel)
         }
+        // Запись о звонке в личном чате: «📞 Исходящий звонок · 2:15».
+        com.vladimir.messenger.data.call.CallLogMarker.parse(raw)
+            ?.let { return it.previewLabel() }
         val t = raw.trim()
         // Имена вложений остаются в протоколе, но в списке чатов нужны
         // человеческие подписи. Проверяем имя внутри стандартной визитки

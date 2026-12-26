@@ -903,6 +903,11 @@
     <string name="call_mic_on">Unmute microphone</string>
     <string name="call_mic_off">Mute microphone</string>
     <string name="call_end">End</string>
+    <string name="call_log_outgoing">Outgoing call</string>
+    <string name="call_log_incoming">Incoming call</string>
+    <string name="call_log_missed">Missed call</string>
+    <string name="call_log_declined">Incoming call declined</string>
+    <string name="call_log_failed">Call didn\'t go through</string>
     <string name="call_speaker_off">Speaker off</string>
     <string name="call_speaker">Speaker</string>
     <string name="call_cancel">Cancel call</string>
@@ -2084,6 +2089,7 @@ The file is not on this phone</string>
     <string name="story_reaction_add">React to story</string>
     <string name="story_reactions_empty">No reactions yet</string>
     <string name="story_reactions_count">Reactions: %1$d</string>
+    <string name="story_reactions_who">Who reacted</string>
     <string name="story_comments">Story comments</string>
     <string name="story_comments_open">Comments</string>
     <string name="story_comments_count">Comments: %1$d</string>

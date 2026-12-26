@@ -14,7 +14,10 @@ enum class DiagnosticPhase { PROCESS_START, SERVICE_START, CORE_READY, SERVICE_S
 
 /** Only fixed phases/times and numeric storage baselines are persisted, never correlation IDs. */
 object OperationalDiagnostics {
-    val tracker = OperationalHealthTracker { SystemClock.uptimeMillis() }
+    val tracker = OperationalHealthTracker(
+        clock = { SystemClock.uptimeMillis() },
+        goodputListener = { incoming, bps -> noteGoodput(incoming, bps) },
+    )
 
     /**
      * Человеку и в отчёт: приложение подняли будильником после того, как
@@ -39,6 +42,12 @@ object OperationalDiagnostics {
     private var baselineBytes: Long? = null
     private var baselineLiveRows: Long? = null
     private var baselineExpiredRows: Long? = null
+    // Последний посчитанный goodput файлов (диаг 2026-12-26, п. C): без него
+    // короткий процесс показывал -1 при живых накопительных счётчиках.
+    private var goodputInBps: Long? = null
+    private var goodputInAtMs: Long? = null
+    private var goodputOutBps: Long? = null
+    private var goodputOutAtMs: Long? = null
     private val latestWrite = AtomicReference<String?>()
     private val writing = AtomicBoolean()
     private val writer by lazy { Executors.newSingleThreadExecutor { Thread(it, "apu-health-journal").apply { isDaemon = true } } }
@@ -68,6 +77,12 @@ object OperationalDiagnostics {
                     baselineLiveRows = json.optLong("baselineLive", -1).takeIf { it >= 0 }
                     baselineExpiredRows = json.optLong("baselineExpired", -1).takeIf { it >= 0 }
                 }
+                if (json.has("goodputIn")) {
+                    goodputInBps = json.getLong("goodputIn")
+                    goodputInAtMs = json.optLong("goodputInAt", 0L).takeIf { it > 0L }
+                    goodputOutBps = json.optLong("goodputOut", -1L).takeIf { it >= 0L }
+                    goodputOutAtMs = json.optLong("goodputOutAt", 0L).takeIf { it > 0L }
+                }
             }.onFailure {
                 val target = file!!.baseFile
                 if (target.exists() || File(target.path + ".bak").exists()) {
@@ -76,6 +91,25 @@ object OperationalDiagnostics {
             }
         }
         phase(DiagnosticPhase.PROCESS_START)
+    }
+
+    fun noteGoodput(incoming: Boolean, bps: Long) {
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            if (incoming) {
+                goodputInBps = bps; goodputInAtMs = now
+            } else {
+                goodputOutBps = bps; goodputOutAtMs = now
+            }
+            if (file != null) queueWriteLocked()
+        }
+    }
+
+    /** Последний durable-goodput как (байты/сек, epoch-ms записи). */
+    fun lastGoodput(incoming: Boolean): Pair<Long, Long>? = synchronized(lock) {
+        val bps = if (incoming) goodputInBps else goodputOutBps
+        val at = if (incoming) goodputInAtMs else goodputOutAtMs
+        if (bps == null || at == null) null else bps to at
     }
 
     fun phase(phase: DiagnosticPhase) {
@@ -134,6 +168,8 @@ object OperationalDiagnostics {
         })
         if (baselineAt != null) json.put("baselineAt", baselineAt).put("baselineBytes", baselineBytes)
             .put("baselineLive", baselineLiveRows ?: -1).put("baselineExpired", baselineExpiredRows ?: -1)
+        goodputInBps?.let { json.put("goodputIn", it).put("goodputInAt", goodputInAtMs ?: 0L) }
+        goodputOutBps?.let { json.put("goodputOut", it).put("goodputOutAt", goodputOutAtMs ?: 0L) }
         latestWrite.set(json.toString())
         scheduleWrite()
     }

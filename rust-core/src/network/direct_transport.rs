@@ -87,7 +87,17 @@ const INBOUND_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// получают `false` сразу, без нового 4-секундного ожидания: отправитель
 /// файла шлёт кадры один за другим, и каждый мёртвый адрес стоил бы ему
 /// секунд. Окно короткое - узел мог как раз появиться.
-const FAIL_FAST_WINDOW: Duration = Duration::from_secs(15);
+const FAIL_FAST_BASE_SECS: u64 = 15;
+
+/// Окно fail-fast по подряд идущим неудачам подключения на тот же адрес:
+/// 15 с → 30 → 60 → 120 → 240 с (потолок). При длинной раздаче мёртвому
+/// пиру фиксированное окно 15 с всё равно давало ~25 реальных попыток
+/// подключения за 6 минут на пира (server7, v11.74.633: 305 отказов QUIC);
+/// экспонента режет это в разы, а смена адреса или успех сбрасывают ряд.
+fn fail_fast_window(streak: u32) -> Duration {
+    let shift = streak.saturating_sub(1).min(4);
+    Duration::from_secs(FAIL_FAST_BASE_SECS << shift)
+}
 
 /// Подряд идущих ошибок чтения на одном соединении больше этого - считаем
 /// соединение безнадёжным (страховка от плотного цикла).
@@ -379,12 +389,16 @@ impl DirectTransport {
             },
         };
         if let Err(e) = self.tx.try_send(command) {
+            note_direct_queue_fail();
             tracing::warn!("DIRECT: command queue unavailable ({}), fallback", e);
             return false;
         }
         match reply_rx.recv_timeout(DIRECT_SEND_BUDGET) {
             Ok(sent) => sent,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                // Заявка простояла в очереди команд дольше бюджета: это
+                // отказ заведения (lane занят), а не сети.
+                note_direct_queue_fail();
                 tracing::warn!(
                     "DIRECT: no answer within {:?} for {} at {:?}, fallback",
                     DIRECT_SEND_BUDGET,
@@ -393,7 +407,10 @@ impl DirectTransport {
                 );
                 false
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => false,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                note_direct_queue_fail();
+                false
+            }
         }
     }
 
@@ -425,11 +442,15 @@ impl DirectTransport {
             },
         };
         if self.tx.send(command).await.is_err() {
+            note_direct_queue_fail();
             return false;
         }
         match tokio::time::timeout(DIRECT_SEND_BUDGET, reply_rx).await {
             Ok(Ok(sent)) => sent,
-            _ => false,
+            _ => {
+                note_direct_queue_fail();
+                false
+            }
         }
     }
 
@@ -448,8 +469,11 @@ impl DirectTransport {
                 reply: Reply::Async(reply_tx), enqueued_at: Instant::now() },
         };
         // Discovery never waits for space behind a large file/message queue.
-        if self.tx.try_send(command).is_err() { return false; }
-        matches!(tokio::time::timeout(DIRECT_SEND_BUDGET, reply_rx).await, Ok(Ok(true)))
+        if self.tx.try_send(command).is_err() { note_direct_queue_fail(); return false; }
+        match tokio::time::timeout(DIRECT_SEND_BUDGET, reply_rx).await {
+            Ok(Ok(sent)) => sent,
+            _ => { note_direct_queue_fail(); false }
+        }
     }
 
     pub fn send_bound_blocking(&self, peer_id: &str, addr: Option<SocketAddr>, factory: BoundFrameFactory) -> bool {
@@ -461,8 +485,11 @@ impl DirectTransport {
             addr, payload: FramePayload::Bound(factory), kind: JobKind::Interactive,
             reply: Reply::Blocking(tx), enqueued_at: Instant::now(),
         }};
-        if self.tx.try_send(command).is_err() { return false; }
-        matches!(rx.recv_timeout(DIRECT_SEND_BUDGET), Ok(true))
+        if self.tx.try_send(command).is_err() { note_direct_queue_fail(); return false; }
+        match rx.recv_timeout(DIRECT_SEND_BUDGET) {
+            Ok(sent) => sent,
+            _ => { note_direct_queue_fail(); false }
+        }
     }
 
     /// Есть ли живое соединение с узлом (исходящее или усыновлённое).
@@ -759,9 +786,10 @@ fn spawn_lane(peer_id: &str, shared: &Arc<Shared>) -> PeerLane {
         // Адрес, к которому недавно не удалось ПОДКЛЮЧИТЬСЯ. Ошибки уже
         // открытого соединения сюда не попадают: узел мог перезапуститься по
         // тому же адресу, и новое рукопожатие имеет смысл.
-        let mut unreachable: Option<(SocketAddr, Instant)> = None;
+        let mut unreachable: Option<(SocketAddr, Instant, u32)> = None;
         while let Some(job) = rx.recv().await {
             if job.enqueued_at.elapsed() >= DIRECT_SEND_BUDGET {
+                note_direct_queue_fail();
                 tracing::warn!(
                     "DIRECT: frame to {} waited {:?} in lane, caller gave up - dropped",
                     peer_id,
@@ -770,9 +798,9 @@ fn spawn_lane(peer_id: &str, shared: &Arc<Shared>) -> PeerLane {
                 job.reply.send(false);
                 continue;
             }
-            if let (Some((failed_addr, at)), Some(addr)) = (unreachable, job.addr) {
+            if let (Some((failed_addr, at, streak)), Some(addr)) = (unreachable, job.addr) {
                 if failed_addr == addr
-                    && at.elapsed() < FAIL_FAST_WINDOW
+                    && at.elapsed() < fail_fast_window(streak)
                     && shared.pool.get(peer_id.as_bytes()).await.is_none()
                 {
                     tracing::debug!(
@@ -787,7 +815,12 @@ fn spawn_lane(peer_id: &str, shared: &Arc<Shared>) -> PeerLane {
             }
             let outcome = send_one(&shared, &peer_id, job.addr, &job.payload, job.kind).await;
             unreachable = match (outcome, job.addr) {
-                (SendOutcome::ConnectFailed, Some(addr)) => Some((addr, Instant::now())),
+                (SendOutcome::ConnectFailed, Some(addr)) => Some(match unreachable {
+                    Some((prev, _, streak)) if prev == addr => {
+                        (addr, Instant::now(), streak.saturating_add(1))
+                    }
+                    _ => (addr, Instant::now(), 1),
+                }),
                 (SendOutcome::Sent, _) => None,
                 _ => unreachable,
             };
@@ -797,6 +830,40 @@ fn spawn_lane(peer_id: &str, shared: &Arc<Shared>) -> PeerLane {
     PeerLane {
         tx,
         last_used: Instant::now(),
+    }
+}
+
+/// Заявка не дождалась своей дорожки в бюджете вызывающего (очередь lane
+/// занята файлом/дискавери): причина отказа №1 в поле, считаем отдельным
+/// счётчиком, а не прячем в общий false (диаг 2026-12-26, п. F).
+fn note_direct_queue_fail() {
+    crate::engine::outgoing_activity::POWER_COUNTERS
+        .quic_fail_queue
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Одна отправка: адрес есть, открыть соединение не удалось ни по одному.
+fn note_direct_connect_fail() {
+    crate::engine::outgoing_activity::POWER_COUNTERS
+        .quic_fail_connect
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Одна отправка: ни живого соединения, ни пригодного адреса.
+fn note_direct_no_route() {
+    crate::engine::outgoing_activity::POWER_COUNTERS
+        .quic_fail_no_route
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Одна отправка уперлась в соединение и не ушла по нему (таймаут записи
+/// стрима отделяем от прочих обрывов).
+fn note_direct_stream_fail(timed_out: bool) {
+    let counters = &crate::engine::outgoing_activity::POWER_COUNTERS;
+    if timed_out {
+        counters.quic_fail_stream_timeout.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        counters.quic_fail_stream.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -832,6 +899,7 @@ async fn send_one(
     kind: JobKind,
 ) -> SendOutcome {
     let key = peer_id.as_bytes().to_vec();
+    let mut last_timed_out = false;
     for attempt in 1..=2u8 {
         let Some(acquired) = acquire(shared, &key, addr).await else {
             return SendOutcome::ConnectFailed;
@@ -910,9 +978,12 @@ async fn send_one(
             shared.pool.remove_if_same(&key, conn.stable_id()).await;
         }
         if acquired.fresh || timed_out {
+            note_direct_stream_fail(timed_out);
             return SendOutcome::StreamFailed;
         }
+        last_timed_out = timed_out;
     }
+    note_direct_stream_fail(last_timed_out);
     SendOutcome::StreamFailed
 }
 
@@ -932,6 +1003,7 @@ async fn acquire(
     }
 
     let Some(addr) = addr else {
+        note_direct_no_route();
         tracing::debug!(
             "DIRECT: no address and no live connection for {}",
             String::from_utf8_lossy(key)
@@ -963,6 +1035,7 @@ async fn acquire(
     let local_ipv6 = crate::network::dual_stack::local_ipv6_available();
     let targets = crate::network::dual_stack::routable_targets(targets, local_ipv6);
     if targets.is_empty() {
+        note_direct_no_route();
         tracing::debug!(
             "DIRECT: no routable address for {} (local IPv6: {})",
             String::from_utf8_lossy(key),
@@ -993,6 +1066,7 @@ async fn acquire(
         }
     }
     let Some((conn, addr)) = connected else {
+        note_direct_connect_fail();
         return None;
     };
     crate::engine::outgoing_activity::POWER_COUNTERS
@@ -1164,6 +1238,17 @@ mod tests {
 
     fn any_port() -> SocketAddr {
         SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 0)
+    }
+
+    #[test]
+    fn fail_fast_window_grows_exponentially_and_caps() {
+        assert_eq!(fail_fast_window(0), Duration::from_secs(15));
+        assert_eq!(fail_fast_window(1), Duration::from_secs(15));
+        assert_eq!(fail_fast_window(2), Duration::from_secs(30));
+        assert_eq!(fail_fast_window(3), Duration::from_secs(60));
+        assert_eq!(fail_fast_window(4), Duration::from_secs(120));
+        assert_eq!(fail_fast_window(5), Duration::from_secs(240));
+        assert_eq!(fail_fast_window(99), Duration::from_secs(240));
     }
 
     /// Обработчик, который складывает кадры в канал и считает отправителем

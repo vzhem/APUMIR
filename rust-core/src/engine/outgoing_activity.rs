@@ -38,6 +38,55 @@ pub struct NativePowerCounters {
     pub quic_frames_out: AtomicU64,
     pub quic_frames_in: AtomicU64,
     pub quic_idle_closed: AtomicU64,
+    // Расширенная телеметрия отказов (диаг 2026-12-26, пп. F): причины, по
+    // которым прямой путь не состоялся, — иначе «не соединяется напрямую»
+    // виден только по хвосту журнала.
+    /// Заявка не дождалась дорожки в бюджете вызывающего (lane занят/очередь).
+    pub quic_fail_queue: AtomicU64,
+    /// Адрес был, соединение открыть не удалось (таймаут/отказ обоих стеков).
+    pub quic_fail_connect: AtomicU64,
+    /// Нет ни живого соединения, ни адреса для нового.
+    pub quic_fail_no_route: AtomicU64,
+    /// Соединение было, запись стрима не уложилась в STREAM_TIMEOUT.
+    pub quic_fail_stream_timeout: AtomicU64,
+    /// Соединение было, запись стрима оборвалась иначе.
+    pub quic_fail_stream: AtomicU64,
+    /// Публичный адрес телефона реально менялся за запуск (STUN/отражение).
+    pub public_addr_changes: AtomicU64,
+    /// Принятые объявления presence текущей версии (события, не узлы).
+    pub presence_current_version: AtomicU64,
+    /// Принятые объявления presence старшей/прошлой версии в допуске.
+    pub presence_old_version: AtomicU64,
+    /// Объявления presence слишком старой версии, отброшены фильтром.
+    pub presence_rejected_version: AtomicU64,
+    /// Перезапуски MQTT-сессии по причинам (кумулятивно за процесс).
+    pub mqtt_restart_stalled: AtomicU64,
+    pub mqtt_restart_channel_closed: AtomicU64,
+    pub mqtt_restart_task_finished: AtomicU64,
+    pub mqtt_restart_probe_stopped: AtomicU64,
+    /// Осознанные пересоздания: смена брокера в настройках / rebuild пути.
+    pub mqtt_restart_planned: AtomicU64,
+    /// Сколько мс прошло от старта цикла сессии до ПЕРВОЙ готовой сессии
+    /// (-1 — ещё не была готова). Это длительность жёлтой плашки
+    /// «Подключение...» при входе — мерится, а не гадается (диаг 2026-12-26).
+    pub mqtt_first_ready_ms: AtomicI64,
+    /// Всего ConnAck обоих брокеров с запуска движка: каждое внутреннее
+    /// переподключение rumqttc даёт ConnAck без рестарта сессии — флап
+    /// связи виден только здесь.
+    pub mqtt_connacks: AtomicU64,
+    /// Раундов PEX, в которых пробы по публичным адресам были подавлены
+    /// из-за признаков мёртвого UDP (нет STUN и нет ни одного подключения).
+    pub pex_public_suppressed_rounds: AtomicU64,
+    /// Сколько записей relay-очереди восстановлено из durable при старте
+    /// и сколько это заняло (опросный снимок `sess=`).
+    pub queue_restore_count: AtomicU64,
+    pub queue_restore_ms: AtomicU64,
+    /// Часть queue_restore_ms: purge протухших записей при старте (диаг J:
+    /// restore 10513 мс против обычных ~1200 — без разделения не видно, что именно тормозило).
+    pub queue_restore_purge_ms: AtomicU64,
+    /// Сколько раз ConnAck НЕ сбросил лестницу реконнекта из-за короткой
+    /// предыдущей сессии (флап-демпфирование сработало, диаг J).
+    pub mqtt_flap_damps: AtomicU64,
 }
 
 impl NativePowerCounters {
@@ -61,6 +110,27 @@ impl NativePowerCounters {
             quic_frames_out: AtomicU64::new(0),
             quic_frames_in: AtomicU64::new(0),
             quic_idle_closed: AtomicU64::new(0),
+            quic_fail_queue: AtomicU64::new(0),
+            quic_fail_connect: AtomicU64::new(0),
+            quic_fail_no_route: AtomicU64::new(0),
+            quic_fail_stream_timeout: AtomicU64::new(0),
+            quic_fail_stream: AtomicU64::new(0),
+            public_addr_changes: AtomicU64::new(0),
+            presence_current_version: AtomicU64::new(0),
+            presence_old_version: AtomicU64::new(0),
+            presence_rejected_version: AtomicU64::new(0),
+            mqtt_restart_stalled: AtomicU64::new(0),
+            mqtt_restart_channel_closed: AtomicU64::new(0),
+            mqtt_restart_task_finished: AtomicU64::new(0),
+            mqtt_restart_probe_stopped: AtomicU64::new(0),
+            mqtt_restart_planned: AtomicU64::new(0),
+            mqtt_first_ready_ms: AtomicI64::new(-1),
+            mqtt_connacks: AtomicU64::new(0),
+            pex_public_suppressed_rounds: AtomicU64::new(0),
+            queue_restore_count: AtomicU64::new(0),
+            queue_restore_ms: AtomicU64::new(0),
+            queue_restore_purge_ms: AtomicU64::new(0),
+            mqtt_flap_damps: AtomicU64::new(0),
         }
     }
 
@@ -262,6 +332,11 @@ impl OutgoingActivityGate {
     /// Record a successful STUN reflection timestamp.
     pub fn note_stun_reflected(&self, now_ms: i64) {
         self.last_stun_ok_ms.store(now_ms, Ordering::Release);
+    }
+
+    /// Момент последнего успешного STUN (0 — ещё ни разу в этой сети).
+    pub fn last_stun_ok_ms(&self) -> i64 {
+        self.last_stun_ok_ms.load(Ordering::Acquire)
     }
 
     /// Whether STUN has never succeeded in this network epoch or is stale enough

@@ -1,0 +1,273 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A11CE0000000000000000030 /* APUiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000020 /* APUiOSApp.swift */; };
+		A11CE0000000000000000031 /* IdentityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000021 /* IdentityManager.swift */; };
+		A11CE0000000000000000032 /* CoreDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000022 /* CoreDriver.swift */; };
+		A11CE0000000000000000033 /* CryptoBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000023 /* CryptoBridge.swift */; };
+		A11CE0000000000000000034 /* ChatStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000024 /* ChatStore.swift */; };
+		A11CE0000000000000000035 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000025 /* Views.swift */; };
+		A11CE0000000000000000036 /* p2p_core.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000026 /* p2p_core.swift */; };
+		A11CE0000000000000000037 /* P2PCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000027 /* P2PCore.xcframework */; };
+		A11CE0000000000000000038 /* APUMessageWire in Frameworks */ = {isa = PBXBuildFile; productRef = A11CE0000000000000000041 /* APUMessageWire */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		A11CE0000000000000000028 /* APUiOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = APUiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A11CE0000000000000000020 /* APUiOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APUiOSApp.swift; sourceTree = "<group>"; };
+		A11CE0000000000000000021 /* IdentityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdentityManager.swift; sourceTree = "<group>"; };
+		A11CE0000000000000000022 /* CoreDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreDriver.swift; sourceTree = "<group>"; };
+		A11CE0000000000000000023 /* CryptoBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoBridge.swift; sourceTree = "<group>"; };
+		A11CE0000000000000000024 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
+		A11CE0000000000000000025 /* Views.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views.swift; sourceTree = "<group>"; };
+		A11CE0000000000000000026 /* p2p_core.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "build/bindings/p2p_core.swift"; sourceTree = "<group>"; };
+		A11CE0000000000000000027 /* P2PCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = "build/P2PCore.xcframework"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A11CE0000000000000000051 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A11CE0000000000000000037 /* P2PCore.xcframework in Frameworks */,
+				A11CE0000000000000000038 /* APUMessageWire in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A11CE000000000000000001F = {
+			isa = PBXGroup;
+			children = (
+				A11CE000000000000000001E /* App */,
+				A11CE0000000000000000026 /* p2p_core.swift */,
+				A11CE0000000000000000027 /* P2PCore.xcframework */,
+				A11CE000000000000000001D /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A11CE000000000000000001E /* App */ = {
+			isa = PBXGroup;
+			children = (
+				A11CE0000000000000000020 /* APUiOSApp.swift */,
+				A11CE0000000000000000021 /* IdentityManager.swift */,
+				A11CE0000000000000000022 /* CoreDriver.swift */,
+				A11CE0000000000000000023 /* CryptoBridge.swift */,
+				A11CE0000000000000000024 /* ChatStore.swift */,
+				A11CE0000000000000000025 /* Views.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		A11CE000000000000000001D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A11CE0000000000000000028 /* APUiOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A11CE0000000000000000010 /* APUiOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A11CE00000000000000000F1 /* Build configuration list for PBXNativeTarget "APUiOS" */;
+			buildPhases = (
+				A11CE0000000000000000050 /* Sources */,
+				A11CE0000000000000000051 /* Frameworks */,
+				A11CE0000000000000000052 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = APUiOS;
+			packageProductDependencies = (
+				A11CE0000000000000000041 /* APUMessageWire */,
+			);
+			productName = APUiOS;
+			productReference = A11CE0000000000000000028 /* APUiOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A11CE00000000000000000FF /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					A11CE0000000000000000010 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = A11CE00000000000000000F0 /* Build configuration list for PBXProject "APUiOS" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = A11CE000000000000000001F;
+			packageReferences = (
+				A11CE0000000000000000040 /* XCLocalPackageReference "." */,
+			);
+			productRefGroup = A11CE000000000000000001D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A11CE0000000000000000010 /* APUiOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A11CE0000000000000000052 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A11CE0000000000000000050 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A11CE0000000000000000030 /* APUiOSApp.swift in Sources */,
+				A11CE0000000000000000031 /* IdentityManager.swift in Sources */,
+				A11CE0000000000000000032 /* CoreDriver.swift in Sources */,
+				A11CE0000000000000000033 /* CryptoBridge.swift in Sources */,
+				A11CE0000000000000000034 /* ChatStore.swift in Sources */,
+				A11CE0000000000000000035 /* Views.swift in Sources */,
+				A11CE0000000000000000036 /* p2p_core.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		A11CE0000000000000000100 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		A11CE0000000000000000101 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		A11CE0000000000000000110 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "APU connects directly to nearby peers on your local network.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vladimir.apu.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A11CE0000000000000000111 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "APU connects directly to nearby peers on your local network.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.vladimir.apu.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A11CE00000000000000000F0 /* Build configuration list for PBXProject "APUiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A11CE0000000000000000100 /* Debug */,
+				A11CE0000000000000000101 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A11CE00000000000000000F1 /* Build configuration list for PBXNativeTarget "APUiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A11CE0000000000000000110 /* Debug */,
+				A11CE0000000000000000111 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalPackageReference section */
+		A11CE0000000000000000040 /* XCLocalPackageReference "." */ = {
+			isa = XCLocalPackageReference;
+			relativePath = ".";
+		};
+/* End XCLocalPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A11CE0000000000000000041 /* APUMessageWire */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = APUMessageWire;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A11CE00000000000000000FF /* Project object */;
+}

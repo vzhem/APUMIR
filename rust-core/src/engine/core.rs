@@ -94,6 +94,12 @@ mod foreground_recovery;
 
 const MQTT_OUTBOUND_COMMAND_CAPACITY: usize = 256;
 
+/// Idle slice of the discovery worker: `swarm_first.report()` refreshes the
+/// live-peer sample (TTL `DIRECT_SAMPLE_TTL_MS`) at the top of every loop, so
+/// the sleep must stay well under the TTL — otherwise an idle phone reports
+/// zero live swarm peers to Android backup/seeder/mirror fanout (audit 2026-12-26).
+const DISCOVERY_IDLE_REPORT_SECS: u64 = 5;
+
 /// Give a newly discovered *own* public endpoint to directly authenticated
 /// neighbours. No third-party/MQTT address hint is ever promoted into this path.
 struct OwnAddressGossip {
@@ -247,6 +253,8 @@ fn restore_relay_custody(
     };
 
     let now_ms = crate::network::relay_queue::utc_now_ms();
+    let restore_started = std::time::Instant::now();
+    let purge_started = std::time::Instant::now();
 
     match custody.store.purge_expired_encrypted(now_ms) {
         Ok((0, 0)) => {}
@@ -257,6 +265,7 @@ fn restore_relay_custody(
         ),
         Err(e) => tracing::warn!("MESH durable: purge_expired failed at startup: {}", e),
     }
+    let purge_ms = purge_started.elapsed().as_millis();
 
     // Лимит загрузки = чужой предел + свой резерв: своя переписка не должна
     // упираться в чужой лимит и при восстановлении тоже (владелец, 2026-10-07).
@@ -369,6 +378,28 @@ fn restore_relay_custody(
                 restored - own_restored,
                 queue.stats().own_capacity_evictions
             );
+            {
+                // Доля purge в общем restore: отчёт v11.74.633 дал restore
+                // 10513 мс при обычных ~1200 — без разделения purge/load
+                // непонятно, что именно затормозило (WAL-recovery против
+                // расшифровки записей).
+                tracing::info!(
+                    "MESH durable restore timings: purge={}ms total={}ms records={}",
+                    purge_ms,
+                    restore_started.elapsed().as_millis(),
+                    restored
+                );
+                let counters = &super::outgoing_activity::POWER_COUNTERS;
+                counters.queue_restore_count.store(restored as u64, std::sync::atomic::Ordering::Relaxed);
+                counters.queue_restore_ms.store(
+                    restore_started.elapsed().as_millis() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                counters.queue_restore_purge_ms.store(
+                    purge_ms as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+            }
             if transient_dropped > 0 {
                 // Отдельной строкой: это не «потеря», а уборка служебного хлама,
                 // накопленного прошлыми сборками (сигналы и пакеты передачи
@@ -1680,12 +1711,24 @@ impl P2PCore {
                     if presence.version.saturating_add(crate::config::defaults::PRESENCE_VERSION_TOLERANCE)
                         <= crate::config::defaults::PRESENCE_VERSION
                     {
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .presence_rejected_version
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         tracing::info!(
                             "PRESENCE K4: ignored personal presence from {} - version {} is too old",
                             presence.node_id,
                             presence.version
                         );
                         return None;
+                    }
+                    if presence.version == crate::config::defaults::PRESENCE_VERSION {
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .presence_current_version
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    } else {
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .presence_old_version
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
                     if network.local_node_id().as_deref() == Some(presence.node_id.as_str()) {
                         return None;
@@ -2523,6 +2566,7 @@ impl P2PCore {
         // Let ordinary fresh-address discovery run first. This does not wake the
         // phone solely to scan: the task exists only while the engine is active.
         let mut history_at = started_ms.saturating_add(60_000);
+        let mut public_suppressed_until_ms: i64 = 0;
         loop {
             let now = crate::storage::models::now_ms();
             // Sample reachability even on a quiet tick: a directory entry or
@@ -2539,8 +2583,14 @@ impl P2PCore {
             let active_window = now < startup_bootstrap_until || outgoing_activity.is_active(now);
             if !active_window {
                 // Quiet idle: do not probe contacts or dial PEX until a real
-                // outgoing send or network reset wakes the gate.
-                outgoing_activity.sleep_or_wake(std::time::Duration::from_secs(60)).await;
+                // outgoing send wakes the gate. Sleep in short slices anyway:
+                // swarm_first.report() above refreshes the live-peer sample
+                // (TTL 15 s) that Android reads via liveSwarmPeerIds() for
+                // backup/seeder/mirror fanout — a 60 s sleep starved it and
+                // idle phones reported zero live peers (network audit 2026-12-26).
+                outgoing_activity
+                    .sleep_or_wake(std::time::Duration::from_secs(DISCOVERY_IDLE_REPORT_SECS))
+                    .await;
                 continue;
             }
             if !directory.due(now) && now < legacy_at && now < history_at {
@@ -2555,6 +2605,33 @@ impl P2PCore {
                     .map(|(_, at)| *at).unwrap_or(0);
                 directory.needs_lookup(id, addr, learned, now)
             }).collect();
+            // Мёртвый UDP (VPN/строгий NAT): STUN ни разу не ответил и ни
+            // одно исходящее соединение не открылось, а PEX всё равно долбит
+            // публичные адреса таймаутами по 4 с (server7 2026-12-26: 117
+            // отказов подключения за 2 мин 45 с). Публичные пробы подавляем
+            // на 10 минут; LAN/private не трогаем. По истечении срока — один
+            // тестовый раунд, потом подавление продлевается, пока мёртво.
+            let counters = &super::outgoing_activity::POWER_COUNTERS;
+            let udp_dead = outgoing_activity.last_stun_ok_ms() <= 0
+                && counters.quic_connects_out.load(std::sync::atomic::Ordering::Relaxed) == 0
+                && counters.quic_fail_connect.load(std::sync::atomic::Ordering::Relaxed) >= 12;
+            let suppress_public = if !udp_dead {
+                public_suppressed_until_ms = 0;
+                false
+            } else if now < public_suppressed_until_ms {
+                true
+            } else if public_suppressed_until_ms != 0 {
+                public_suppressed_until_ms = now.saturating_add(600_000);
+                tracing::info!("PEX: public-endpoint retest round after suppression window");
+                false
+            } else {
+                public_suppressed_until_ms = now.saturating_add(600_000);
+                tracing::info!("PEX: public endpoints unreachable (no STUN success, no connects); suppressing public probes for 10 min");
+                true
+            };
+            if suppress_public {
+                counters.pex_public_suppressed_rounds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             if directory.due(now) {
                 let mut candidates: Vec<DiscoveryCandidate> = addresses.iter().filter_map(|(key, addr)| {
                     let id = key.strip_suffix("_public").unwrap_or(key);
@@ -2563,6 +2640,9 @@ impl P2PCore {
                         learned_at_ms: observations.get(key).map(|(_, at)| *at).unwrap_or(0), live_connection: false })
                 }).collect();
                 candidates.sort_by_key(|c| directory.priority(c, now));
+                if suppress_public {
+                    candidates.retain(|c| !is_public_endpoint(c.endpoint));
+                }
                 // Pooled connections cost no network request to check. Limit the local checks too.
                 for candidate in candidates.iter_mut().take(32) {
                     candidate.live_connection = transport.has_connection(&candidate.node_id).await;
@@ -2593,7 +2673,8 @@ impl P2PCore {
                         let pins: HashMap<String, [u8; 32]> = own.iter().filter_map(|id|
                             directory.pinned_key(id).map(|key| (id.clone(), key))).collect();
                         if let Some((id, endpoint)) = Self::idle_history_candidate(&book, &pins, &addresses, now) {
-                            if book.claim_history_probe(&id, endpoint, now) {
+                            if !(suppress_public && is_public_endpoint(endpoint))
+                                && book.claim_history_probe(&id, endpoint, now) {
                                 history_at = now.saturating_add(crate::resilience::address_book::HISTORY_PROBE_INTERVAL_MS);
                                 let own_addr = *public_addr.lock().unwrap();
                                 if let Some(request) = directory.probe(&identity, own_addr, &id, endpoint, now) {
@@ -2619,7 +2700,7 @@ impl P2PCore {
             if now >= legacy_at {
                 legacy_at = now.saturating_add(60_000);
                 for (peer, addr, bytes) in Self::plan_address_queries(
-                    &scope, &lookup, &addrs, &directory, &our_id, now, &wanted,
+                    &scope, &lookup, &addrs, &directory, &our_id, now, &wanted, suppress_public,
                 ) {
                     let transport = transport.clone();
                     tokio::spawn(async move { let _ = transport.send(&peer, Some(addr), bytes).await; });
@@ -2634,7 +2715,7 @@ impl P2PCore {
     fn plan_address_queries(
         _scope: &Arc<PresenceScope>, lookup: &Arc<AddressLookup>,
         peer_addrs: &Arc<Mutex<HashMap<String, SocketAddr>>>, directory: &Arc<PeerExchange>,
-        our_id: &str, now_ms: i64, missing: &[String],
+        our_id: &str, now_ms: i64, missing: &[String], suppress_public: bool,
     ) -> Vec<(String, SocketAddr, Vec<u8>)> {
         if missing.is_empty() { return Vec::new(); }
         let mut ask_peers: Vec<DiscoveryCandidate> = peer_addrs.lock().unwrap().iter()
@@ -2642,6 +2723,9 @@ impl P2PCore {
             .map(|(id, addr)| DiscoveryCandidate { node_id: id.clone(), endpoint: *addr,
                 learned_at_ms: 0, live_connection: false }).collect();
         ask_peers.sort_by_key(|candidate| directory.priority(candidate, now_ms));
+        if suppress_public {
+            ask_peers.retain(|c| !is_public_endpoint(c.endpoint));
+        }
         ask_peers.truncate(MAX_ASK_PEERS);
         if ask_peers.is_empty() { return Vec::new(); }
         let Some(target_id) = missing.iter().find(|id| lookup.should_ask(id, now_ms)) else { return Vec::new(); };
@@ -2705,6 +2789,17 @@ impl P2PCore {
                 };
                 let now_ms = crate::storage::models::now_ms();
 
+                // Таймерный сброс APU_POWER (диаг 2026-12-26, п. D): раз в
+                // минуту, чтобы сводка была в журнале и в коротких сессиях,
+                // даже если MQTT-цикл не дошёл до своей минутной сводки.
+                if ticks % 12 == 0 {
+                    tracing::info!(
+                        "{}",
+                        super::outgoing_activity::POWER_COUNTERS
+                            .summary_line(outgoing_activity.is_active(now_ms))
+                    );
+                }
+
                 // K4-2: ответы на чужие вопросы «где узел …?» уходят всегда,
                 // в том числе в маленькой сети: адрес находится без брокера.
                 // Кладёт их в очередь приёмник кадров, отправляет - этот поток.
@@ -2751,6 +2846,7 @@ impl P2PCore {
                         &node_id,
                         now_ms,
                         &missing,
+                        false,
                     ) {
                         let _ = transport.send_blocking(&peer_id, Some(peer_addr), payload);
                     }
@@ -3104,10 +3200,15 @@ impl P2PCore {
             MQTT_LOSS_INTOLERANT_INBOX_CAPACITY,
         ));
 
-        // Give saved addresses, mDNS and signed PEX their first bounded turn.
-        // This check precedes *all* MQTT probes, including WSS/own broker.
-        if !Self::await_transport_fallback(&policy, &outbound_rx).await { return; }
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        // Быстрая сессия при входе (2026-12-26, server7: «долго висит
+        // табличка Подключение...»): сессия брокера поднимается сразу, и
+        // жёлтая плашка гаснет за секунды. Swarm-окно по-прежнему гейтит
+        // ТРАФИК (presence-публикации, STUN, исходящие через брокер), но не
+        // само подключение: раньше телефон честно показывал «Подключение...»
+        // минимум 23 с на каждый вход — хотя после окна сессия всё равно
+        // поднималась, и экономии в этом не было.
+        if outbound_rx.is_closed() { return; }
+        let session_loop_started_ms = crate::storage::models::now_ms();
 
         let addr_str = {
             let pa = public_addr.lock().unwrap();
@@ -3126,7 +3227,7 @@ impl P2PCore {
         let mut session_start_attempt = 1u64;
 
         let mut transport = loop {
-            if !Self::await_transport_fallback(&policy, &outbound_rx).await { return; }
+            if outbound_rx.is_closed() { return; }
             match Self::connect_ready_mqtt_session(
                 &node_id,
                 &display_name,
@@ -3140,6 +3241,19 @@ impl P2PCore {
                         session_generation,
                         session_start_attempt
                     );
+                    {
+                        // Длительность жёлтой плашки при входе — факт ядра
+                        // (опросный токен sess=), а не догадка по logcat.
+                        let counters = &super::outgoing_activity::POWER_COUNTERS;
+                        let ready_after = crate::storage::models::now_ms()
+                            .saturating_sub(session_loop_started_ms)
+                            .max(0);
+                        let _ = counters.mqtt_first_ready_ms.compare_exchange(
+                            -1, ready_after,
+                            std::sync::atomic::Ordering::Relaxed,
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
+                    }
                     // Честное состояние связи для интерфейса. До этой правки
                     // «подключено» ставил только прямой подписанный сосед или
                     // чужой presence - и телефон, который прекрасно принимал
@@ -3189,10 +3303,15 @@ impl P2PCore {
         };
 
         session_restart_backoff_secs = 1;
+        // Сессия поднялась быстро и могла не дождаться конца swarm-окна:
+        // анонс в этом поколении ещё не выполнен — голова цикла сделает его
+        // ровно один раз, когда окно закроется.
+        let mut announced_in_generation = false;
         if policy.transport_fallback_allowed(crate::storage::models::now_ms()) {
             Self::announce_mqtt_session(
                 &transport, &display_name, addr_str.as_deref(), is_relay, session_generation,
             ).await;
+            announced_in_generation = true;
         }
 
         // Message and command bursts must not accelerate public presence or
@@ -3343,11 +3462,28 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     ),
                 }
             }
-            if !policy.transport_fallback_allowed(crate::storage::models::now_ms()) {
+            if !announced_in_generation
+                && policy.transport_fallback_allowed(crate::storage::models::now_ms())
+            {
+                let addr_now = {
+                    let pa = public_addr.lock().unwrap();
+                    pa.map(|a| a.to_string())
+                };
+                Self::announce_mqtt_session(
+                    &transport, &display_name, addr_now.as_deref(), addr_now.is_some(), session_generation,
+                ).await;
+                announced_in_generation = true;
+            }
+            if announced_in_generation
+                && !policy.transport_fallback_allowed(crate::storage::models::now_ms())
+            {
                 // A network reset or the bounded direct-search window is active.
                 // Dropping MqttTransport aborts both broker eventloops and
                 // closes the subscriptions, not just publishes; it is resumed
                 // after the bounded window, regardless of live direct peers.
+                // Начальное окно до первого анонса свежую сессию НЕ сбрасывает
+                // (быстрая сессия 2026-12-26): иначе поднятая за секунды сессия
+                // тут же рвалась бы из-за того же окна, от которого ушли.
                 drop(transport);
                 tracing::info!("MQTT: direct-search window active; external session paused briefly");
                 session_generation = session_generation.saturating_add(1);
@@ -3382,6 +3518,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     Self::announce_mqtt_session(
                         &transport, &display_name, addr.as_deref(), addr.is_some(), session_generation,
                     ).await;
+                    announced_in_generation = true;
                 }
                 continue;
             }
@@ -3690,6 +3827,20 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
             // observed together with one final event, process it now and restart next iteration.
             if polled_event.is_none() {
                 if let Some(reason) = transport.restart_reason() {
+                    // Кумулятивный разбор перезапусков по причинам (диаг
+                    // 2026-12-26, п. F): «сессия падает» без причины не лечится.
+                    {
+                        use crate::network::mqtt_liveness::MqttRestartReason as R;
+                        let counters = &super::outgoing_activity::POWER_COUNTERS;
+                        let slot = match reason {
+                            R::Stalled { .. } => &counters.mqtt_restart_stalled,
+                            R::NotificationChannelClosed => &counters.mqtt_restart_channel_closed,
+                            R::EventLoopTaskFinished => &counters.mqtt_restart_task_finished,
+                            R::ProbeStopped => &counters.mqtt_restart_probe_stopped,
+                            R::BrokerChanged | R::PrimaryPathRebuild => &counters.mqtt_restart_planned,
+                        };
+                        slot.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
                     let previous_generation = session_generation;
                     let next_generation = session_generation.saturating_add(1);
                     tracing::error!(
@@ -3711,7 +3862,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                             retry_delay_secs
                         );
                         tokio::time::sleep(std::time::Duration::from_secs(retry_delay_secs)).await;
-                        if !Self::await_transport_fallback(&policy, &outbound_rx).await { return; }
+                        if outbound_rx.is_closed() { return; }
 
                         match Self::connect_ready_mqtt_session(
                             &node_id,
@@ -3747,19 +3898,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     last_own_reoffer_at = std::time::Instant::now()
                         .checked_sub(std::time::Duration::from_secs(60))
                         .unwrap_or_else(std::time::Instant::now);
-                    // Адрес перечитываем: при восстановлении сессии (часто как раз
-                    // после смены сети) стартовое значение уже устарело.
-                    let recovered_addr = {
-                        let pa = public_addr.lock().unwrap();
-                        pa.map(|a| a.to_string())
-                    };
-                    let recovered_is_relay = recovered_addr.is_some();
-                    if policy.transport_fallback_allowed(crate::storage::models::now_ms()) {
-                        Self::announce_mqtt_session(
-                            &transport, &display_name, recovered_addr.as_deref(),
-                            recovered_is_relay, session_generation,
-                        ).await;
-                    }
+                    // Анонс сделает голова цикла, когда swarm-окно закрыто:
+                    // восстановление сессии окно больше не ждёт (2026-12-26).
+                    announced_in_generation = false;
                     tracing::info!(
                         "MQTT SESSION RECOVERED: generation={} ConnAck=true subscription_request=true",
                         session_generation
@@ -3810,6 +3951,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                         if peer_presence_version.saturating_add(crate::config::defaults::PRESENCE_VERSION_TOLERANCE)
                             <= crate::config::defaults::PRESENCE_VERSION
                         {
+                            crate::engine::outgoing_activity::POWER_COUNTERS
+                                .presence_rejected_version
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             tracing::info!(
                                 "PRESENCE: ignored {} - version {} is too old (ours {})",
                                 peer_id,
@@ -3817,6 +3961,15 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 crate::config::defaults::PRESENCE_VERSION
                             );
                             continue;
+                        }
+                        if peer_presence_version == crate::config::defaults::PRESENCE_VERSION {
+                            crate::engine::outgoing_activity::POWER_COUNTERS
+                                .presence_current_version
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        } else {
+                            crate::engine::outgoing_activity::POWER_COUNTERS
+                                .presence_old_version
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         }
                         // Объявление без даты - из старой сборки. Проверить
                         // его свежесть нечем, а именно такие записи и копились
@@ -4011,7 +4164,12 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                         );
                                         last_mesh_summary_sent.insert(peer_id.to_string(), now);
                                     } else {
-                                        match transport.send_message(peer_id, &summary).await {
+                                        // Live-only: сводка — эфемерная подсказка
+                                        // синхронизации. Retained-вариант хранил её
+                                        // на теме получателя на обоих брокерах и
+                                        // отдавал устаревшей при позднем подключении
+                                        // (аудит сети 2026-12-26).
+                                        match transport.send_message_live(peer_id, &summary).await {
                                             Ok(_) => {
                                                 mesh_summaries_sent_in_window += 1;
                                                 last_mesh_summary_sent
@@ -4063,6 +4221,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     if sender_version + crate::config::defaults::PRESENCE_VERSION_TOLERANCE
                         <= crate::config::defaults::PRESENCE_VERSION
                     {
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .presence_rejected_version
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         tracing::info!(
                             "Gossip: ignored list from {} - version {} is too old",
                             sender,
@@ -4967,7 +5128,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                             .join(", ");
                         match stats.own_oldest_age_ms {
                             Some(age_ms) => tracing::info!(
-                                "Relay-очередь: своих={} сигналов={} чужих={} всего={} получателей={} снято-по-ACK={} склеено={} вытеснено-своих={} предел-своих={} старейшее-своё={} по-важности=[{}]",
+                                "Relay-очередь: своих={} сигналов={} чужих={} всего={} получателей={} снято-по-ACK={} склеено={} вытеснено-своих={} предел-своих={} старейшее-своё={} по-важности=[{}] отброшено-своих={} отброшено-чужих={}",
                                 stats.own,
                                 stats.own_transients,
                                 stats.foreign,
@@ -4978,10 +5139,12 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 stats.own_capacity_evictions,
                                 stats.own_limit,
                                 age_ms / 1000,
-                                class_text
+                                class_text,
+                                stats.dropped_full_own,
+                                stats.dropped_full_foreign
                             ),
                             None => tracing::info!(
-                                "Relay-очередь: своих={} сигналов={} чужих={} всего={} получателей={} снято-по-ACK={} склеено={} вытеснено-своих={} предел-своих={} старейшее-своё=нет по-важности=[{}]",
+                                "Relay-очередь: своих={} сигналов={} чужих={} всего={} получателей={} снято-по-ACK={} склеено={} вытеснено-своих={} предел-своих={} старейшее-своё=нет по-важности=[{}] отброшено-своих={} отброшено-чужих={}",
                                 stats.own,
                                 stats.own_transients,
                                 stats.foreign,
@@ -4991,7 +5154,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 q.own_coalesced(),
                                 stats.own_capacity_evictions,
                                 stats.own_limit,
-                                class_text
+                                class_text,
+                                stats.dropped_full_own,
+                                stats.dropped_full_foreign
                             ),
                         }
                     }
@@ -5232,6 +5397,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
             changed
         };
         if !changed { return; }
+        crate::engine::outgoing_activity::POWER_COUNTERS
+            .public_addr_changes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         addr_changed_flag.store(true, std::sync::atomic::Ordering::Relaxed);
         tracing::info!("{}: my external address changed = {} — personal presence to own", source, addr);
         if let Some(gossip) = gossip {
@@ -5805,13 +5973,129 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
         // Kill-switch IPv6: без этого поля карточка не отличит «в сети нет
         // IPv6» от «IPv6 выключен в настройках» — а это разные советы человеку.
         let ipv6_switch = if crate::network::dual_stack::ipv6_enabled() { "on" } else { "off" };
+        // Диагностический хвост для отчёта «Логи» (аудит логов 2026-12-26,
+        // пп. A/B/D): глубина relay-очереди, кумулятивные отбросы по лимитам,
+        // разбивка своих по классам и счётчики радио. Карточка лишние токены
+        // игнорирует; очередь читает только диагностика. Очереди нет (движок
+        // не поднят) — токенов нет, и Kotlin честно падает обратно на logcat.
+        // relayq=свои,сигналы,чужие,всего,получатели,вытеснения,предел,старейшее-с;
+        // clsp/clsw/clsa/clsg — личное/пробуждение/тревога/прочее;
+        // pwr — счётчики APU_POWER в том же порядке, что summary_line.
+        let queue_facts = self.relay_queue.as_ref().map(|q| {
+            let s = q.stats();
+            let by_class = q.counts_by_class();
+            let (own_at_limit, foreign_at_limit) = q.recipients_at_limit();
+            format!(
+                " relayq={},{},{},{},{},{},{},{} dropf={} dropo={} dropp={} dropw={} rlim={} clsp={} clsw={} clsa={} clsg={}",
+                s.own,
+                s.own_transients,
+                s.foreign,
+                s.total,
+                s.recipients,
+                s.own_capacity_evictions,
+                s.own_limit,
+                s.own_oldest_age_ms.map_or(-1, |ms| ms / 1000),
+                s.dropped_full_foreign,
+                s.dropped_full_own,
+                q.dropped_personal(),
+                q.dropped_wake(),
+                format_args!("{},{}", own_at_limit, foreign_at_limit),
+                by_class[0].1,
+                by_class[1].1,
+                by_class[2].1,
+                by_class[3].1,
+            )
+        }).unwrap_or_default();
+        let p = &super::outgoing_activity::POWER_COUNTERS;
+        let power_facts = format!(
+            " pwr={},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            p.piggyback_windows.load(std::sync::atomic::Ordering::Relaxed),
+            p.stun_probes.load(std::sync::atomic::Ordering::Relaxed),
+            p.mdns_scans.load(std::sync::atomic::Ordering::Relaxed),
+            p.mdns_publishes.load(std::sync::atomic::Ordering::Relaxed),
+            p.pex_rounds.load(std::sync::atomic::Ordering::Relaxed),
+            p.direct_presence_rounds.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_presence_publishes.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_gossip_publishes.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_relay_publishes.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_inbound_events.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_inbound_relay.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_inbound_public.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_inbound_duplicates.load(std::sync::atomic::Ordering::Relaxed),
+            p.quic_connects_out.load(std::sync::atomic::Ordering::Relaxed),
+            p.quic_accepts_in.load(std::sync::atomic::Ordering::Relaxed),
+            p.quic_frames_out.load(std::sync::atomic::Ordering::Relaxed),
+            p.quic_frames_in.load(std::sync::atomic::Ordering::Relaxed),
+            p.quic_idle_closed.load(std::sync::atomic::Ordering::Relaxed),
+        );
+        // Расширенный хвост (диаг 2026-12-26, пп. F): причины отказов
+        // прямого пути, исходы PEX, транзит помощника, перезапуски MQTT,
+        // версии presence, смены публичного адреса, свежесть STUN.
+        let load = |c: &std::sync::atomic::AtomicU64| c.load(std::sync::atomic::Ordering::Relaxed);
+        let (pex_delivered, pex_verified, pex_failed, pex_records, pex_identities, pex_pending) =
+            self.peer_exchange.snapshot_diagnostics();
+        let (transit_ok, transit_declined, transit_live) = self.peer_assistance.transit_diagnostics();
+        let stun_last_ok = self.outgoing_activity.last_stun_ok_ms();
+        let stun_age_secs: i64 = if stun_last_ok <= 0 {
+            -1
+        } else {
+            (now.saturating_sub(stun_last_ok) / 1000).max(0)
+        };
+        let stun_due_secs = (self.outgoing_activity.stun_refresh_due_in_ms(now) / 1000) as i64;
+        let extended_facts = format!(
+            " qfail={},{},{},{},{} pexd={},{},{} pexs={},{},{} tr={},{},{} mr={},{},{},{},{} pv={},{},{} pubchg={} stunage={} stundue={}",
+            load(&p.quic_fail_queue),
+            load(&p.quic_fail_connect),
+            load(&p.quic_fail_no_route),
+            load(&p.quic_fail_stream_timeout),
+            load(&p.quic_fail_stream),
+            pex_delivered,
+            pex_verified,
+            pex_failed,
+            pex_records,
+            pex_identities,
+            pex_pending,
+            transit_ok,
+            transit_declined,
+            transit_live,
+            load(&p.mqtt_restart_stalled),
+            load(&p.mqtt_restart_channel_closed),
+            load(&p.mqtt_restart_task_finished),
+            load(&p.mqtt_restart_probe_stopped),
+            load(&p.mqtt_restart_planned),
+            load(&p.presence_current_version),
+            load(&p.presence_old_version),
+            load(&p.presence_rejected_version),
+            load(&p.public_addr_changes),
+            stun_age_secs,
+            stun_due_secs,
+        );
+        // Сессия/старт (диаг 2026-12-26): время до первой готовности сессии
+        // (длительность плашки «Подключение...»), всего ConnAck обоих
+        // брокеров (флап без рестартов), остаток swarm-окна, подавленные
+        // раунды PEX по публичным адресам, восстановление очереди при старте.
+        let sess_facts = format!(
+            " sess={},{},{},{},{},{},{},{}",
+            p.mqtt_first_ready_ms.load(std::sync::atomic::Ordering::Relaxed),
+            load(&p.mqtt_connacks),
+            self.swarm_first.fallback_remaining_ms(now) / 1000,
+            load(&p.pex_public_suppressed_rounds),
+            load(&p.queue_restore_count),
+            load(&p.queue_restore_ms),
+            load(&p.queue_restore_purge_ms),
+            load(&p.mqtt_flap_damps),
+        );
         format!(
-            "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}",
+            "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}{}{}{}{}",
             bind_stack,
             public_stack,
             if local_has_ipv6 { "yes" } else { "no" },
             relay,
-            ipv6_switch
+            ipv6_switch,
+            queue_facts,
+            power_facts,
+            extended_facts,
+            sess_facts,
         )
     }
 
@@ -7483,6 +7767,19 @@ mod tests {
     }
 
     #[test]
+    fn discovery_idle_sleep_stays_under_live_sample_ttl() {
+        // Idle slices must refresh swarm_first.report() faster than the live
+        // sample expires, or liveSwarmPeerIds() reads empty in idle and
+        // Android backup/seeder/mirror fanout loses its direct targets
+        // (network audit 2026-12-26: sleep was 60 s vs TTL 15 s).
+        assert!(
+            DISCOVERY_IDLE_REPORT_SECS * 1_000
+                < crate::network::swarm_first::DIRECT_SAMPLE_TTL_MS as u64,
+            "idle discovery sleep must stay under the live-sample TTL"
+        );
+    }
+
+    #[test]
     fn paused_mqtt_reoffers_only_own_unexpired_ciphertext_with_remaining_ttl() {
         let now = crate::network::relay_queue::utc_now_ms();
         let queue = RelayQueue::new();
@@ -8412,7 +8709,7 @@ mod tests {
             (id(4), "1.1.1.1:7777".parse::<SocketAddr>().unwrap()),
         ])));
         let frames = P2PCore::plan_address_queries(&scope, &lookup, &addrs, &directory,
-            &id(1), 1_000_000, &[id(8), id(9)]);
+            &id(1), 1_000_000, &[id(8), id(9)], false);
         assert_eq!(frames.len(), 3, "not six requests for two missing targets");
         assert!(is_public_endpoint(frames[0].1));
         assert!(is_public_endpoint(frames[1].1));

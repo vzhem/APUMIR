@@ -13,6 +13,8 @@ use tokio::sync::{mpsc, oneshot, Mutex, OwnedSemaphorePermit};
 mod mqtt_connection;
 #[path = "mqtt_initial.rs"]
 mod mqtt_initial;
+#[path = "mqtt_live.rs"]
+mod mqtt_live;
 #[path = "mqtt_reconnect.rs"]
 mod mqtt_reconnect;
 use mqtt_connection::BrokerConnection;
@@ -455,6 +457,17 @@ fn next_reconnect_backoff(current_secs: u64) -> u64 {
         .delay(attempt.saturating_add(1))
         .as_secs()
         .clamp(1, MQTT_RECONNECT_BACKOFF_MAX_SECS)
+}
+
+/// Демпфирование флапа сессии: лестницу реконнекта сбрасывает только сессия,
+/// прожившая не меньше минуты. Иначе VPN/мост, рвущийся каждые ~40 с
+/// (server7, v11.74.633: 10 ConnAck за 6 минут), даёт вечный цикл
+/// «ConnAck → abort → 1 с», а каждая такая сессия — залп retained-пере-доставки.
+fn settled_backoff(current_secs: u64, connected_at: Option<Instant>) -> u64 {
+    match connected_at {
+        Some(at) if at.elapsed() < Duration::from_secs(60) => current_secs.max(1),
+        _ => 1,
+    }
 }
 
 const PRESENCE_INTERVAL: Duration = Duration::from_secs(120);
@@ -1772,6 +1785,7 @@ impl MqttTransport {
         if let Some(mut secondary_eventloop) = self.secondary_eventloop.take() {
             self.secondary_eventloop_task = Some(tokio::spawn(async move {
                 let mut reconnect_backoff_secs = 1u64;
+                let mut connected_at: Option<Instant> = None;
                 let mut reconnect_generation = RECONNECT_WAKE.generation();
                 let mut has_connected_once = false;
                 loop {
@@ -1807,7 +1821,7 @@ impl MqttTransport {
                     secondary_liveness.mark_poll_completed();
                     match poll_result {
                         Ok(Event::Incoming(Packet::Publish(publish))) => {
-                            reconnect_backoff_secs = 1;
+                            reconnect_backoff_secs = settled_backoff(reconnect_backoff_secs, connected_at);
                             let topic = publish.topic;
                             let payload = publish.payload;
                             if let Err(reason) = forward_incoming_publish(
@@ -1831,7 +1845,16 @@ impl MqttTransport {
                             }
                         }
                         Ok(Event::Incoming(Packet::ConnAck(_))) => {
-                            reconnect_backoff_secs = 1;
+                            crate::engine::outgoing_activity::POWER_COUNTERS
+                                .mqtt_connacks
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            reconnect_backoff_secs = settled_backoff(reconnect_backoff_secs, connected_at);
+                            if reconnect_backoff_secs > 1 {
+                                crate::engine::outgoing_activity::POWER_COUNTERS
+                                    .mqtt_flap_damps
+                                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            }
+                            connected_at = Some(Instant::now());
                             has_connected_once = true;
                             let connection_token = secondary_connection.connected();
                             crate::network::mqtt_secondary_diagnostics::connected();
@@ -1861,7 +1884,7 @@ impl MqttTransport {
                             );
                         }
                         Ok(_) => {
-                            reconnect_backoff_secs = 1;
+                            reconnect_backoff_secs = settled_backoff(reconnect_backoff_secs, connected_at);
                         }
                         Err(error) => {
                             secondary_connection.disconnected();
@@ -1944,6 +1967,7 @@ impl MqttTransport {
 
         self.eventloop_task = Some(tokio::spawn(async move {
             let mut reconnect_backoff_secs = 1u64;
+            let mut connected_at: Option<Instant> = None;
             let mut reconnect_generation = RECONNECT_WAKE.generation();
             let mut has_connected_once = false;
             let exit_reason = loop {
@@ -2078,7 +2102,7 @@ impl MqttTransport {
 
                 match poll_result {
                     Ok(Event::Incoming(Packet::Publish(publish))) => {
-                        reconnect_backoff_secs = 1;
+                        reconnect_backoff_secs = settled_backoff(reconnect_backoff_secs, connected_at);
                         MQTT_POLL_ERROR_STREAK.store(0, Ordering::Relaxed);
                         if MQTT_WSS_ACTIVE.load(Ordering::Relaxed) {
                             let _ = MQTT_WSS_STABLE_SINCE_MS.compare_exchange(
@@ -2105,7 +2129,16 @@ impl MqttTransport {
                         }
                     }
                     Ok(Event::Incoming(Packet::ConnAck(_))) => {
-                        reconnect_backoff_secs = 1;
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .mqtt_connacks
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        reconnect_backoff_secs = settled_backoff(reconnect_backoff_secs, connected_at);
+                        if reconnect_backoff_secs > 1 {
+                            crate::engine::outgoing_activity::POWER_COUNTERS
+                                .mqtt_flap_damps
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        connected_at = Some(Instant::now());
                         MQTT_POLL_ERROR_STREAK.store(0, Ordering::Relaxed);
                         if MQTT_WSS_ACTIVE.load(Ordering::Relaxed) {
                             let _ = MQTT_WSS_STABLE_SINCE_MS.compare_exchange(
@@ -2141,7 +2174,7 @@ impl MqttTransport {
                         has_connected_once = true;
                     }
                     Ok(_) => {
-                        reconnect_backoff_secs = 1;
+                        reconnect_backoff_secs = settled_backoff(reconnect_backoff_secs, connected_at);
                         MQTT_POLL_ERROR_STREAK.store(0, Ordering::Relaxed);
                         if MQTT_WSS_ACTIVE.load(Ordering::Relaxed) {
                             let _ = MQTT_WSS_STABLE_SINCE_MS.compare_exchange(

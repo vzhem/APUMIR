@@ -62,6 +62,9 @@ data class OperationalSnapshot(
     val backgroundUptimeMs: Long = 0,
     val lastFileGoodputInBps: Long? = null,
     val lastFileGoodputOutBps: Long? = null,
+    /** Последний goodput прошлого процесса: (байты/сек, возраст записи мс). */
+    val previousGoodputIn: Pair<Long, Long>? = null,
+    val previousGoodputOut: Pair<Long, Long>? = null,
 ) {
     fun render(): String = buildString {
         appendLine("[операционные метрики]")
@@ -104,10 +107,38 @@ data class OperationalSnapshot(
         appendLine("foreground_uptime_ms=$foregroundUptimeMs · background_uptime_ms=$backgroundUptimeMs (сон исключён)")
         appendLine("file_last_confirmed_goodput_in_bps=${lastFileGoodputInBps ?: -1} · out_bps=${lastFileGoodputOutBps ?: -1}")
         appendLine("Goodput: подтверждённые полезные байты / время от создания передачи, включая ожидание; wall clock может меняться. Это не скорость канала.")
+        // Диаг 2026-12-26, п. C: в коротком процессе goodput=-1 читался как
+        // «файлы не шли», хотя «завершено N» — накопительный счётчик других
+        // процессов. Последний посчитанный goodput теперь durable: показываем
+        // его с явной пометкой, что он прошлый, а не текущий.
+        if (lastFileGoodputInBps == null) previousGoodputIn?.let { (bps, ageMs) ->
+            appendLine("goodput прошлого процесса (входящие): $bps bps · ${DiagnosticsReport.formatDuration(ageMs)} назад; в этом процессе входящих завершений ещё не было")
+        }
+        if (lastFileGoodputOutBps == null) previousGoodputOut?.let { (bps, ageMs) ->
+            appendLine("goodput прошлого процесса (исходящие): $bps bps · ${DiagnosticsReport.formatDuration(ageMs)} назад; в этом процессе исходящих завершений ещё не было")
+        }
     }
 }
 
-class OperationalHealthTracker(private val clock: () -> Long) {
+/**
+ * Прошлые goodput — только как запасной факт для короткого процесса:
+ * текущий снимок при этом не затирается, рендер сам решает, что показывать.
+ * Пары — (байты/сек, момент записи epoch-ms).
+ */
+internal fun OperationalSnapshot.withPreviousGoodput(
+    incoming: Pair<Long, Long>?,
+    outgoing: Pair<Long, Long>?,
+    nowEpochMs: Long,
+): OperationalSnapshot = copy(
+    previousGoodputIn = incoming?.let { (bps, at) -> bps to (nowEpochMs - at).coerceAtLeast(0L) },
+    previousGoodputOut = outgoing?.let { (bps, at) -> bps to (nowEpochMs - at).coerceAtLeast(0L) },
+)
+
+class OperationalHealthTracker(
+    private val clock: () -> Long,
+    /** Durable-приёмник последнего goodput (прошлый процесс для отчёта). */
+    private val goodputListener: ((incoming: Boolean, bps: Long) -> Unit)? = null,
+) {
     private data class Message(val at: Long, var attempts: Int = 0, var accepted: Boolean = false)
     private val messages = LinkedHashMap<String, Message>()
     private val counters = linkedMapOf<OperationalCounter, Long>()
@@ -171,6 +202,7 @@ class OperationalHealthTracker(private val clock: () -> Long) {
         timing(if (incoming) OperationalTiming.FILE_COMPLETE_IN_WALL else OperationalTiming.FILE_COMPLETE_OUT_WALL, elapsedWallMs)
         val bps = (bytes.toDouble() * 1000 / elapsedWallMs).toLong()
         if (incoming) goodputIn = bps else goodputOut = bps
+        goodputListener?.invoke(incoming, bps)
     }
     @Synchronized fun snapshot(): OperationalSnapshot {
         val now = clock()

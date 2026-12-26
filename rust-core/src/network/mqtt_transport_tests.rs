@@ -187,3 +187,14 @@ fn own_delivery_receipts_stay_subscribed_when_the_wildcard_is_off() {
     // И широкая подписка (режим «Я сервер») покрывает всё, включая квитанции.
     assert_eq!(subscription_topics("pk_me", true), vec!["p2pm2/#".to_string()]);
 }
+
+#[test]
+fn settled_backoff_keeps_ladder_while_connection_is_young() {
+    // Флап: сессии короче минуты не сбрасывают лестницу реконнекта.
+    let fresh = Some(std::time::Instant::now());
+    assert_eq!(settled_backoff(8, fresh), 8);
+    assert_eq!(settled_backoff(1, fresh), 1);
+    assert_eq!(settled_backoff(0, fresh), 1);
+    // Нет прошлой сессии (первый ConnAck) или она прожила минуту — сброс в 1.
+    assert_eq!(settled_backoff(30, None), 1);
+}

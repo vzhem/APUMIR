@@ -455,6 +455,8 @@ fun StoryViewerDialog(
     // останавливают ленту (см. ключи LaunchedEffect ниже).
     var showReactionPicker by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
+    var showReactors by remember { mutableStateOf(false) }
+    var reactorEmoji by remember { mutableStateOf<String?>(null) }
     val feedback = rememberStoryFeedback(current.id)
     var resumed by remember(owner) { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(owner) {
@@ -486,9 +488,9 @@ fun StoryViewerDialog(
     // откликов у автора. Просьба ограничена по частоте правилами очереди.
     LaunchedEffect(current.id) { onStoryShown?.invoke(current) }
     val autoAdvanceStories = com.vladimir.messenger.ui.motion.animationPreferences().storyAdvance
-    LaunchedEffect(current.id, held, userPaused, confirmDelete, resumed, showReactionPicker, showComments, autoAdvanceStories) {
+    LaunchedEffect(current.id, held, userPaused, confirmDelete, resumed, showReactionPicker, showComments, showReactors, autoAdvanceStories) {
         if (!autoAdvanceStories) return@LaunchedEffect
-        if (StoryPlayback.frozen(held || showReactionPicker || showComments, userPaused, confirmDelete, resumed)) {
+        if (StoryPlayback.frozen(held || showReactionPicker || showComments || showReactors, userPaused, confirmDelete, resumed)) {
             return@LaunchedEffect
         }
         if (current.video != null) return@LaunchedEffect
@@ -611,7 +613,7 @@ fun StoryViewerDialog(
                     if (current.video != null) {
                         androidx.compose.runtime.key(current.authorId, current.id) {
                             StoryVideoPlayer(current,
-                                paused = StoryPlayback.frozen(held || showReactionPicker || showComments, userPaused, confirmDelete, resumed),
+                                paused = StoryPlayback.frozen(held || showReactionPicker || showComments || showReactors, userPaused, confirmDelete, resumed),
                                 onProgress = { progress = it }, onEnded = { if (autoAdvanceStories) nextNow() })
                         }
                     } else Crossfade(targetState = current, animationSpec = tween(if (com.vladimir.messenger.ui.motion.animationPreferences().storyMotion) 220 else 0), label = "story-content") { story ->
@@ -630,6 +632,7 @@ fun StoryViewerDialog(
                         onOpenPicker = { showReactionPicker = true },
                         onToggleEmoji = { emoji -> onReact?.invoke(current, emoji) },
                         onOpenComments = { showComments = true },
+                        onOpenReactors = { emoji -> reactorEmoji = emoji; showReactors = true },
                     )
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -664,6 +667,13 @@ fun StoryViewerDialog(
             summary = feedback,
             onSend = { body -> onComment?.invoke(current, body) },
             onDismiss = { showComments = false },
+        )
+    }
+    if (showReactors) {
+        StoryReactorsDialog(
+            summary = feedback,
+            focusEmoji = reactorEmoji,
+            onDismiss = { showReactors = false },
         )
     }
     if (confirmDelete && current.mine && onDeleteMine != null) {

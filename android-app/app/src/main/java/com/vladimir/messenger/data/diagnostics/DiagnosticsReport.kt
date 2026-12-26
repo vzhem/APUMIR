@@ -152,46 +152,21 @@ data class DiagnosticsFacts(
     val lastOutgoingAtMs: Long = 0L,
     /** Когда пришло последнее подтверждение доставки (0 — не было). */
     val lastAckAtMs: Long = 0L,
-    /**
-     * Когда собеседник присылал новый ключ шифрования (0 — не было). Это
-     * самая частая причина «от него не приходят»: он переустановил приложение,
-     * мы намеренно не снимаем закреплённый ключ, и переписка молчит.
-     */
+    /** Новый ключ от собеседника (0 — не было): частая причина молчания после его переустановки. */
     val peerKeyChangedAtMs: Long = 0L,
-    /**
-     * Сколько сигналов о сообщениях ядро передало приложению — по строкам
-     * журнала процесса. Если это число растёт, а «входящих показано» нет,
-     * потеря происходит у нас, а не в сети.
-     */
+    /** Сигналов ядра приложению по журналу процесса: растёт без «входящих» — потеря у нас. */
     val coreMessageSignals: Long = 0L,
-    /**
-     * Сколько раз пересылка отбросила пакет: очередь получателя переполнена.
-     * Это пакеты для ДРУГИХ узлов — телефон-хранитель не успевает их раздать.
-     */
+    /** Отбросы пересылки по полной очереди: пакеты для ДРУГИХ узлов. Источник — `relayQueueFullCumulative`. */
     val relayQueueFull: Long = 0L,
-    /**
-     * Сколько СВОИХ сообщений ждёт получателя в очереди ядра (null — ядро
-     * ещё не писало сводку, значит очередь пуста). Своя переписка живёт
-     * отдельно от чужой пересылки и никогда ею не вытесняется.
-     */
+    /** Своих сообщений ждёт получателя (null — сводки ядра нет); своя переписка чужой не вытесняется. */
     val relayQueueOwn: Long? = null,
     /** Сколько ЧУЖИХ сообщений (пересылка для других узлов) лежит в очереди. */
     val relayQueueForeign: Long? = null,
-    /**
-     * Отдельный счётчик собственных служебных сигналов и файловых пакетов.
-     * В актуальном ядре они не входят в «своё» и не занимают его резерв;
-     * число в отчёте берётся из последней доступной сводки logcat и может
-     * устареть, когда очередь опустела.
-     */
+    /** Свои служебные сигналы и пакеты передачи (в «своё» не входят): опрос ядра или logcat. */
     val relayQueueOwnSignals: Long? = null,
     /** Сколько получателей занято в последней сводке очереди ядра. */
     val relayQueueRecipients: Long? = null,
-    /**
-     * Предел своего резерва из той же сводки. «Своих=1000» при пределе 1000 —
-     * это «очередь стоит на пределе», а не случайное круглое число
-     * (владелец 2026-10-15: по одному числу нельзя было отличить застрявшую
-     * переписку от свежего потока).
-     */
+    /** Предел своего резерва: «своих=1000» при пределе 1000 — очередь на пределе (2026-10-15). */
     val relayQueueOwnLimit: Long? = null,
     /** Возраст старейшей своей записи, секунды: хвост суток и хвост минут — разные диагнозы. */
     val relayQueueOwnOldestSecs: Long? = null,
@@ -200,6 +175,20 @@ data class DiagnosticsFacts(
     val relayQueueOwnEvictions: Long = 0L,
     val relayQueueOwnDrained: Long? = null,
     val relayQueueOwnEvictionsAreCumulative: Boolean = false,
+    /** Факты очереди сняты опросом ядра сейчас, а не из выборки logcat. */
+    val relayQueuePolled: Boolean = false,
+    /** relayQueueFull — кумулятивный счётчик ядра с запуска, не счёт по logcat. */
+    val relayQueueFullCumulative: Boolean = false,
+    /** СВОИ пакеты, отклонённые из-за полного резерва (кумулятивно, опрос ядра). */
+    val relayQueueDroppedOwnFull: Long = 0L,
+    /** Отказы своих по классам: личное/пробуждение; null — ядро токены не печатает. */
+    val relayQueueDroppedPersonal: Long? = null,
+    val relayQueueDroppedWake: Long? = null,
+    /** Получатели у предела на получателя: свои/чужие; null — нет токена rlim. */
+    val relayQueueOwnAtLimit: Long? = null,
+    val relayQueueForeignAtLimit: Long? = null,
+    /** Расширенные опросные факты ядра (п. F); null — старое ядро. */
+    val coreExtended: CoreExtendedFacts? = null,
     /** Расхождений ключа обмена поймано на HELLO; null — таких не было. */
     val helloKeyMismatch: Long? = null,
     /** Расхождений поймано на ключе из вскрытого сообщения; null — не было. */
@@ -352,6 +341,8 @@ object Counters {
     const val FILE_FAILED = "file_failed"
     /** Попытки отправить фрагмент через Rust при отсутствии прямого канала, НЕ факт enqueue. */
     const val FILE_BROKER_FALLBACK_ATTEMPTS = "file_broker_fallback_attempts"
+    /** Из попыток брокера принято в custody ядра (пакет предложит брокеру круг ядра). */
+    const val FILE_BROKER_CUSTODY_ACCEPTED = "file_broker_custody_accepted"
     /** APK не имеет broker fallback для содержимого: отсутствие прямого пути. */
     const val APK_DIRECT_UNREACHABLE = "apk_direct_unreachable"
     const val NETWORK_CHANGES = "network_changes"
@@ -912,7 +903,7 @@ object DiagnosticsReport {
                     "само по себе не доказывает потерю; отдельная durable/outbox-копия остаётся, если запись прошла")
             }
             if (facts.relayQueueFull > 0L) {
-                append(" · в выборке logcat было отказов чужой пересылки из-за лимита: ${facts.relayQueueFull}")
+                append(if (facts.relayQueueFullCumulative) " · отказов чужой пересылки из-за лимита за запуск движка: ${facts.relayQueueFull}" else " · в выборке logcat было отказов чужой пересылки из-за лимита: ${facts.relayQueueFull}")
             }
         }
         val notes = buildString {
@@ -1129,18 +1120,20 @@ object DiagnosticsReport {
             "ядро передало сигналов=${facts.coreMessageSignals} " +
                 "(по журналу процесса; включает и служебные)",
         )
-        appendLine("пересылка: отброшено из-за полной очереди=${facts.relayQueueFull} (в ограниченной выборке logcat)")
+        appendLine("пересылка: отброшено из-за полной очереди=${facts.relayQueueFull} " + if (facts.relayQueueFullCumulative) "(кумулятивно с запуска движка, счётчик ядра; своих отброшено=${facts.relayQueueDroppedOwnFull}" +
+            (if (facts.relayQueueDroppedPersonal != null) "; личных=${facts.relayQueueDroppedPersonal} пробуждений=${facts.relayQueueDroppedWake}" else "") + ")" else "(в ограниченной выборке logcat)")
+        appendExtendedCoreFacts(facts)
         appendOwnQueueWaiting(facts)
         appendOwnQueueDrain(facts)
         appendLine(
             "очередь ядра: чужая пересылка=" +
                 (facts.relayQueueForeign?.toString() ?: "нет данных") +
-                (if (facts.relayQueueForeign != null) " (последняя сводка logcat)" else ""),
+                (if (facts.relayQueueForeign != null) if (facts.relayQueuePolled) " (снимок ядра при снятии отчёта)" else " (последняя сводка logcat)" else ""),
         )
         appendLine(
             "очередь ядра: получателей=" +
                 (facts.relayQueueRecipients?.toString() ?: "нет данных") +
-                (if (facts.relayQueueRecipients != null) " (последняя сводка logcat)" else ""),
+                (if (facts.relayQueueRecipients != null) if (facts.relayQueuePolled) " (снимок ядра при снятии отчёта)" else " (последняя сводка logcat)" else ""),
         )
         val ownEvictionsSource = if (facts.relayQueueOwnEvictionsAreCumulative) {
             "с запуска ядра"
@@ -1216,6 +1209,7 @@ object DiagnosticsReport {
         appendLine("ошибок=${sums.failed} (за всё время работы приложения)")
         appendLine("отменено=${sums.cancelled}")
         appendLine("file_broker_fallback_attempts=${facts.counters[Counters.FILE_BROKER_FALLBACK_ATTEMPTS] ?: 0L} (сессия; не доказательство постановки в relay)")
+        appendLine("file_broker_custody_accepted=${facts.counters[Counters.FILE_BROKER_CUSTODY_ACCEPTED] ?: 0L} (сессия; ядро удерживает копию и предложит брокеру своим кругом)")
         appendLine("apk_direct_unreachable=${facts.counters[Counters.APK_DIRECT_UNREACHABLE] ?: 0L} (сессия; APK-пакет в брокер не отправлялся)")
         facts.failureCodes.forEach { failure ->
             appendLine("ошибка.${failure.code}=${failure.count} — ${TransferErrorText.explain(failure.code)}")
@@ -1263,7 +1257,7 @@ object DiagnosticsReport {
         appendLine("отказов старта ядра=${c[Counters.CORE_FAILURES] ?: 0L}")
         val known = setOf(
             Counters.FILE_STARTED_OUT, Counters.FILE_STARTED_IN, Counters.FILE_COMPLETED,
-            Counters.FILE_FAILED, Counters.FILE_BROKER_FALLBACK_ATTEMPTS,
+            Counters.FILE_FAILED, Counters.FILE_BROKER_FALLBACK_ATTEMPTS, Counters.FILE_BROKER_CUSTODY_ACCEPTED,
             Counters.APK_DIRECT_UNREACHABLE, Counters.F4_NEGOTIATED, Counters.F4_RANGES_SENT,
             Counters.F4_RANGES_RECEIVED, Counters.F4_BYTES_SENT, Counters.F4_BYTES_RECEIVED,
             Counters.F4_RANGE_FAILURES, Counters.F4_UDP_FALLBACK, Counters.NETWORK_CHANGES,
