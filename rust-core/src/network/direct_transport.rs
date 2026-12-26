@@ -379,12 +379,16 @@ impl DirectTransport {
             },
         };
         if let Err(e) = self.tx.try_send(command) {
+            note_direct_queue_fail();
             tracing::warn!("DIRECT: command queue unavailable ({}), fallback", e);
             return false;
         }
         match reply_rx.recv_timeout(DIRECT_SEND_BUDGET) {
             Ok(sent) => sent,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                // Заявка простояла в очереди команд дольше бюджета: это
+                // отказ заведения (lane занят), а не сети.
+                note_direct_queue_fail();
                 tracing::warn!(
                     "DIRECT: no answer within {:?} for {} at {:?}, fallback",
                     DIRECT_SEND_BUDGET,
@@ -393,7 +397,10 @@ impl DirectTransport {
                 );
                 false
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => false,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                note_direct_queue_fail();
+                false
+            }
         }
     }
 
@@ -425,11 +432,15 @@ impl DirectTransport {
             },
         };
         if self.tx.send(command).await.is_err() {
+            note_direct_queue_fail();
             return false;
         }
         match tokio::time::timeout(DIRECT_SEND_BUDGET, reply_rx).await {
             Ok(Ok(sent)) => sent,
-            _ => false,
+            _ => {
+                note_direct_queue_fail();
+                false
+            }
         }
     }
 
@@ -448,8 +459,11 @@ impl DirectTransport {
                 reply: Reply::Async(reply_tx), enqueued_at: Instant::now() },
         };
         // Discovery never waits for space behind a large file/message queue.
-        if self.tx.try_send(command).is_err() { return false; }
-        matches!(tokio::time::timeout(DIRECT_SEND_BUDGET, reply_rx).await, Ok(Ok(true)))
+        if self.tx.try_send(command).is_err() { note_direct_queue_fail(); return false; }
+        match tokio::time::timeout(DIRECT_SEND_BUDGET, reply_rx).await {
+            Ok(Ok(sent)) => sent,
+            _ => { note_direct_queue_fail(); false }
+        }
     }
 
     pub fn send_bound_blocking(&self, peer_id: &str, addr: Option<SocketAddr>, factory: BoundFrameFactory) -> bool {
@@ -461,8 +475,11 @@ impl DirectTransport {
             addr, payload: FramePayload::Bound(factory), kind: JobKind::Interactive,
             reply: Reply::Blocking(tx), enqueued_at: Instant::now(),
         }};
-        if self.tx.try_send(command).is_err() { return false; }
-        matches!(rx.recv_timeout(DIRECT_SEND_BUDGET), Ok(true))
+        if self.tx.try_send(command).is_err() { note_direct_queue_fail(); return false; }
+        match rx.recv_timeout(DIRECT_SEND_BUDGET) {
+            Ok(sent) => sent,
+            _ => { note_direct_queue_fail(); false }
+        }
     }
 
     /// Есть ли живое соединение с узлом (исходящее или усыновлённое).
@@ -762,6 +779,7 @@ fn spawn_lane(peer_id: &str, shared: &Arc<Shared>) -> PeerLane {
         let mut unreachable: Option<(SocketAddr, Instant)> = None;
         while let Some(job) = rx.recv().await {
             if job.enqueued_at.elapsed() >= DIRECT_SEND_BUDGET {
+                note_direct_queue_fail();
                 tracing::warn!(
                     "DIRECT: frame to {} waited {:?} in lane, caller gave up - dropped",
                     peer_id,
@@ -797,6 +815,40 @@ fn spawn_lane(peer_id: &str, shared: &Arc<Shared>) -> PeerLane {
     PeerLane {
         tx,
         last_used: Instant::now(),
+    }
+}
+
+/// Заявка не дождалась своей дорожки в бюджете вызывающего (очередь lane
+/// занята файлом/дискавери): причина отказа №1 в поле, считаем отдельным
+/// счётчиком, а не прячем в общий false (диаг 2026-12-26, п. F).
+fn note_direct_queue_fail() {
+    crate::engine::outgoing_activity::POWER_COUNTERS
+        .quic_fail_queue
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Одна отправка: адрес есть, открыть соединение не удалось ни по одному.
+fn note_direct_connect_fail() {
+    crate::engine::outgoing_activity::POWER_COUNTERS
+        .quic_fail_connect
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Одна отправка: ни живого соединения, ни пригодного адреса.
+fn note_direct_no_route() {
+    crate::engine::outgoing_activity::POWER_COUNTERS
+        .quic_fail_no_route
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Одна отправка уперлась в соединение и не ушла по нему (таймаут записи
+/// стрима отделяем от прочих обрывов).
+fn note_direct_stream_fail(timed_out: bool) {
+    let counters = &crate::engine::outgoing_activity::POWER_COUNTERS;
+    if timed_out {
+        counters.quic_fail_stream_timeout.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        counters.quic_fail_stream.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -848,6 +900,7 @@ async fn send_one(
             }
         };
         let mut timed_out = false;
+        let mut last_timed_out = false;
         let write = async {
             match kind {
                 JobKind::Interactive => conn.send_message(&bytes).await,
@@ -910,9 +963,12 @@ async fn send_one(
             shared.pool.remove_if_same(&key, conn.stable_id()).await;
         }
         if acquired.fresh || timed_out {
+            note_direct_stream_fail(timed_out);
             return SendOutcome::StreamFailed;
         }
+        last_timed_out = timed_out;
     }
+    note_direct_stream_fail(last_timed_out);
     SendOutcome::StreamFailed
 }
 
@@ -932,6 +988,7 @@ async fn acquire(
     }
 
     let Some(addr) = addr else {
+        note_direct_no_route();
         tracing::debug!(
             "DIRECT: no address and no live connection for {}",
             String::from_utf8_lossy(key)
@@ -963,6 +1020,7 @@ async fn acquire(
     let local_ipv6 = crate::network::dual_stack::local_ipv6_available();
     let targets = crate::network::dual_stack::routable_targets(targets, local_ipv6);
     if targets.is_empty() {
+        note_direct_no_route();
         tracing::debug!(
             "DIRECT: no routable address for {} (local IPv6: {})",
             String::from_utf8_lossy(key),
@@ -993,6 +1051,7 @@ async fn acquire(
         }
     }
     let Some((conn, addr)) = connected else {
+        note_direct_connect_fail();
         return None;
     };
     crate::engine::outgoing_activity::POWER_COUNTERS

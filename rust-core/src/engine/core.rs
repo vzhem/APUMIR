@@ -1686,12 +1686,24 @@ impl P2PCore {
                     if presence.version.saturating_add(crate::config::defaults::PRESENCE_VERSION_TOLERANCE)
                         <= crate::config::defaults::PRESENCE_VERSION
                     {
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .presence_rejected_version
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         tracing::info!(
                             "PRESENCE K4: ignored personal presence from {} - version {} is too old",
                             presence.node_id,
                             presence.version
                         );
                         return None;
+                    }
+                    if presence.version == crate::config::defaults::PRESENCE_VERSION {
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .presence_current_version
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    } else {
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .presence_old_version
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
                     if network.local_node_id().as_deref() == Some(presence.node_id.as_str()) {
                         return None;
@@ -3713,6 +3725,20 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
             // observed together with one final event, process it now and restart next iteration.
             if polled_event.is_none() {
                 if let Some(reason) = transport.restart_reason() {
+                    // Кумулятивный разбор перезапусков по причинам (диаг
+                    // 2026-12-26, п. F): «сессия падает» без причины не лечится.
+                    {
+                        use crate::network::mqtt_liveness::MqttRestartReason as R;
+                        let counters = &super::outgoing_activity::POWER_COUNTERS;
+                        let slot = match reason {
+                            R::Stalled { .. } => &counters.mqtt_restart_stalled,
+                            R::NotificationChannelClosed => &counters.mqtt_restart_channel_closed,
+                            R::EventLoopTaskFinished => &counters.mqtt_restart_task_finished,
+                            R::ProbeStopped => &counters.mqtt_restart_probe_stopped,
+                            R::BrokerChanged | R::PrimaryPathRebuild => &counters.mqtt_restart_planned,
+                        };
+                        slot.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
                     let previous_generation = session_generation;
                     let next_generation = session_generation.saturating_add(1);
                     tracing::error!(
@@ -3833,6 +3859,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                         if peer_presence_version.saturating_add(crate::config::defaults::PRESENCE_VERSION_TOLERANCE)
                             <= crate::config::defaults::PRESENCE_VERSION
                         {
+                            crate::engine::outgoing_activity::POWER_COUNTERS
+                                .presence_rejected_version
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             tracing::info!(
                                 "PRESENCE: ignored {} - version {} is too old (ours {})",
                                 peer_id,
@@ -3840,6 +3869,15 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 crate::config::defaults::PRESENCE_VERSION
                             );
                             continue;
+                        }
+                        if peer_presence_version == crate::config::defaults::PRESENCE_VERSION {
+                            crate::engine::outgoing_activity::POWER_COUNTERS
+                                .presence_current_version
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        } else {
+                            crate::engine::outgoing_activity::POWER_COUNTERS
+                                .presence_old_version
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         }
                         // Объявление без даты - из старой сборки. Проверить
                         // его свежесть нечем, а именно такие записи и копились
@@ -4091,6 +4129,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     if sender_version + crate::config::defaults::PRESENCE_VERSION_TOLERANCE
                         <= crate::config::defaults::PRESENCE_VERSION
                     {
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .presence_rejected_version
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         tracing::info!(
                             "Gossip: ignored list from {} - version {} is too old",
                             sender,
@@ -5264,6 +5305,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
             changed
         };
         if !changed { return; }
+        crate::engine::outgoing_activity::POWER_COUNTERS
+            .public_addr_changes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         addr_changed_flag.store(true, std::sync::atomic::Ordering::Relaxed);
         tracing::info!("{}: my external address changed = {} — personal presence to own", source, addr);
         if let Some(gossip) = gossip {
@@ -5848,8 +5892,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
         let queue_facts = self.relay_queue.as_ref().map(|q| {
             let s = q.stats();
             let by_class = q.counts_by_class();
+            let (own_at_limit, foreign_at_limit) = q.recipients_at_limit();
             format!(
-                " relayq={},{},{},{},{},{},{},{} dropf={} dropo={} clsp={} clsw={} clsa={} clsg={}",
+                " relayq={},{},{},{},{},{},{},{} dropf={} dropo={} dropp={} dropw={} rlim={} clsp={} clsw={} clsa={} clsg={}",
                 s.own,
                 s.own_transients,
                 s.foreign,
@@ -5860,6 +5905,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                 s.own_oldest_age_ms.map_or(-1, |ms| ms / 1000),
                 s.dropped_full_foreign,
                 s.dropped_full_own,
+                q.dropped_personal(),
+                q.dropped_wake(),
+                format_args!("{},{}", own_at_limit, foreign_at_limit),
                 by_class[0].1,
                 by_class[1].1,
                 by_class[2].1,
@@ -5888,8 +5936,50 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
             p.quic_frames_in.load(std::sync::atomic::Ordering::Relaxed),
             p.quic_idle_closed.load(std::sync::atomic::Ordering::Relaxed),
         );
+        // Расширенный хвост (диаг 2026-12-26, пп. F): причины отказов
+        // прямого пути, исходы PEX, транзит помощника, перезапуски MQTT,
+        // версии presence, смены публичного адреса, свежесть STUN.
+        let load = |c: &std::sync::atomic::AtomicU64| c.load(std::sync::atomic::Ordering::Relaxed);
+        let (pex_delivered, pex_verified, pex_failed, pex_records, pex_identities, pex_pending) =
+            self.peer_exchange.snapshot_diagnostics();
+        let (transit_ok, transit_declined, transit_live) = self.peer_assistance.transit_diagnostics();
+        let stun_last_ok = self.outgoing_activity.last_stun_ok_ms();
+        let stun_age_secs: i64 = if stun_last_ok <= 0 {
+            -1
+        } else {
+            (now.saturating_sub(stun_last_ok) / 1000).max(0)
+        };
+        let stun_due_secs = (self.outgoing_activity.stun_refresh_due_in_ms(now) / 1000) as i64;
+        let extended_facts = format!(
+            " qfail={},{},{},{},{} pexd={},{},{} pexs={},{},{} tr={},{},{} mr={},{},{},{},{} pv={},{},{} pubchg={} stunage={} stundue={}",
+            load(&p.quic_fail_queue),
+            load(&p.quic_fail_connect),
+            load(&p.quic_fail_no_route),
+            load(&p.quic_fail_stream_timeout),
+            load(&p.quic_fail_stream),
+            pex_delivered,
+            pex_verified,
+            pex_failed,
+            pex_records,
+            pex_identities,
+            pex_pending,
+            transit_ok,
+            transit_declined,
+            transit_live,
+            load(&p.mqtt_restart_stalled),
+            load(&p.mqtt_restart_channel_closed),
+            load(&p.mqtt_restart_task_finished),
+            load(&p.mqtt_restart_probe_stopped),
+            load(&p.mqtt_restart_planned),
+            load(&p.presence_current_version),
+            load(&p.presence_old_version),
+            load(&p.presence_rejected_version),
+            load(&p.public_addr_changes),
+            stun_age_secs,
+            stun_due_secs,
+        );
         format!(
-            "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}{}{}",
+            "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}{}{}{}",
             bind_stack,
             public_stack,
             if local_has_ipv6 { "yes" } else { "no" },
@@ -5897,6 +5987,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
             ipv6_switch,
             queue_facts,
             power_facts,
+            extended_facts,
         )
     }
 

@@ -213,6 +213,10 @@ struct Received { digest: [u8; 32], expires: i64, receipt: Receipt }
 struct Route { origin: String, recipient: HelperIdentity, digest: [u8; 32], expires: i64 }
 #[derive(Default)]
 struct State {
+    /// Кумулятивные исходы транзита помощника (диаг 2026-12-26, п. F):
+    /// сколько маршрутов приняли и сколько отклонил допуск (квота/лимит).
+    transit_accepted: u64,
+    transit_declined: u64,
     pending: HashMap<[u8; 16], Pending>,
     quality: HelperQuality,
     policy: HelperPolicy,
@@ -246,6 +250,13 @@ pub struct PeerAssistance { state: Mutex<State> }
 impl PeerAssistance {
     /// Online transit defaults on, but has its own owner control, separate from disk custody.
     pub fn new() -> Self { Self::default() }
+
+    /// Снимок транзита для диагностики (диаг 2026-12-26, п. F):
+    /// (принято, отклонено допуском, живых маршрутов) за процесс.
+    pub fn transit_diagnostics(&self) -> (u64, u64, usize) {
+        let s = self.state.lock().unwrap();
+        (s.transit_accepted, s.transit_declined, s.routes.len())
+    }
 
     pub fn set_policy(&self, enabled: bool, routes: u32, bytes: u32, relays: u32) {
         // Do not reset counters or drop accepted routes on toggles: neither grants fresh quota.
@@ -374,6 +385,7 @@ impl PeerAssistance {
                     || packet.header.sender.claims.signing_key != c.signing_key || packet.header.recipient == c.to
                     || s.routes.contains_key(&(c.from.clone(), packet.header.packet_id)) { return None; }
                 if s.routes.len() >= s.policy.max_routes {
+                    s.transit_declined += 1;
                     decline(&mut s, &mut effect, &c.from, packet.header.packet_id, now);
                     return Some(effect);
                 }
@@ -381,9 +393,11 @@ impl PeerAssistance {
                 if target.identity.claims.signing_key != packet.header.recipient_signing_key
                     || target.identity.claims.exchange_key != packet.header.recipient_exchange_key { return None; }
                 if !admit_transit(&mut s, &c.from, bytes.len(), now) {
+                    s.transit_declined += 1;
                     decline(&mut s, &mut effect, &c.from, packet.header.packet_id, now);
                     return Some(effect);
                 }
+                s.transit_accepted += 1;
                 s.routes.insert((c.from.clone(), packet.header.packet_id), Route { origin: c.from, recipient: target.identity,
                     digest: packet.digest()?, expires: packet.header.expires_at_ms });
                 effect.outbound.push((packet.header.recipient.clone(), AssistOperation::Deliver { packet }));

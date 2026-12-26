@@ -276,6 +276,11 @@ struct Pending {
 
 #[derive(Default)]
 struct State {
+    /// Кумулятивные исходы PEX (диаг 2026-12-26, п. F): раунды видны без
+    /// того, сколько доставлено/подтверждено/провалилось.
+    delivered: u64,
+    verified: u64,
+    failed: u64,
     records: HashMap<(String, SocketAddr), CachedRecord>,
     identities: HashMap<String, HelperIdentity>,
     authenticated: HashMap<String, (SocketAddr, i64)>,
@@ -639,6 +644,21 @@ impl PeerExchange {
         true
     }
 
+    /// Снимок для диагностики (диаг 2026-12-26, п. F): кумулятивные исходы
+    /// и живые размеры каталога/ожидающих — без идентификаторов узлов.
+    /// (delivered, verified, failed, records, identities, pending)
+    pub fn snapshot_diagnostics(&self) -> (u64, u64, u64, usize, usize, usize) {
+        let state = self.state.lock().unwrap();
+        (
+            state.delivered,
+            state.verified,
+            state.failed,
+            state.records.len(),
+            state.identities.len(),
+            state.pending.len(),
+        )
+    }
+
     pub fn note_route_failure(&self, peer: &str, endpoint: Option<SocketAddr>, now: i64) {
         if let Some(addr) = endpoint {
             fail(&mut self.state.lock().unwrap(), peer, addr, now);
@@ -649,6 +669,7 @@ impl PeerExchange {
     pub fn mark_send_result(&self, peer: &str, endpoint: SocketAddr, delivered: bool, now: i64) {
         let mut s = self.state.lock().unwrap();
         if delivered {
+            s.delivered += 1;
             if let Some(p) = s.pending.get_mut(peer) { p.stream_delivered = true; }
         } else if let Some(p) = s.pending.remove(peer) {
             fail(&mut s, peer, p.endpoint, now);
@@ -815,6 +836,7 @@ impl PeerExchange {
         }
         let a = s.attempts.entry((c.from.clone(), remote)).or_default();
         a.verified_at_ms = now; a.failures = 0; a.failed_at_ms = 0;
+        s.verified += 1;
         a.retry_at_ms = now.saturating_add(if urgent { 60_000 } else { HEALTHY_REFRESH_MS });
         a.remote_bloom = c.known.clone();
         if let Some(record) = s.records.get_mut(&(c.from.clone(), remote)) {
@@ -916,6 +938,7 @@ fn fail(s: &mut State, id: &str, endpoint: SocketAddr, now: i64) {
     if a.failed_at_ms > 0 && now.saturating_sub(a.failed_at_ms) < 30_000 { return; }
     a.failures = a.failures.saturating_add(1);
     a.failed_at_ms = now;
+    s.failed += 1;
     let delay = 30_000_i64.saturating_mul(1_i64 << a.failures.min(6)).min(MAX_BACKOFF_MS);
     a.retry_at_ms = now.saturating_add(delay);
     s.dirty = true;

@@ -38,6 +38,34 @@ pub struct NativePowerCounters {
     pub quic_frames_out: AtomicU64,
     pub quic_frames_in: AtomicU64,
     pub quic_idle_closed: AtomicU64,
+    // Расширенная телеметрия отказов (диаг 2026-12-26, пп. F): причины, по
+    // которым прямой путь не состоялся, — иначе «не соединяется напрямую»
+    // виден только по хвосту журнала.
+    /// Заявка не дождалась дорожки в бюджете вызывающего (lane занят/очередь).
+    pub quic_fail_queue: AtomicU64,
+    /// Адрес был, соединение открыть не удалось (таймаут/отказ обоих стеков).
+    pub quic_fail_connect: AtomicU64,
+    /// Нет ни живого соединения, ни адреса для нового.
+    pub quic_fail_no_route: AtomicU64,
+    /// Соединение было, запись стрима не уложилась в STREAM_TIMEOUT.
+    pub quic_fail_stream_timeout: AtomicU64,
+    /// Соединение было, запись стрима оборвалась иначе.
+    pub quic_fail_stream: AtomicU64,
+    /// Публичный адрес телефона реально менялся за запуск (STUN/отражение).
+    pub public_addr_changes: AtomicU64,
+    /// Принятые объявления presence текущей версии (события, не узлы).
+    pub presence_current_version: AtomicU64,
+    /// Принятые объявления presence старшей/прошлой версии в допуске.
+    pub presence_old_version: AtomicU64,
+    /// Объявления presence слишком старой версии, отброшены фильтром.
+    pub presence_rejected_version: AtomicU64,
+    /// Перезапуски MQTT-сессии по причинам (кумулятивно за процесс).
+    pub mqtt_restart_stalled: AtomicU64,
+    pub mqtt_restart_channel_closed: AtomicU64,
+    pub mqtt_restart_task_finished: AtomicU64,
+    pub mqtt_restart_probe_stopped: AtomicU64,
+    /// Осознанные пересоздания: смена брокера в настройках / rebuild пути.
+    pub mqtt_restart_planned: AtomicU64,
 }
 
 impl NativePowerCounters {
@@ -61,6 +89,20 @@ impl NativePowerCounters {
             quic_frames_out: AtomicU64::new(0),
             quic_frames_in: AtomicU64::new(0),
             quic_idle_closed: AtomicU64::new(0),
+            quic_fail_queue: AtomicU64::new(0),
+            quic_fail_connect: AtomicU64::new(0),
+            quic_fail_no_route: AtomicU64::new(0),
+            quic_fail_stream_timeout: AtomicU64::new(0),
+            quic_fail_stream: AtomicU64::new(0),
+            public_addr_changes: AtomicU64::new(0),
+            presence_current_version: AtomicU64::new(0),
+            presence_old_version: AtomicU64::new(0),
+            presence_rejected_version: AtomicU64::new(0),
+            mqtt_restart_stalled: AtomicU64::new(0),
+            mqtt_restart_channel_closed: AtomicU64::new(0),
+            mqtt_restart_task_finished: AtomicU64::new(0),
+            mqtt_restart_probe_stopped: AtomicU64::new(0),
+            mqtt_restart_planned: AtomicU64::new(0),
         }
     }
 
@@ -262,6 +304,11 @@ impl OutgoingActivityGate {
     /// Record a successful STUN reflection timestamp.
     pub fn note_stun_reflected(&self, now_ms: i64) {
         self.last_stun_ok_ms.store(now_ms, Ordering::Release);
+    }
+
+    /// Момент последнего успешного STUN (0 — ещё ни разу в этой сети).
+    pub fn last_stun_ok_ms(&self) -> i64 {
+        self.last_stun_ok_ms.load(Ordering::Acquire)
     }
 
     /// Whether STUN has never succeeded in this network epoch or is stale enough

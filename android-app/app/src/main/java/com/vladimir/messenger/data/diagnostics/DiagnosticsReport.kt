@@ -152,41 +152,21 @@ data class DiagnosticsFacts(
     val lastOutgoingAtMs: Long = 0L,
     /** Когда пришло последнее подтверждение доставки (0 — не было). */
     val lastAckAtMs: Long = 0L,
-    /**
-     * Когда собеседник присылал новый ключ шифрования (0 — не было). Это
-     * самая частая причина «от него не приходят»: он переустановил приложение,
-     * мы намеренно не снимаем закреплённый ключ, и переписка молчит.
-     */
+    /** Новый ключ от собеседника (0 — не было): частая причина молчания после его переустановки. */
     val peerKeyChangedAtMs: Long = 0L,
-    /**
-     * Сколько сигналов о сообщениях ядро передало приложению — по строкам
-     * журнала процесса. Если это число растёт, а «входящих показано» нет,
-     * потеря происходит у нас, а не в сети.
-     */
+    /** Сигналов ядра приложению по журналу процесса: растёт без «входящих» — потеря у нас. */
     val coreMessageSignals: Long = 0L,
     /** Отбросы пересылки по полной очереди: пакеты для ДРУГИХ узлов. Источник — `relayQueueFullCumulative`. */
     val relayQueueFull: Long = 0L,
-    /**
-     * Сколько СВОИХ сообщений ждёт получателя в очереди ядра (null — ядро
-     * ещё не писало сводку, значит очередь пуста). Своя переписка живёт
-     * отдельно от чужой пересылки и никогда ею не вытесняется.
-     */
+    /** Своих сообщений ждёт получателя (null — сводки ядра нет); своя переписка чужой не вытесняется. */
     val relayQueueOwn: Long? = null,
     /** Сколько ЧУЖИХ сообщений (пересылка для других узлов) лежит в очереди. */
     val relayQueueForeign: Long? = null,
-    /**
-     * Свои служебные сигналы и пакеты передачи (в «своё» не входят).
-     * Источник — сводка ядра: опрос при снятии отчёта или последняя logcat.
-     */
+    /** Свои служебные сигналы и пакеты передачи (в «своё» не входят): опрос ядра или logcat. */
     val relayQueueOwnSignals: Long? = null,
     /** Сколько получателей занято в последней сводке очереди ядра. */
     val relayQueueRecipients: Long? = null,
-    /**
-     * Предел своего резерва из той же сводки. «Своих=1000» при пределе 1000 —
-     * это «очередь стоит на пределе», а не случайное круглое число
-     * (владелец 2026-10-15: по одному числу нельзя было отличить застрявшую
-     * переписку от свежего потока).
-     */
+    /** Предел своего резерва: «своих=1000» при пределе 1000 — очередь на пределе (2026-10-15). */
     val relayQueueOwnLimit: Long? = null,
     /** Возраст старейшей своей записи, секунды: хвост суток и хвост минут — разные диагнозы. */
     val relayQueueOwnOldestSecs: Long? = null,
@@ -201,6 +181,14 @@ data class DiagnosticsFacts(
     val relayQueueFullCumulative: Boolean = false,
     /** СВОИ пакеты, отклонённые из-за полного резерва (кумулятивно, опрос ядра). */
     val relayQueueDroppedOwnFull: Long = 0L,
+    /** Отказы своих по классам: личное/пробуждение; null — ядро токены не печатает. */
+    val relayQueueDroppedPersonal: Long? = null,
+    val relayQueueDroppedWake: Long? = null,
+    /** Получатели у предела на получателя: свои/чужие; null — нет токена rlim. */
+    val relayQueueOwnAtLimit: Long? = null,
+    val relayQueueForeignAtLimit: Long? = null,
+    /** Расширенные опросные факты ядра (п. F); null — старое ядро. */
+    val coreExtended: CoreExtendedFacts? = null,
     /** Расхождений ключа обмена поймано на HELLO; null — таких не было. */
     val helloKeyMismatch: Long? = null,
     /** Расхождений поймано на ключе из вскрытого сообщения; null — не было. */
@@ -1130,7 +1118,9 @@ object DiagnosticsReport {
             "ядро передало сигналов=${facts.coreMessageSignals} " +
                 "(по журналу процесса; включает и служебные)",
         )
-        appendLine("пересылка: отброшено из-за полной очереди=${facts.relayQueueFull} " + if (facts.relayQueueFullCumulative) "(кумулятивно с запуска движка, счётчик ядра; своих отброшено=${facts.relayQueueDroppedOwnFull})" else "(в ограниченной выборке logcat)")
+        appendLine("пересылка: отброшено из-за полной очереди=${facts.relayQueueFull} " + if (facts.relayQueueFullCumulative) "(кумулятивно с запуска движка, счётчик ядра; своих отброшено=${facts.relayQueueDroppedOwnFull}" +
+            (if (facts.relayQueueDroppedPersonal != null) "; личных=${facts.relayQueueDroppedPersonal} пробуждений=${facts.relayQueueDroppedWake}" else "") + ")" else "(в ограниченной выборке logcat)")
+        appendExtendedCoreFacts(facts)
         appendOwnQueueWaiting(facts)
         appendOwnQueueDrain(facts)
         appendLine(

@@ -739,6 +739,11 @@ pub struct RelayQueue {
     dropped_full_own: AtomicU64,
     /// Кумулятивно: сколько чужих отклонено из-за лимитов получателя/общего.
     dropped_full_foreign: AtomicU64,
+    /// Кумулятивно: сколько ЛИЧНЫХ своих отклонено переполнением (диаг
+    /// 2026-12-26, п. F) — потеря переписки видна отдельно от служебной.
+    dropped_personal: AtomicU64,
+    /// Кумулятивно: сколько ПРОБУЖДЕНИЙ своих отклонено переполнением.
+    dropped_wake: AtomicU64,
     max_per_recipient: usize,
     max_total: usize,
     max_own_per_recipient: usize,
@@ -779,6 +784,8 @@ impl RelayQueue {
             own_coalesced: AtomicUsize::new(0),
             dropped_full_own: AtomicU64::new(0),
             dropped_full_foreign: AtomicU64::new(0),
+            dropped_personal: AtomicU64::new(0),
+            dropped_wake: AtomicU64::new(0),
             max_per_recipient: MAX_PER_RECIPIENT,
             max_total: MAX_TOTAL,
             max_own_per_recipient: MAX_OWN_PER_RECIPIENT,
@@ -807,6 +814,8 @@ impl RelayQueue {
             own_coalesced: AtomicUsize::new(0),
             dropped_full_own: AtomicU64::new(0),
             dropped_full_foreign: AtomicU64::new(0),
+            dropped_personal: AtomicU64::new(0),
+            dropped_wake: AtomicU64::new(0),
             max_per_recipient,
             max_total,
             max_own_per_recipient,
@@ -980,7 +989,7 @@ impl RelayQueue {
 
         // Запас на получателя.
         if self.max_own_per_recipient == 0 || self.max_own_total == 0 {
-            self.dropped_full_own.fetch_add(1, Ordering::Relaxed);
+            self.note_own_drop(class);
             return Err(RelayQueueError::OwnQueueFull {
                 max: self.max_own_total,
             });
@@ -995,7 +1004,7 @@ impl RelayQueue {
             {
                 // Уступать некому: запас служебного занят пробуждением. Тогда
                 // теряется входящий служебный пакет, а не адрес собеседника.
-                self.dropped_full_own.fetch_add(1, Ordering::Relaxed);
+                self.note_own_drop(class);
                 return Ok((false, stale));
             }
         } else {
@@ -1010,7 +1019,7 @@ impl RelayQueue {
             {
                 // Класс переполнен, вытеснять внутри него нечего: входящее не
                 // принято. «Принято» не должно оказаться ложью.
-                self.dropped_full_own.fetch_add(1, Ordering::Relaxed);
+                self.note_own_drop(class);
                 return Ok((false, stale));
             }
 
@@ -1036,7 +1045,7 @@ impl RelayQueue {
             if self.own_count_locked(&entries) >= self.max_own_total {
                 // Вытеснять нечего (вся переписка уже самая свежая) — честно
                 // отказываем, чтобы «принято» не оказалось ложью.
-                self.dropped_full_own.fetch_add(1, Ordering::Relaxed);
+                self.note_own_drop(class);
                 return Err(RelayQueueError::OwnQueueFull {
                     max: self.max_own_total,
                 });
@@ -1462,6 +1471,29 @@ impl RelayQueue {
         self.own_coalesced.load(Ordering::Relaxed)
     }
 
+    /// Честный отказ своей записи: общий счётчик плюс разбивка по паре
+    /// классов, которые важны владельцу, — личное и пробуждение (п. F).
+    fn note_own_drop(&self, class: TrafficClass) {
+        self.dropped_full_own.fetch_add(1, Ordering::Relaxed);
+        match class {
+            TrafficClass::Personal => {
+                self.dropped_personal.fetch_add(1, Ordering::Relaxed);
+            }
+            TrafficClass::WakeAddress => {
+                self.dropped_wake.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn dropped_personal(&self) -> u64 {
+        self.dropped_personal.load(Ordering::Relaxed)
+    }
+
+    pub fn dropped_wake(&self) -> u64 {
+        self.dropped_wake.load(Ordering::Relaxed)
+    }
+
     /// Кумулятивно: входящих отклонено из-за полного резерва своих.
     pub fn dropped_full_own(&self) -> u64 {
         self.dropped_full_own.load(Ordering::Relaxed)
@@ -1602,6 +1634,28 @@ impl RelayQueue {
             .collect();
         let next = (start + limit) % total;
         (page, next)
+    }
+
+    /// Получатели, упёршиеся в свой лимит (диаг 2026-12-26, п. F):
+    /// сколько разных адресов имеют >= max_own_per_recipient своих записей
+    /// (не transient) и сколько — >= max_per_recipient чужих. Без самих
+    /// идентификаторов: только факт упора.
+    pub fn recipients_at_limit(&self) -> (usize, usize) {
+        let entries = self.entries.lock().unwrap();
+        let mut own_counts: HashMap<&str, usize> = HashMap::new();
+        let mut foreign_counts: HashMap<&str, usize> = HashMap::new();
+        for entry in entries.values() {
+            if entry.own {
+                if !entry.kind.is_transient() {
+                    *own_counts.entry(entry.message.recipient.as_str()).or_default() += 1;
+                }
+            } else {
+                *foreign_counts.entry(entry.message.recipient.as_str()).or_default() += 1;
+            }
+        }
+        let own_at = own_counts.values().filter(|c| **c >= self.max_own_per_recipient).count();
+        let foreign_at = foreign_counts.values().filter(|c| **c >= self.max_per_recipient).count();
+        (own_at, foreign_at)
     }
 
     /// Сколько СВОИХ записей в каждом классе важности.
@@ -2387,6 +2441,29 @@ mod tests {
         assert_eq!(q.dropped_full_own(), 1);
         assert_eq!(q.dropped_full_foreign(), 0);
         assert_eq!(q.stats().dropped_full_own, 1);
+    }
+
+    #[test]
+    fn own_drops_split_personal_and_wake() {
+        // Разбивка отказов своих по классам (диаг 2026-12-26, п. F): потерянное
+        // личное и потерянное пробуждение — разные беды, видны по отдельности.
+        let q = RelayQueue::with_all_limits(10, 10, 10, 0);
+        assert!(q.enqueue_own(own_msg("o1", "pk_b")).is_err());
+        assert!(q.enqueue_own(msg("ppres-w1", "pk_b")).is_err());
+        assert_eq!(q.dropped_full_own(), 2);
+        assert_eq!(q.dropped_personal(), 1);
+        assert_eq!(q.dropped_wake(), 1);
+    }
+
+    #[test]
+    fn recipients_at_limit_counts_only_saturated() {
+        let q = RelayQueue::with_all_limits(2, 100, 2, 100);
+        q.enqueue(msg("f1", "pk_b")).unwrap();
+        q.enqueue(msg("f2", "pk_b")).unwrap();
+        q.enqueue_own(own_msg("o1", "pk_c")).unwrap();
+        q.enqueue_own(own_msg("o2", "pk_c")).unwrap();
+        q.enqueue_own(own_msg("o3", "pk_d")).unwrap();
+        assert_eq!(q.recipients_at_limit(), (1, 1));
     }
 
     #[test]

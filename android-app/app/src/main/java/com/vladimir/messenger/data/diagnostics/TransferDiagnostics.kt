@@ -471,9 +471,10 @@ object TransferDiagnostics {
         }
         // Опрос ядра перекрывает logcat-выборку там, где ядро токены шлёт:
         // очередь/отбросы становятся снимком момента, а не счастьем хвоста.
-        val facts = logcatFacts.withRelayQueueCoreFacts(
-            runCatching { RelayQueueCoreFacts.parse(RustBridge.directChannelStatus()) }.getOrNull(),
-        )
+        val directStatusNow = runCatching { RustBridge.directChannelStatus() }.getOrNull()
+        val facts = logcatFacts
+            .withRelayQueueCoreFacts(RelayQueueCoreFacts.parse(directStatusNow))
+            .withCoreExtendedFacts(CoreExtendedFacts.parse(directStatusNow))
         onStage?.invoke(STAGE_REPORT)
         // On-demand storage inspection runs AFTER the immediately visible partial report.
         // No background polling, no cleanup, no identity/key-store access.
@@ -612,7 +613,9 @@ object TransferDiagnostics {
         val liveDirect = if (running) runCatching { RustBridge.liveSwarmPeerIds().size }.getOrNull() else null
         // Опрос ядра сейчас (диаг 2026-12-26, пп. A/B): очередь и отбросы —
         // фактом, а не счастьем хвоста logcat. Старое ядро токенов не шлёт — null.
-        val coreQueueFacts = if (running) runCatching { RelayQueueCoreFacts.parse(RustBridge.directChannelStatus()) }.getOrNull() else null
+        val directStatusNow = if (running) runCatching { RustBridge.directChannelStatus() }.getOrNull() else null
+        val coreQueueFacts = RelayQueueCoreFacts.parse(directStatusNow)
+        val coreExtendedFacts = CoreExtendedFacts.parse(directStatusNow)
         val externalAllowed = if (running) runCatching { RustBridge.externalTransportAllowed() }.getOrNull() else null
         // Полное имя java.lang.Runtime: иначе песочница, где нет JDK, видит
         // «Runtime» как имя без объявления (ложное срабатывание проверки).
@@ -710,6 +713,11 @@ object TransferDiagnostics {
             relayQueueFull = coreQueueFacts?.droppedFullForeign ?: logcat.relayQueueFull,
             relayQueueFullCumulative = coreQueueFacts != null,
             relayQueueDroppedOwnFull = coreQueueFacts?.droppedFullOwn ?: 0L,
+            relayQueueDroppedPersonal = coreQueueFacts?.droppedPersonal,
+            relayQueueDroppedWake = coreQueueFacts?.droppedWake,
+            relayQueueOwnAtLimit = coreQueueFacts?.ownAtLimit,
+            relayQueueForeignAtLimit = coreQueueFacts?.foreignAtLimit,
+            coreExtended = coreExtendedFacts,
             relayQueuePolled = coreQueueFacts != null,
             relayQueueOwn = coreQueueFacts?.own ?: logcat.queueOwn,
             relayQueueForeign = coreQueueFacts?.foreign ?: logcat.queueForeign,
