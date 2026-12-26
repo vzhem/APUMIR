@@ -87,7 +87,17 @@ const INBOUND_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// получают `false` сразу, без нового 4-секундного ожидания: отправитель
 /// файла шлёт кадры один за другим, и каждый мёртвый адрес стоил бы ему
 /// секунд. Окно короткое - узел мог как раз появиться.
-const FAIL_FAST_WINDOW: Duration = Duration::from_secs(15);
+const FAIL_FAST_BASE_SECS: u64 = 15;
+
+/// Окно fail-fast по подряд идущим неудачам подключения на тот же адрес:
+/// 15 с → 30 → 60 → 120 → 240 с (потолок). При длинной раздаче мёртвому
+/// пиру фиксированное окно 15 с всё равно давало ~25 реальных попыток
+/// подключения за 6 минут на пира (server7, v11.74.633: 305 отказов QUIC);
+/// экспонента режет это в разы, а смена адреса или успех сбрасывают ряд.
+fn fail_fast_window(streak: u32) -> Duration {
+    let shift = streak.saturating_sub(1).min(4);
+    Duration::from_secs(FAIL_FAST_BASE_SECS << shift)
+}
 
 /// Подряд идущих ошибок чтения на одном соединении больше этого - считаем
 /// соединение безнадёжным (страховка от плотного цикла).
@@ -776,7 +786,7 @@ fn spawn_lane(peer_id: &str, shared: &Arc<Shared>) -> PeerLane {
         // Адрес, к которому недавно не удалось ПОДКЛЮЧИТЬСЯ. Ошибки уже
         // открытого соединения сюда не попадают: узел мог перезапуститься по
         // тому же адресу, и новое рукопожатие имеет смысл.
-        let mut unreachable: Option<(SocketAddr, Instant)> = None;
+        let mut unreachable: Option<(SocketAddr, Instant, u32)> = None;
         while let Some(job) = rx.recv().await {
             if job.enqueued_at.elapsed() >= DIRECT_SEND_BUDGET {
                 note_direct_queue_fail();
@@ -788,9 +798,9 @@ fn spawn_lane(peer_id: &str, shared: &Arc<Shared>) -> PeerLane {
                 job.reply.send(false);
                 continue;
             }
-            if let (Some((failed_addr, at)), Some(addr)) = (unreachable, job.addr) {
+            if let (Some((failed_addr, at, streak)), Some(addr)) = (unreachable, job.addr) {
                 if failed_addr == addr
-                    && at.elapsed() < FAIL_FAST_WINDOW
+                    && at.elapsed() < fail_fast_window(streak)
                     && shared.pool.get(peer_id.as_bytes()).await.is_none()
                 {
                     tracing::debug!(
@@ -805,7 +815,12 @@ fn spawn_lane(peer_id: &str, shared: &Arc<Shared>) -> PeerLane {
             }
             let outcome = send_one(&shared, &peer_id, job.addr, &job.payload, job.kind).await;
             unreachable = match (outcome, job.addr) {
-                (SendOutcome::ConnectFailed, Some(addr)) => Some((addr, Instant::now())),
+                (SendOutcome::ConnectFailed, Some(addr)) => Some(match unreachable {
+                    Some((prev, _, streak)) if prev == addr => {
+                        (addr, Instant::now(), streak.saturating_add(1))
+                    }
+                    _ => (addr, Instant::now(), 1),
+                }),
                 (SendOutcome::Sent, _) => None,
                 _ => unreachable,
             };
@@ -1223,6 +1238,17 @@ mod tests {
 
     fn any_port() -> SocketAddr {
         SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 0)
+    }
+
+    #[test]
+    fn fail_fast_window_grows_exponentially_and_caps() {
+        assert_eq!(fail_fast_window(0), Duration::from_secs(15));
+        assert_eq!(fail_fast_window(1), Duration::from_secs(15));
+        assert_eq!(fail_fast_window(2), Duration::from_secs(30));
+        assert_eq!(fail_fast_window(3), Duration::from_secs(60));
+        assert_eq!(fail_fast_window(4), Duration::from_secs(120));
+        assert_eq!(fail_fast_window(5), Duration::from_secs(240));
+        assert_eq!(fail_fast_window(99), Duration::from_secs(240));
     }
 
     /// Обработчик, который складывает кадры в канал и считает отправителем

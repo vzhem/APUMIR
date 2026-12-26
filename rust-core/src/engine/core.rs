@@ -254,6 +254,7 @@ fn restore_relay_custody(
 
     let now_ms = crate::network::relay_queue::utc_now_ms();
     let restore_started = std::time::Instant::now();
+    let purge_started = std::time::Instant::now();
 
     match custody.store.purge_expired_encrypted(now_ms) {
         Ok((0, 0)) => {}
@@ -264,6 +265,7 @@ fn restore_relay_custody(
         ),
         Err(e) => tracing::warn!("MESH durable: purge_expired failed at startup: {}", e),
     }
+    let purge_ms = purge_started.elapsed().as_millis();
 
     // Лимит загрузки = чужой предел + свой резерв: своя переписка не должна
     // упираться в чужой лимит и при восстановлении тоже (владелец, 2026-10-07).
@@ -377,6 +379,16 @@ fn restore_relay_custody(
                 queue.stats().own_capacity_evictions
             );
             {
+                // Доля purge в общем restore: отчёт v11.74.633 дал restore
+                // 10513 мс при обычных ~1200 — без разделения purge/load
+                // непонятно, что именно затормозило (WAL-recovery против
+                // расшифровки записей).
+                tracing::info!(
+                    "MESH durable restore timings: purge={}ms total={}ms records={}",
+                    purge_ms,
+                    restore_started.elapsed().as_millis(),
+                    restored
+                );
                 let counters = &super::outgoing_activity::POWER_COUNTERS;
                 counters.queue_restore_count.store(restored as u64, std::sync::atomic::Ordering::Relaxed);
                 counters.queue_restore_ms.store(
