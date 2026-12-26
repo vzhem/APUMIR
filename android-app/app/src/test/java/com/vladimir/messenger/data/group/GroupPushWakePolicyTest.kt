@@ -173,4 +173,36 @@ class GroupPushWakePolicyTest {
         assertEquals(listOf(sleeping), observedNotAccepted)
         assertTrue(observedWake)
     }
+
+    @Test
+    fun unavailableRetryBackoffGrowsAndIsCappedAtFiveMinutes() {
+        // Первый повтор быстрый (короткий сбой службы), дальше — через раз:
+        // недоступный через минуту почти всегда недоступен и дальше, а каждый
+        // поход — запрос к Durable Objects (лимит бесплатного аккаунта).
+        assertEquals(GroupPushWakePolicy.UNAVAILABLE_RETRY_DELAY_MS, GroupPushWakePolicy.unavailableRetryDelayMs(1))
+        assertEquals(40_000L, GroupPushWakePolicy.unavailableRetryDelayMs(2))
+        assertEquals(80_000L, GroupPushWakePolicy.unavailableRetryDelayMs(3))
+        assertEquals(160_000L, GroupPushWakePolicy.unavailableRetryDelayMs(4))
+        assertEquals(GroupPushWakePolicy.MAX_UNAVAILABLE_RETRY_DELAY_MS, GroupPushWakePolicy.unavailableRetryDelayMs(5))
+        assertEquals(GroupPushWakePolicy.MAX_UNAVAILABLE_RETRY_DELAY_MS, GroupPushWakePolicy.unavailableRetryDelayMs(6))
+        assertEquals(GroupPushWakePolicy.MAX_UNAVAILABLE_RETRY_DELAY_MS, GroupPushWakePolicy.unavailableRetryDelayMs(Int.MAX_VALUE))
+        // Защита от мусорного ввода: не больше потолка и не меньше базы.
+        assertEquals(GroupPushWakePolicy.UNAVAILABLE_RETRY_DELAY_MS, GroupPushWakePolicy.unavailableRetryDelayMs(0))
+        assertEquals(GroupPushWakePolicy.UNAVAILABLE_RETRY_DELAY_MS, GroupPushWakePolicy.unavailableRetryDelayMs(-7))
+        var previous = 0L
+        for (failures in 1..40) {
+            val delayMs = GroupPushWakePolicy.unavailableRetryDelayMs(failures)
+            assert(delayMs >= previous) { "повтор не должен ускоряться: $failures" }
+            assert(delayMs in GroupPushWakePolicy.UNAVAILABLE_RETRY_DELAY_MS..GroupPushWakePolicy.MAX_UNAVAILABLE_RETRY_DELAY_MS)
+            previous = delayMs
+        }
+    }
+
+    @Test
+    fun wakeFanoutGoesInChunksWithPauses() {
+        // Порция = параллельный потолок: за раз уходит не больше MAX_CONCURRENT_WAKES,
+        // между порциями — пауза. Всплеск «все 32 сразу» не нужен.
+        assertTrue(GroupPushWakePolicy.WAKE_CHUNK_SIZE in 1..GroupPushWakePolicy.MAX_CONCURRENT_WAKES)
+        assertTrue(GroupPushWakePolicy.WAKE_CHUNK_PAUSE_MS in 100L..2_000L)
+    }
 }

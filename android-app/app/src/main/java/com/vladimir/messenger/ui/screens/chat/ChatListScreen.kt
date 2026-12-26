@@ -104,6 +104,7 @@ private data class NotificationMuteTarget(
 fun ChatListScreen(
     onChatClick: (chatId: String, contactName: String, contactId: String) -> Unit,
     onAddContactClick: () -> Unit,
+    onAddContactPeer: (peerId: String, peerName: String) -> Unit = { _, _ -> onAddContactClick() },
     onCreateGroupClick: () -> Unit = {},
     onCreateChannelClick: () -> Unit = {},
     onSettingsClick: () -> Unit,
@@ -519,8 +520,8 @@ fun ChatListScreen(
     shareCardFor?.let { shared ->
         ShareContactChooserDialog(
             sharedName = shared.contactName,
-            contacts = viewModel.contacts.collectAsStateWithLifecycle(initialValue = emptyList())
-                .value.filter { it.id != shared.contactId },
+            contacts = viewModel.contacts.collectAsStateWithLifecycle(initialValue = null)
+                .value?.filter { it.id != shared.contactId },
             onDismiss = { shareCardFor = null },
             onSend = { recipients ->
                 viewModel.sendContactCards(recipients, shared.contactId, shared.contactName)
@@ -854,8 +855,7 @@ fun ChatListScreen(
     // Material-окно с серо-лиловыми полями поверх обоев.
     // Счёт сердечек на главной нажимается: сразу таблица лидеров.
     if (showHeartLeaders) {
-        val heartId = remember { HeartGameStore.ownId() }
-        HeartGameLeaderboardDialog(heartId) { showHeartLeaders = false }
+        HeartGameLeaderboardDialog(remember { HeartGameStore.ownId() }, onOpenChat = onChatClick, onAddContact = onAddContactPeer) { showHeartLeaders = false }
     }
     if (showConnectDialog) {
         ApuConnectByLinkDialog(

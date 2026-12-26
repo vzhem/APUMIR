@@ -715,6 +715,8 @@ object DiagnosticsReport {
         appendTransfers(facts)
         appendSession(facts)
         appendPresence(facts) // <<< НОВАЯ СТРОКА: присутствие
+        // Суточные пики онлайна (владелец 2026-12-24: статистика из логов).
+        appendLine(OnlineDaysReportStrings.appendOnlineDaysLine(NetworkOnlineDays.snapshot(facts.createdAtMs), facts.createdAtMs))
         appendJournal(journal, facts)
         appendLogcat(facts, logcat)
     }

@@ -109,10 +109,17 @@ class BirthdayContractTest(unittest.TestCase):
         # Ответ «представься» уважает ту же галочку.
         self.assertIn("myBirthday()?.takeIf { it.visible && Birthday.isComplete(it) }", repo)
         # Чужой отзыв и чужая дата обрабатываются без пересылки дальше.
-        handler = repo.split("private fun handleBirthday(", 1)[1].split("\n    }", 1)[0]
-        self.assertIn("if (packet.ownerId == myId()) return", handler)
-        self.assertIn("onPeerBirthday(", handler)
+        # 2026-12-21 (патч админки): обработчик переехал в именованный хелпер
+        # applyAuthenticatedBirthday — плюс сверка владельца пакета с
+        # аутентифицированным отправителем транспорта (стало строже, не слабее).
+        replication = kt("data/group/GroupProfileReplication.kt")
+        handler = replication.split("internal fun applyAuthenticatedBirthday(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("packet.ownerId == localId", handler)
+        self.assertIn("GroupAuthority.acceptsProfile(", handler)
+        self.assertIn("apply(packet.ownerId", handler)
         self.assertNotIn("deliver(", handler)
+        # Прежняя связка на месте: репозиторий передаёт myId() и колбэк onPeerBirthday.
+        self.assertIn("applyAuthenticatedBirthday(packet, senderId, myId(), onPeerBirthday)", repo)
 
     def test_repository_wiring_uses_the_profile_stores(self):
         module = kt("di/GroupsModule.kt")

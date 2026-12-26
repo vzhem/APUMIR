@@ -40,4 +40,37 @@ object GroupStatsCalculator {
         }
         return completeDays(keys, recorded)
     }
+
+    /** Тренд к прошлому равному окну в процентах; null — сравнивать нечего. */
+    fun trendPercent(current: Long, previous: Long): Int? {
+        if (previous <= 0L) return null
+        return (((current - previous) * 100.0) / previous).toInt()
+    }
+
+    /**
+     * Помесячные столбики для «всё время»: суммы сообщений и уникальные авторы
+     * месяца (автор, писавший в разные дни месяца, считается один раз).
+     */
+    fun aggregateMonths(days: List<GroupStatDay>): List<GroupStatDay> =
+        days.groupBy { it.dayKey.take(7) }
+            .toSortedMap()
+            .map { (month, rows) ->
+                GroupStatDay(
+                    dayKey = month,
+                    messageCount = rows.sumOf { it.messageCount },
+                    senderCount = uniqueSenders(rows.map { it.sendersCsv }),
+                )
+            }
+
+    /** Помесячные публикации канала для графика «всё время». */
+    fun publicationMonths(posts: List<ChannelPostStat>): List<GroupStatDay> =
+        posts.groupBy { dayKey(it.publishedAtMs).take(7) }
+            .toSortedMap()
+            .map { (month, monthPosts) ->
+                GroupStatDay(
+                    dayKey = month,
+                    messageCount = monthPosts.size,
+                    senderCount = monthPosts.map { it.authorId }.filter { it.isNotBlank() }.distinct().size,
+                )
+            }
 }

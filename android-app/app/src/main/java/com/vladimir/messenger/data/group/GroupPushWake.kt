@@ -36,6 +36,14 @@ internal object GroupPushWake {
     private val wakeSemaphore = Semaphore(GroupPushWakePolicy.MAX_CONCURRENT_WAKES)
     private val pendingRetries = ConcurrentHashMap<String, Job>()
 
+    /**
+     * Сколько раз подряд `/v1/wake` отвечал «недоступно» по каждому пиру.
+     * Память только на сессию; рост закрыт потолком [MAX_TRACKED_UNAVAILABLE_PEERS].
+     */
+    private val consecutiveUnavailable = ConcurrentHashMap<String, Int>()
+
+    private const val MAX_TRACKED_UNAVAILABLE_PEERS = 512
+
     /** Invoked after [PerMemberFanoutDelivery.deliver] completes on a group/channel packet. */
     fun onFanoutComplete(
         context: Context,
@@ -78,13 +86,21 @@ internal object GroupPushWake {
                 val wakeTargets = plan.wakePeers + plan.requestEpochPeers
                 if (wakeTargets.isNotEmpty()) {
                     coroutineScope {
-                        wakeTargets.map { peerId ->
-                            async {
-                                wakeSemaphore.withPermit {
-                                    wakePeerOnce(app, peerId, allowRetry = peerId in plan.wakePeers)
+                        // Порциями с паузой: всплеск «все сразу» не нужен, а
+                        // повторные сообщения той же группы гасятся пяти
+                        // минутным окном группового wake (PushWakeSignal).
+                        wakeTargets.chunked(GroupPushWakePolicy.WAKE_CHUNK_SIZE).forEach { chunk ->
+                            chunk.map { peerId ->
+                                async {
+                                    wakeSemaphore.withPermit {
+                                        wakePeerOnce(app, peerId, allowRetry = peerId in plan.wakePeers)
+                                    }
                                 }
+                            }.awaitAll()
+                            if (chunk.size == GroupPushWakePolicy.WAKE_CHUNK_SIZE) {
+                                delay(GroupPushWakePolicy.WAKE_CHUNK_PAUSE_MS)
                             }
-                        }.awaitAll()
+                        }
                     }
                 }
 
@@ -172,9 +188,10 @@ internal object GroupPushWake {
     }
 
     private suspend fun wakePeerOnce(app: Context, peerId: String, allowRetry: Boolean) {
-        val outcome = PushWakePublish.wake(app, peerId)
+        val outcome = PushWakePublish.wake(app, peerId, groupFanout = true)
         when (outcome) {
             PushWakePublish.Outcome.Accepted -> {
+                consecutiveUnavailable.remove(peerId)
                 pendingRetries.remove(peerId)?.cancel()
                 PushDiagnostics.noteGroupWake(accepted = true)
             }
@@ -184,6 +201,7 @@ internal object GroupPushWake {
             }
             PushWakePublish.Outcome.Unavailable -> {
                 PushDiagnostics.noteGroupWake(accepted = false)
+                noteUnavailable(peerId)
                 if (allowRetry) scheduleSingleRetry(app, peerId, isGroup = true)
             }
             // Local throttle/budget hits sent no request; keep group attempt count honest.
@@ -197,9 +215,16 @@ internal object GroupPushWake {
         if (existing != null && existing.isActive) return
         val job = scope.launch {
             try {
-                delay(GroupPushWakePolicy.UNAVAILABLE_RETRY_DELAY_MS)
+                // Экспоненциальный заслон: первый повтор через 20 с, дальше
+                // (для пира, у которого подряд «недоступно») 40 → 80 → 160 → 300 с.
+                delay(GroupPushWakePolicy.unavailableRetryDelayMs(consecutiveFailures(peerId)))
                 wakeSemaphore.withPermit {
-                    val outcome = PushWakePublish.wake(app, peerId)
+                    val outcome = PushWakePublish.wake(app, peerId, groupFanout = isGroup)
+                    if (outcome == PushWakePublish.Outcome.Accepted) {
+                        consecutiveUnavailable.remove(peerId)
+                    } else if (outcome == PushWakePublish.Outcome.Unavailable) {
+                        noteUnavailable(peerId)
+                    }
                     if (isGroup && outcome != PushWakePublish.Outcome.WithinBudget &&
                         outcome != PushWakePublish.Outcome.Skipped
                     ) {
@@ -216,6 +241,13 @@ internal object GroupPushWake {
         }
         pendingRetries[peerId] = job
     }
+
+    private fun noteUnavailable(peerId: String) {
+        if (consecutiveUnavailable.size > MAX_TRACKED_UNAVAILABLE_PEERS) consecutiveUnavailable.clear()
+        consecutiveUnavailable.merge(peerId, 1, Int::plus)
+    }
+
+    private fun consecutiveFailures(peerId: String): Int = consecutiveUnavailable[peerId] ?: 1
 
     private fun mapReadiness(readiness: PushWakePublish.PeerReadiness): GroupPushWakePolicy.CandidateState =
         when (readiness) {

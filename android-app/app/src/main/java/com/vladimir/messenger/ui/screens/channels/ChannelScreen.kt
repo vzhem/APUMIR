@@ -23,6 +23,8 @@ import com.vladimir.messenger.ui.components.ApuHeaderBubble
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuBubbleCard
 import com.vladimir.messenger.ui.components.ApuBubbleTextColor
+import com.vladimir.messenger.ui.components.ApuHeaderTextColor
+import com.vladimir.messenger.ui.components.ApuHeaderMutedColor
 import com.vladimir.messenger.ui.components.ApuHeaderButton
 import com.vladimir.messenger.ui.components.ApuFormTextField
 import com.vladimir.messenger.ui.components.ApuBubbleMutedColor
@@ -296,12 +298,12 @@ fun ChannelScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = ApuBubbleTextColor,
+                                    color = ApuHeaderTextColor,
                                 )
                                 Text(
                                     stringResource(R.string.ch_subscribers_tpl, uiState.channel?.memberCount ?: 0),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = ApuBubbleMutedColor,
+                                    color = ApuHeaderMutedColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -604,13 +606,10 @@ fun ChannelScreen(
                 }
                 // Строка поиска по постам (заголовок и текст).
                 if (searchOpen) {
-                    ApuFormTextField(
+                    com.vladimir.messenger.ui.components.ChatSearchField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        label = stringResource(R.string.chat_search_in_chat),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
                 val shownPosts = remember(uiState.posts, searchQuery, textColorRevision) {
@@ -1366,6 +1365,9 @@ private fun PostEditorDialog(
     var pollProblem by remember { mutableStateOf<String?>(null) }
 
     val pickerCtx = LocalContext.current
+    // Снять фото и поправить его перед публикацией поста: подписью служит сам
+    // текст поста (владелец 2026-12-24: «Нужно сделать и в группах и в каналах»).
+    val photoAttach = com.vladimir.messenger.ui.components.rememberChannelPhotoAttach({ InlineImage.MAX_PHOTOS - images.size }, { images = (images + it).take(InlineImage.MAX_PHOTOS) }, { overflowHint = pickerCtx.getString(R.string.ch_one_image_failed) })
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()
     ) { uris ->
@@ -1397,6 +1399,7 @@ private fun PostEditorDialog(
                     onValueChange = { text = it },
                     label = { Text(stringResource(R.string.channel_post_text)) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                    dictation = true,
                 )
                 Spacer(Modifier.height(8.dp))
                 if (images.isNotEmpty()) {
@@ -1448,6 +1451,7 @@ private fun PostEditorDialog(
                             onClick = { picker.launch("image/*") },
                             enabled = !preparing && !creating && images.size < InlineImage.MAX_PHOTOS,
                         )
+                        if (photoAttach.allowed) com.vladimir.messenger.ui.components.ChatPhotoCameraIcon(onClick = { photoAttach.openCamera() })
                         if (preparing) {
                             ApuPremiumSpinner(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         }

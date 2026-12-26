@@ -135,6 +135,11 @@ jobs:
           python3 scripts/ci/check-map-opening.py
           python3 scripts/ci/check-topic-read-contract.py
           python3 scripts/ci/check-invite-text.py
+          python3 scripts/ci/check-dictation.py
+          python3 scripts/ci/check-chat-photo.py
+          python3 scripts/ci/check-pet-name.py
+          python3 scripts/ci/check-worker-quota.py
+          python3 scripts/ci/check-lan-direct.py
           # Прокрутка внутри прокручивающегося диалога роняет Compose при
           # открытии окна (падение на «Удалить и модерация…», 2026-11-19).
           # Тест сторожа рядом: правило уже трижды пропускало дефект, поэтому
@@ -194,7 +199,7 @@ jobs:
         working-directory: ./rust-core
         run: |
           set -o pipefail
-          for suite in helper_policy helper_quality helper_delivery peer_assistance peer_exchange identity_exchange direct_transport mqtt_fanout mqtt_topology mqtt_transport presence_scope presence_observation presence_dispatch swarm_first; do
+          for suite in helper_policy helper_quality helper_delivery peer_assistance peer_exchange identity_exchange direct_transport quic_stream quic_client file_session mqtt_fanout mqtt_topology mqtt_transport presence_scope presence_observation presence_dispatch swarm_first; do
             LOG="$RUNNER_TEMP/helper-$suite.log"
             if ! RUST_LOG=warn CARGO_TERM_COLOR=never cargo test --release --features mqtt-dual-broker --lib "network::$suite::tests" > "$LOG" 2>&1; then
               tail -150 "$LOG"
@@ -516,20 +521,27 @@ jobs:
       - name: Expose Gradle failure tail
         if: failure()
         run: |
-          test -f "$RUNNER_TEMP/gradle-release.log" || exit 0
-          python3 - "$RUNNER_TEMP/gradle-release.log" <<'PY'
+          python3 - <<'PY'
           from pathlib import Path
-          import sys
+          import os
 
           # Kotlin emits many warnings before test failures. Remove them and cap
-          # the annotation below GitHub's 4 KiB message limit so the root cause survives.
-          lines = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace").splitlines()[-200:]
-          lines = [line for line in lines if not line.startswith("w: ")]
-          text = "\n".join(lines[-100:])
-          if len(text) > 3500:
-              text = "...[truncated]\n" + text[-3480:]
-          escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-          print(f"::error title=Gradle failure tail::{escaped}")
+          # each annotation below GitHub's 4 KiB message limit so the root cause
+          # survives. Both Gradle logs are covered: the release/APK one and the
+          # unit-test one (they are separate files, and a failure in either is
+          # unreadable from the sandbox without this annotation).
+          temp = Path(os.environ["RUNNER_TEMP"])
+          for name in ("gradle-release.log", "gradle-unit-all.log"):
+              log = temp / name
+              if not log.exists():
+                  continue
+              lines = log.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]
+              lines = [line for line in lines if not line.startswith("w: ")]
+              text = "\n".join(lines[-100:])
+              if len(text) > 3500:
+                  text = "...[truncated]\n" + text[-3480:]
+              escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Gradle failure tail ({name})::{escaped}")
           PY
 
       # ---- подпись релиза -------------------------------------------------

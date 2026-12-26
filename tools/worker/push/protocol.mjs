@@ -66,11 +66,14 @@ export async function routeFor(owner, capability) {
   return hexFromBytes(await sha256(material));
 }
 
+/** Fixed number of SQLite-backed Durable Objects sharding all push routes. */
+export const SHARD_COUNT = 64;
+
 /** All routes for an owner share a bounded shard and owner-level wake budget. */
 export async function shardFor(owner) {
   if (!HEX32.test(owner)) throw new Error("invalid owner");
   const hash = await sha256(concat(encoder.encode("apu-push-shard-v1\0"), bytesFromHex(owner)));
-  return hash[0] % 64;
+  return hash[0] % SHARD_COUNT;
 }
 
 /** ASCII canonical payload. The token itself is signed via its SHA-256 digest. */

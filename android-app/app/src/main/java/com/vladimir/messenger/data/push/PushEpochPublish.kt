@@ -109,27 +109,26 @@ internal object PushEpochPublish {
     private val publishScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
-     * Эпоха собеседника пришла: просить больше нечего.
+     * Эпоха собеседника подтверждена: просить больше нечего.
      *
-     * Снимаем ТОЛЬКО окно просьбы. Окно обычного объявления трогать нельзя:
-     * ответ на чужую эпоху уходит пассивным путём со своим шестичасовым
-     * ограничителем, и снятие здесь дало бы лишний кадр на каждый входящий
-     * повтор — в отчёте `v11.74.560` их было 926.
+     * [fresh] = true только для НОВОЙ эпохи (переустановка, ротация). Повтор
+     * той же эпохи НЕ снимает ограничители объявлений и пробуждений: отчёт
+     * 2026-12-22 (`apu-diag/6`) — `эпоха_своя: обычным_сообщением=7694` при
+     * `эпоха_чужая: повтор=7860`: каждое повторение сбрасывало backoff, анонс
+     * уходил заново, собеседник отвечал тем же кадром — обмен замыкался в
+     * кольцо, а кадры копились в очередях (300 своих ждали получателя,
+     * 31 254 попытки пробуждения). Окно ПРОСЬБЫ снимается всегда: повтор
+     * доказывает, что эпоха у собеседника есть.
      */
-    internal fun notePeerEpochArrived(peerId: String) {
+    internal fun notePeerEpochArrived(peerId: String, fresh: Boolean = true) {
         if (peerId.isBlank()) return
         lastRequestAtMs.remove(peerId)
-        // A wake was refused because this peer's epoch was missing; that reason
-        // is gone now. Without this the wake path kept holding the peer for ten
-        // minutes after the address it asked for had already arrived.
         PushWakePublish.noteEpochArrivedForWake(peerId)
-        // Ответ пришёл — ступенчатое окно больше не нужно (см. requestEpoch).
         unansweredRequests.remove(peerId)
-        // Собеседник жив и говорит с нами: следующий анонс попробуем сразу,
-        // пусть и неудачная пауза была длинной. Сам анонс всё равно не выйдет,
-        // пока он не доставлен durable-копией.
-        failures.remove(peerId)
-        lastAttemptAtMs.remove(peerId)
+        if (fresh) {
+            failures.remove(peerId)
+            lastAttemptAtMs.remove(peerId)
+        }
     }
 
     /**

@@ -64,6 +64,7 @@ internal fun DirectPeerProfileDialogs(
                 null
             },
             isContact = isContact,
+            isSelf = uiState.isSelfChat,
             // We are already in this peer's chat, so writing does not require
             // adding the peer to contacts first.
             messageEnabled = !uiState.isSelfChat,

@@ -82,7 +82,11 @@ class FlashlightAlertsContract(unittest.TestCase):
         blink_idx = msg_part.index("flashlightBlinker.blinkForMessage(")
         self.assertGreater(blink_idx, mute_idx, "мигание обычного сообщения должно стоять после проверки паузы звука")
         self.assertIn("FlashlightMessageKind.classify(", msg_part)
-        self.assertIn("silent = silent", msg_part)
+        # Тихое сообщение не мигает вспышкой. effectiveSilent = silent || sameAsActive:
+        # тихий повтор уже показанного текста тоже не мигает (владелец 2026-12-23:
+        # «Уведомления не дублировать»).
+        self.assertIn("val effectiveSilent = silent || sameAsActive", msg_part)
+        self.assertIn("silent = effectiveSilent", msg_part)
 
     def test_blinker_restores_torch_and_bounds_wake_lock(self):
         blinker = read(MAIN / "service/FlashlightBlinker.kt")

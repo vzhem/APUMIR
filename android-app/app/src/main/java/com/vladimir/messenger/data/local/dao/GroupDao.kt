@@ -1,12 +1,14 @@
 package com.vladimir.messenger.data.local.dao
 
 import com.vladimir.messenger.data.group.GroupAuthority
+import com.vladimir.messenger.data.group.JoinRequestReplayPolicy
 import com.vladimir.messenger.data.group.GroupOwnership
 import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupWire
 import com.vladimir.messenger.data.group.GroupRole
 import com.vladimir.messenger.data.group.GroupBlockMutationPolicy
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -20,6 +22,15 @@ import com.vladimir.messenger.data.local.entity.GroupMessageStatEntity
 import com.vladimir.messenger.data.local.entity.GroupTopicEntity
 import kotlinx.coroutines.flow.Flow
 
+/**
+ * Строка списка приглашения: сама группа и признак «собеседник уже состоит»
+ * (владелец 2026-12-24: «такие группы должны быть видны серыми»).
+ */
+data class InvitableGroupForPeer(
+    @Embedded val group: GroupEntity,
+    val peerIsMember: Boolean,
+)
+
 /** Агрегат публикации: никакого тела сообщения/фотографий в статистику не загружаем. */
 data class ChannelPostStatRow(
     val topicId: String,
@@ -27,6 +38,12 @@ data class ChannelPostStatRow(
     val authorId: String,
     val commentCount: Int,
     val viewCount: Int,
+)
+
+/** Агрегат автора: узел и число его сообщений за период; тела сообщений не грузим. */
+data class SenderStatRow(
+    val senderId: String,
+    val messageCount: Int,
 )
 
 @Dao
@@ -67,7 +84,25 @@ interface GroupDao {
         }
         updateMemberRole(groupId, next, GroupRole.OWNER, GroupPermissions.Admin.ALL)
         updateGroupOwner(groupId, next)
+        normalizeOwnerRows(groupId, next)
         return true
+    }
+
+    /**
+     * Инвариант владельца: метка OWNER живёт только у строки текущего
+     * владельца (ownerId). Двойники - бывший владелец, чей `own`-пакет не
+     * дошёл или пришёл в гонке с roster, - становятся ADMIN со всеми правами:
+     * так задумано для бывшего владельца (владелец, 2026-12-22: «server67
+     * передал права владельца server1, но в группе отмечается два владельца»).
+     */
+    @Transaction
+    suspend fun normalizeOwnerRows(groupId: String, ownerId: String) {
+        if (ownerId.isBlank()) return
+        for (row in getAdmins(groupId)) {
+            if (row.role == GroupRole.OWNER && row.nodeId != ownerId) {
+                updateMemberRole(groupId, row.nodeId, GroupOwnership.FORMER_OWNER_ROLE, GroupPermissions.Admin.ALL)
+            }
+        }
     }
 
     @Transaction
@@ -136,6 +171,9 @@ interface GroupDao {
                 changed = true
             }
         }
+        // Самолечение: пока roster ходит, чужие OWNER-метки не живут дольше
+        // одного слияния (гонка «roster обогнал пакет own»).
+        normalizeOwnerRows(groupId, group.ownerId)
         return changed
     }
 
@@ -237,13 +275,21 @@ interface GroupDao {
     }
 
     @Transaction
+    suspend fun toggleGroupMemberPermission(groupId: String, actorId: String, flag: Long, enabled: Boolean): Boolean {
+        if (GroupPermissions.Member.entries.none { it.flag == flag }) return false
+        val group = getGroupById(groupId) ?: return false
+        val current = group.memberPermissions.takeIf { it != 0L } ?: GroupPermissions.Member.DEFAULT
+        return changeGroupMemberPermissions(groupId, actorId, GroupPermissions.withFlag(current, flag, enabled))
+    }
+
+    @Transaction
     suspend fun changeGroupMemberPermissions(groupId: String, actorId: String, mask: Long): Boolean {
         val group = getGroupById(groupId) ?: return false
         val actor = getMember(groupId, actorId) ?: return false
         if (group.isLeft || !GroupAuthority.canChangeInfo(
                 group.ownerId, actorId, actor.role, actor.permissions, 0L, actor.isBanned,
             )) return false
-        updateGroupMemberPermissions(groupId, mask and GroupPermissions.Member.ALL)
+        updateGroupMemberPermissions(groupId, GroupPermissions.storedGroupMask(mask))
         return true
     }
 
@@ -326,6 +372,43 @@ interface GroupDao {
             "ORDER BY title COLLATE NOCASE ASC"
     )
     fun observeInvitable(): Flow<List<GroupEntity>>
+
+    /**
+     * Те же группы, что [observeInvitable], но у каждой строки есть признак
+     * «собеседник уже состоит» — такая группа показывается серой и выбрать её
+     * нельзя. Владелец 2026-12-24: «Нужно чтобы нельзя было пригласить в
+     * группы которые абонент уже состоит», затем уточнение: «такие группы
+     * должны быть видны серыми в которых абонент уже состоит». Собеседник —
+     * это адрес контакта (contact.id и есть node id), сравнение без учёта
+     * регистра. Строка участника с isBanned = 1 тоже считается «состоит»:
+     * забаненного позвать нельзя, заявку забаненного владелец одобрить не
+     * может (`resolveJoin` отклоняет забаненных).
+     */
+    @Query(
+        "SELECT groups.*, EXISTS (SELECT 1 FROM group_members m WHERE m.groupId = groups.id " +
+            "AND m.nodeId = :nodeId COLLATE NOCASE) AS peerIsMember " +
+            "FROM groups WHERE isLeft = 0 AND inviteSlug != '' " +
+            "ORDER BY title COLLATE NOCASE ASC"
+    )
+    fun observeInvitableFor(nodeId: String): Flow<List<InvitableGroupForPeer>>
+
+    /**
+     * Общие группы и каналы: я состою (isLeft = 0 и сам не забанен) И
+     * собеседник состоит активным участником. Для кнопки «Общие группы и
+     * каналы» в карточке профиля (владелец 2026-12-24: «чтобы я видел в
+     * профиле у человека что он состоит в тех же группах что и я»).
+     * Пустой myNodeId (узел ещё не создан) просто отключает проверку моего
+     * бана — строк с пустым nodeId в составе не бывает.
+     */
+    @Query(
+        "SELECT g.* FROM groups g WHERE g.isLeft = 0 " +
+            "AND NOT EXISTS (SELECT 1 FROM group_members me WHERE me.groupId = g.id " +
+            "AND me.nodeId = :myNodeId COLLATE NOCASE AND me.isBanned = 1) " +
+            "AND EXISTS (SELECT 1 FROM group_members m WHERE m.groupId = g.id " +
+            "AND m.nodeId = :peerNodeId COLLATE NOCASE AND m.isBanned = 0) " +
+            "ORDER BY g.title COLLATE NOCASE ASC"
+    )
+    fun observeCommonWith(myNodeId: String, peerNodeId: String): Flow<List<GroupEntity>>
 
     @Query("SELECT * FROM groups WHERE id = :groupId")
     suspend fun getGroupById(groupId: String): GroupEntity?
@@ -657,6 +740,78 @@ interface GroupDao {
     suspend fun totalTopicMessages(groupId: String): Int
 
     // ── Заявки на вступление ──────────────────────────────────────────────────
+    @Transaction
+    suspend fun applyOwnJoin(id: String, me: String, sender: String, stamp: Long,
+                             approve: Boolean, now: Long, name: String): Boolean {
+        val group = getGroupById(id) ?: return false
+        val actor = getMember(id, sender)
+        if (!GroupAuthority.canManageInvites(group.ownerId, sender, actor?.role,
+                actor?.permissions ?: 0L, actor?.isBanned == true)) return false
+        val request = getJoinRequest(id, me)
+        if (request != null && (request.status != "SENT" || request.requestedAtMs != stamp)) return false
+        val member = getMember(id, me)
+        if (approve) {
+            if (member?.isBanned == true) return false
+            if (member == null) insertMember(GroupMemberEntity(id, me, name, joinedAtMs = now))
+            clearLeft(id)
+            refreshMemberCount(id)
+        }
+        updateJoinRequestStatus(id, me, if (approve) "APPROVED" else "REJECTED", now, sender)
+        return true
+    }
+
+    /** No network I/O inside Room. A retry cannot consume a second invite use. */
+    @Transaction
+    suspend fun receiveJoin(actorId: String, nodeId: String, packet: GroupWire.Packet.JoinRequest,
+                            now: Long): GroupJoinRequestEntity? {
+        val id = packet.groupId
+        val group = getGroupById(id) ?: return null
+        val actor = getMember(id, actorId) ?: return null
+        if (group.isLeft || nodeId == group.ownerId || nodeId == actorId || nodeId.isBlank() ||
+            !GroupAuthority.canManageInvites(group.ownerId, actorId, actor.role, actor.permissions, actor.isBanned)) return null
+        val member = getMember(id, nodeId)
+        if (member?.isBanned == true || member?.role == GroupRole.OWNER) return null
+        val previous = getJoinRequest(id, nodeId)
+        if (previous != null && JoinRequestReplayPolicy.shouldIgnore(
+                previous.requestedAtMs, packet.requestedAtMs, previous.status, member != null,
+            )) return null
+        val invite = packet.slug.takeIf { it.isNotBlank() }?.let { getInviteBySlug(it) }
+        val auto = invite != null && invite.groupId == id && !invite.revoked && !invite.requestApproval &&
+            (invite.expiresAtMs == null || invite.expiresAtMs > now) &&
+            (invite.maxUses <= 0 || invite.useCount < invite.maxUses)
+        val request = GroupJoinRequestEntity(id, nodeId, packet.displayName, packet.note, packet.requestedAtMs)
+        // Missing leave: keep the active row intact. Approval re-sends state without demotion.
+        if (auto && member == null) {
+            insertMember(GroupMemberEntity(groupId = id, nodeId = nodeId, displayName = packet.displayName,
+                role = GroupRole.MEMBER, joinedAtMs = now))
+            registerInviteUse(packet.slug)
+            refreshMemberCount(id)
+        }
+        val saved = if (auto) request.copy(status = "APPROVED", decidedAtMs = now, decidedBy = actorId) else request
+        insertJoinRequest(saved)
+        return saved
+    }
+
+    @Transaction
+    suspend fun resolveJoin(id: String, actorId: String, nodeId: String, stamp: Long,
+                            approve: Boolean, now: Long, localDecision: Boolean): GroupJoinRequestEntity? {
+        val group = getGroupById(id) ?: return null
+        val actor = getMember(id, actorId) ?: return null
+        if (group.isLeft || nodeId == group.ownerId || actorId == nodeId ||
+            !GroupAuthority.canManageInvites(group.ownerId, actorId, actor.role, actor.permissions, actor.isBanned)) return null
+        val request = getJoinRequest(id, nodeId) ?: return null
+        if (!JoinRequestReplayPolicy.matches(request.status == "PENDING", request.requestedAtMs, stamp)) return null
+        val member = getMember(id, nodeId)
+        if (approve && member?.isBanned == true) return null
+        if (approve && localDecision && member == null) {
+            insertMember(GroupMemberEntity(groupId = id, nodeId = nodeId, displayName = request.displayName,
+                role = GroupRole.MEMBER, joinedAtMs = now))
+            refreshMemberCount(id)
+        }
+        updateJoinRequestStatus(id, nodeId, if (approve) "APPROVED" else "REJECTED", now, actorId)
+        return request
+    }
+
     @Query("SELECT * FROM group_join_requests WHERE groupId = :groupId AND status = 'PENDING' ORDER BY requestedAtMs DESC")
     fun observePendingRequests(groupId: String): Flow<List<GroupJoinRequestEntity>>
 
@@ -760,6 +915,29 @@ interface GroupDao {
             "WHERE groupId = :groupId AND topicId = '' AND dayKey >= :fromDayKey"
     )
     suspend fun sumMessagesSince(groupId: String, fromDayKey: String): Int
+
+    /**
+     * Суточные срезы ТЕМ за период: рейтинг тем выбранного окна, а не только
+     * «всё время». Ограничение с обеих сторон, как у сводки группы.
+     */
+    @Query(
+        "SELECT * FROM group_message_stats WHERE groupId = :groupId AND topicId != '' " +
+            "AND dayKey BETWEEN :fromDayKey AND :toDayKey ORDER BY dayKey ASC"
+    )
+    suspend fun getTopicStatsInRange(groupId: String, fromDayKey: String, toDayKey: String): List<GroupMessageStatEntity>
+
+    /**
+     * Кто пишет в группе: число сообщений каждого отправителя за период.
+     * `timestamp BETWEEN 0 AND :toMs` — «всё время». Служебные части фото
+     * (APUIMGP1) и пустые отправители не считаются — как у публикаций канала.
+     */
+    @Query(
+        "SELECT senderId, COUNT(*) AS messageCount FROM messages " +
+            "WHERE chatId = :groupId AND senderId != '' AND content NOT LIKE 'APUIMGP1:%' " +
+            "AND timestamp BETWEEN :fromMs AND :toMs " +
+            "GROUP BY senderId ORDER BY messageCount DESC, senderId ASC"
+    )
+    suspend fun getSenderStatsInRange(groupId: String, fromMs: Long, toMs: Long): List<SenderStatRow>
 
     /** Непрочитанные группы и каналы — для вкладки «Не прочитано». */
     @Query(

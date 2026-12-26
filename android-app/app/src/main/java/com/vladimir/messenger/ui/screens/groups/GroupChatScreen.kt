@@ -263,8 +263,11 @@ fun GroupChatScreen(
     }
     // Файл к сообщению (рой, этап 9): системный выбор → хэш и копия →
     // визитка в тексте; сам файл участники просят у автора и друг у друга.
+    // Фото из группы: снять камерой или взять из галереи, поправить и подписать —
+    // то же, что в личном чате (владелец 2026-12-24: «Нужно сделать и в группах»).
+    val photoAttach = com.vladimir.messenger.ui.components.rememberChatPhotoAttach(viewModel::onFileSelected)
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(viewModel::onFileSelected)
+        uri?.let { picked -> if (!photoAttach.openEditorIfImage(picked)) viewModel.onFileSelected(picked) }
     }
 
     // «Поделиться координатами»: фикс ждёт подтверждения в диалоге.
@@ -1035,13 +1038,10 @@ fun GroupChatScreen(
             val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(uiState.groupId to uiState.selectedTopicId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, uiState.selectedTopicId != null && uiState.loadedMessagesTopicId == uiState.selectedTopicId)
             val dateRevision = com.vladimir.messenger.ui.components.rememberChatDateRevision()
             if (searchOpen && !showTopicsList) {
-                ApuFormTextField(
+                com.vladimir.messenger.ui.components.ChatSearchField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    label = stringResource(R.string.chat_search_in_chat),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
             com.vladimir.messenger.ui.components.ChatFeedWithStickyDate(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp), feedListState, remember(shownMessages) { shownMessages.map { com.vladimir.messenger.ui.components.ChatDateEntry(it.id, it.timestamp) } }, dateRevision) { LazyColumn(
@@ -1534,12 +1534,11 @@ fun GroupChatScreen(
                     ApuBubbleField(
                         value = uiState.draft,
                         onValueChange = { viewModel.onDraftChanged(it) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { inputFocused = it.isFocused },
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { inputFocused = it.isFocused },
                         placeholder = { Text(stringResource(R.string.group_message_placeholder)) },
-                        minLines = 1,
-                        maxLines = 6,
+                        minLines = 1, maxLines = 6,
+                        dictation = true,
+                        onCameraClick = if (photoAttach.allowed) ({ if (uiState.canAttach) photoAttach.openCamera() else viewModel.onAttachLocked() }) else null,
                     )
                     GroupVoiceMessageControls(
                         voice, showVoiceMenu,
@@ -1619,8 +1618,8 @@ fun GroupChatScreen(
             requests = joinRequests,
             query = requestQuery,
             onQuery = { requestQuery = it },
-            onDecide = { nodeId, approve ->
-                viewModel.decideJoinRequest(nodeId, approve)
+            onDecide = { nodeId, approve, stamp ->
+                viewModel.decideJoinRequest(nodeId, approve, stamp)
                 if (joinRequests.size <= 1) showRequestsSheet = false
             },
             onDismiss = { showRequestsSheet = false },
@@ -1679,7 +1678,7 @@ fun GroupChatScreen(
     if (showMembers) {
         GroupMembersDialog(
             members = uiState.members,
-            vipNodeIds = uiState.vipNodeIds,
+            vipNodeIds = uiState.vipNodeIds, ownerId = uiState.group?.ownerId.orEmpty(),
             canView = uiState.group != null && (uiState.group?.memberListVisible == true || iAmGroupAdmin),
             onDismiss = { showMembers = false },
             onMemberClick = { member ->
@@ -1939,7 +1938,7 @@ private fun JoinRequestsSheet(
     requests: List<com.vladimir.messenger.data.group.JoinRequestSummary>,
     query: String,
     onQuery: (String) -> Unit,
-    onDecide: (String, Boolean) -> Unit,
+    onDecide: (String, Boolean, Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1997,7 +1996,7 @@ private fun JoinRequestsSheet(
 @Composable
 private fun JoinRequestRow(
     request: com.vladimir.messenger.data.group.JoinRequestSummary,
-    onDecide: (String, Boolean) -> Unit,
+    onDecide: (String, Boolean, Long) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2029,12 +2028,12 @@ private fun JoinRequestRow(
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ApuPremiumContentButton(
-                onClick = { onDecide(request.nodeId, true) },
+                onClick = { onDecide(request.nodeId, true, request.requestedAtMs) },
                 style = DiagnosticsActionStyle.PRIMARY,
             ) {
                 Text(stringResource(R.string.group_accept))
             }
-            ApuTextAction(label = stringResource(R.string.admin_reject), onClick = { onDecide(request.nodeId, false) })
+            ApuTextAction(label = stringResource(R.string.admin_reject), onClick = { onDecide(request.nodeId, false, request.requestedAtMs) })
         }
     }
 }

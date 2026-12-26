@@ -855,16 +855,26 @@ impl P2PCore {
         // не-истёкшие расшифрованные записи (bounded), истёкшие удаляем БЕЗ
         // доставки в UI, нерасшифровываемые — в quarantine. Абсолютный
         // expires_at_ms при этом НЕ продлевается — дедлайн сохраняется как был.
+        // Отчёт владельца 2026-12-25 (10:49, CUBOT KINGKONG 9): `starting_engine`
+        // занял 9514 мс, в предыдущем отчёте — 9502 мс. Почти одинаково, и это
+        // похоже на постоянное ожидание, а не на объём работы, но по коду
+        // виновника не назвать: под `start()` живут и восстановление склада
+        // (в том отчёте 8068 записей, из них 7591 чужих), и запуск сети.
+        // Поэтому печатаем раскладку по шагам — она попадёт в следующий отчёт.
+        let startup_at = std::time::Instant::now();
         restore_relay_custody(
             self.relay_queue.as_ref(),
             self.relay_custody.as_ref(),
             &node_id,
         );
+        let restore_ms = startup_at.elapsed().as_millis();
 
         let _ = self
             .storage
             .save_user(node_id.clone(), self.config.display_name.clone(), true);
+        let save_user_ms = startup_at.elapsed().as_millis() - restore_ms;
 
+        let network_at = std::time::Instant::now();
         if !self.network.start(node_id.clone()) {
             self.state = EngineState::Failed("Network init failed".into());
             self.events.emit(CoreEvent::Error {
@@ -874,7 +884,18 @@ impl P2PCore {
             return false;
         }
 
+        let network_ms = network_at.elapsed().as_millis();
+        let runtime_at = std::time::Instant::now();
         self.start_async_runtime(node_id.clone());
+        let runtime_ms = runtime_at.elapsed().as_millis();
+        tracing::info!(
+            "ENGINE START BREAKDOWN: restore={}ms save_user={}ms network={}ms runtime={}ms total={}ms",
+            restore_ms,
+            save_user_ms,
+            network_ms,
+            runtime_ms,
+            startup_at.elapsed().as_millis()
+        );
         self.replay_file_session_ingress();
 
         // K4: отдельный поток личного presence «своим». Поток, а не задача
@@ -3093,6 +3114,13 @@ impl P2PCore {
             pa.map(|a| a.to_string())
         };
         let is_relay = addr_str.is_some();
+        // Охват подписки выбирается ДО первого подключения: пока «Я сервер»
+        // выключен (по умолчанию), телефон подписывается только на свои темы и
+        // чужой поток через наш Worker не приходит вовсе. См.
+        // `mqtt_transport::subscription_topics`.
+        let mut applied_relay_wildcard =
+            foreign_transit_allowed.load(std::sync::atomic::Ordering::Acquire);
+        crate::network::mqtt_transport::set_relay_wildcard_allowed(applied_relay_wildcard);
         let mut session_generation = 1u64;
         let mut session_restart_backoff_secs = 1u64;
         let mut session_start_attempt = 1u64;
@@ -3226,6 +3254,14 @@ impl P2PCore {
         let mut mesh_relays_sent_in_window: usize = 0;
         let mut mesh_relay_bytes_sent_in_window: usize = 0;
         let mut mesh_relay_cursor: usize = 0;
+        // Память повторных gossip-публикаций: msg_id -> (когда пытались,
+        // сколько попыток). Владелец 2026-12-23: «нужно проверить нет ли
+        // схемы умножения одних и тех же сообщений». Схема была здесь:
+        // сводка пира отвечает, чего у пира НЕТ прямо сейчас (доставленное
+        // пир удаляет), и каждый раунд перепубликовывал ту же копию снова —
+        // до 32 раз в полминуты, неделями, пока запись живёт в очереди.
+        let mut mesh_republish_state: std::collections::HashMap<String, (std::time::Instant, u32)> =
+            std::collections::HashMap::new();
 
 /// Сколько чужих сообщений не взято на хранение, потому что телефон сейчас
 /// не на зарядке или в мобильной сети (`set_foreign_transit_allowed`).
@@ -3290,6 +3326,23 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
 
         loop {
             if outbound_rx.is_closed() { drop(transport); return; }
+            // Человек переключил «Я сервер» — меняем охват подписки сразу, не
+            // дожидаясь переподключения брокера. Включение открывает приём
+            // чужих копий (иначе посредник их просто не увидит), выключение
+            // снимает `p2pm2/#` и вместе с ним — весь чужой поток, который
+            // телефон всё равно выбрасывал.
+            let wanted_relay_wildcard =
+                foreign_transit_allowed.load(std::sync::atomic::Ordering::Acquire);
+            if wanted_relay_wildcard != applied_relay_wildcard {
+                crate::network::mqtt_transport::set_relay_wildcard_allowed(wanted_relay_wildcard);
+                match transport.apply_subscription_scope(wanted_relay_wildcard).await {
+                    Ok(()) => applied_relay_wildcard = wanted_relay_wildcard,
+                    Err(error) => tracing::warn!(
+                        "MQTT: не удалось сменить охват подписки (остаётся прежний): {}",
+                        error
+                    ),
+                }
+            }
             if !policy.transport_fallback_allowed(crate::storage::models::now_ms()) {
                 // A network reset or the bounded direct-search window is active.
                 // Dropping MqttTransport aborts both broker eventloops and
@@ -3370,7 +3423,28 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 .then_some(envelope)
                         });
                         let Some(wire) = wire else { continue; };
-                        match transport.send_mesh_relay(&recipient, &wire).await {
+                        // Владелец 2026-12-23: «Нужно чтобы личные чаты
+                        // отправлялись и принимались как самые главные».
+                        // Личное и тревога уходят QoS1 и ждут ответа брокера —
+                        // их доставку ждёт человек. Весь служебный поток
+                        // (пробуждение, пробы, повторы устаревшего, кадры вне
+                        // очереди) идёт QoS0 без ожидания: он не должен занимать
+                        // ворота неподтверждённых публикаций и заставлять личное
+                        // ждать своей очереди по пять секунд за кадр.
+                        let class = relay_queue
+                            .as_ref()
+                            .and_then(|q| q.class_of_message(&message_id));
+                        let bulk_publish = !matches!(
+                            class,
+                            Some(crate::network::traffic_priority::TrafficClass::Personal)
+                                | Some(crate::network::traffic_priority::TrafficClass::Alert)
+                        );
+                        let publish_result = if bulk_publish {
+                            transport.send_mesh_relay_bulk(&recipient, &wire).await
+                        } else {
+                            transport.send_mesh_relay(&recipient, &wire).await
+                        };
+                        match publish_result {
                             Ok(()) => {
                                 super::outgoing_activity::POWER_COUNTERS
                                     .mqtt_relay_publishes
@@ -3410,7 +3484,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                         // retained ciphertext, on an existing retry, live-only.
                         if legacy_redelivery {
                             if let Some(raw) = retained.as_ref().and_then(|m| Self::own_legacy_retry_wire(m, crate::storage::models::now_ms())) {
-                                if let Err(error) = transport.send_mesh_relay(&recipient, &raw).await {
+                                // Дубль для старых версий — служебный поток:
+                                // QoS0, без ожидания (см. комментарий выше).
+                                if let Err(error) = transport.send_mesh_relay_bulk(&recipient, &raw).await {
                                     tracing::warn!("MESH origin: compatible retry publish failed: {}", error);
                                 }
                             }
@@ -3538,22 +3614,38 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                         // доставку (presence и так будит её сразу), но убирают холостой
                         // штурм брокера.
                         if let Some((last_sent, attempts)) = published_own_in_generation.get(&message_id) {
-                            let min_delay_secs = match *attempts {
-                                0 => 0,
-                                1 => 30,
-                                2 => 60,
-                                3 => 120,
-                                4 => 300,
-                                _ => 1_800,
-                            };
+                            // Пауза растёт с числом безответных повторов
+                            // (30 сек → 30 мин → час → 6 часов): давний
+                            // офлайн-пир не должен кормить очередь публикациями
+                            // каждые полчаса до конца TTL — владелец 2026-12-22,
+                            // «меньше запросов — меньше очередей».
+                            let min_delay_secs =
+                                super::mqtt_cadence::own_republish_delay_secs(*attempts);
                             if last_sent.elapsed() < std::time::Duration::from_secs(min_delay_secs) {
                                 continue;
                             }
                         }
-                        let published = transport
-                            .send_mesh_relay(&recipient, &envelope)
-                            .await
-                            .is_ok();
+                        // Повтор своего идёт тем же QoS-разделением, что и
+                        // первая отправка: личное и тревога — QoS1 с ответом
+                        // брокера, служебный поток — QoS0 без ожидания
+                        // (владелец 2026-12-23: «личные чаты … как самые главные»).
+                        let class = q.class_of_message(&message_id);
+                        let bulk_publish = !matches!(
+                            class,
+                            Some(crate::network::traffic_priority::TrafficClass::Personal)
+                                | Some(crate::network::traffic_priority::TrafficClass::Alert)
+                        );
+                        let published = if bulk_publish {
+                            transport
+                                .send_mesh_relay_bulk(&recipient, &envelope)
+                                .await
+                                .is_ok()
+                        } else {
+                            transport
+                                .send_mesh_relay(&recipient, &envelope)
+                                .await
+                                .is_ok()
+                        };
                         if !published {
                             // Первый же отказ публикации означает, что упрётся и
                             // следующая запись: канал один на всех. Круг заканчиваем,
@@ -3787,7 +3879,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 directory.as_ref(), &node_id, peer_id, now_ms,
                             ) {
                                 if let Err(error) =
-                                    transport.send_mesh_relay(peer_id, &ask).await
+                                    transport.send_mesh_relay_bulk(peer_id, &ask).await
                                 {
                                     tracing::warn!(
                                         "IDENTITY: broker request to {} failed: {}",
@@ -4466,6 +4558,27 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                                             continue;
                                                         }
 
+                                                        // Повтор ОДНОЙ и той же
+                                                        // копии — по лестнице пауз
+                                                        // `mesh_republish_delay_secs`:
+                                                        // первый кадр свободен,
+                                                        // дальше 30 мин → 1 ч →
+                                                        // 2 ч → 6 ч. Копия на
+                                                        // проводе видна всем
+                                                        // подписчикам темы сразу —
+                                                        // перепубликация каждому
+                                                        // пиру без копии и была
+                                                        // умножением.
+                                                        if let Some((last_at, attempts)) =
+                                                            mesh_republish_state.get(&message.msg_id).copied()
+                                                        {
+                                                            if last_at.elapsed().as_secs()
+                                                                < super::mqtt_cadence::mesh_republish_delay_secs(attempts)
+                                                            {
+                                                                continue;
+                                                            }
+                                                        }
+
                                                         let relay =
                                                             crate::network::wire::build_relay(
                                                                 &message.msg_id,
@@ -4497,8 +4610,28 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                                             break;
                                                         }
 
+                                                        // Учёт попытки ДО
+                                                        // отправки: и удачная, и
+                                                        // провальная попытка
+                                                        // продвигает паузу —
+                                                        // стоящий канал не
+                                                        // штурмуется кругами.
+                                                        if mesh_republish_state.len() >= 8_192 {
+                                                            mesh_republish_state.clear();
+                                                        }
+                                                        let push_state = mesh_republish_state
+                                                            .entry(message.msg_id.clone())
+                                                            .or_insert((std::time::Instant::now(), 0));
+                                                        push_state.0 = std::time::Instant::now();
+                                                        push_state.1 = push_state.1.saturating_add(1);
+                                                        // Чужая пересылка —
+                                                        // служебный поток: QoS0
+                                                        // без ожидания, чтобы
+                                                        // раздача копий не
+                                                        // закрывала ворота
+                                                        // личным сообщениям.
                                                         match transport
-                                                            .send_mesh_relay(
+                                                            .send_mesh_relay_bulk(
                                                                 &message.recipient,
                                                                 &relay,
                                                             )
@@ -4603,36 +4736,57 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                         crate::network::identity_exchange::IDENTITY_REQUEST_TAG,
                     ) {
                         // Просят НАШУ identity. Отвечаем своей же подписью —
-                        // той, что и так раздаём прямым соседям. Адрес доставки
-                        // берём из темы просившего, а не из тела: телу доверять
-                        // нельзя, а тема адресована именно нам.
-                        let requester = evt.topic.trim_start_matches("p2pm2/msg/");
-                        if requester != node_id {
-                            if let Some((_asker, nonce)) =
+                        // той, что и так раздаём прямым соседям.
+                        //
+                        // Просьба публикуется в тему ТОГО, у кого просят
+                        // (`send_mesh_relay_bulk(собеседник, ask)`, см.
+                        // `queue_identity_broker_request`): значит «просят нас»
+                        // — это когда тема наша. Раньше условие стояло
+                        // обратным (`requester != node_id`), и получалось
+                        // наоборот: на адресную просьбу в нашей теме мы молчали,
+                        // зато на чужие просьбы в чужих темах отвечали своей
+                        // подписью всем подряд. При подписке `p2pm2/#` такую
+                        // просьбу слышал КАЖДЫЙ телефон сети, и каждый слал
+                        // ответ — одна просьба превращалась в N больших кадров
+                        // (владелец 2026-12-25: «не остались ли места, где
+                        // зацикливаются запросы или идут лишним… ест запросы
+                        // впустую»).
+                        if crate::network::identity_exchange::request_addressed_to_us(
+                            &evt.topic, &node_id,
+                        ) {
+                            if let Some((asker, nonce)) =
                                 crate::network::identity_exchange::parse_request(&evt.payload)
                             {
-                                if let Some(signing) =
-                                    crate::crypto::signing_identity::installed_signing_identity()
-                                        .filter(|i| Some(i.legacy_routing_node_id()) == Some(node_id.as_str()))
-                                {
-                                    let now = crate::storage::models::now_ms();
-                                    if let Some(signed) =
-                                        crate::network::peer_assistance::HelperIdentity::create(&signing, now)
+                                // Себе не отвечаем: это наша же просьба,
+                                // вернувшаяся из брокера.
+                                if asker != node_id {
+                                    if let Some(signing) =
+                                        crate::crypto::signing_identity::installed_signing_identity()
+                                            .filter(|i| Some(i.legacy_routing_node_id()) == Some(node_id.as_str()))
                                     {
-                                        if let Some(reply) =
-                                            crate::network::identity_exchange::response_payload(&nonce, &signed)
+                                        let now = crate::storage::models::now_ms();
+                                        if let Some(signed) =
+                                            crate::network::peer_assistance::HelperIdentity::create(&signing, now)
                                         {
-                                            // Не retained: разовый ответ, а не объявление.
-                                            match transport.send_mesh_relay(requester, &reply).await {
-                                                Ok(()) => tracing::info!(
-                                                    "IDENTITY: broker response sent to {}",
-                                                    requester
-                                                ),
-                                                Err(error) => tracing::warn!(
-                                                    "IDENTITY: broker response to {} failed: {}",
-                                                    requester,
-                                                    error
-                                                ),
+                                            if let Some(reply) =
+                                                crate::network::identity_exchange::response_payload(&nonce, &signed)
+                                            {
+                                                // Ответ уходит в тему ПРОСЯЩЕГО: он назвал себя
+                                                // в кадре, а подделать нашу подпись чужим именем
+                                                // нельзя — в ответе едет настоящая HelperIdentity.
+                                                // Не retained: разовый ответ, а не объявление.
+                                                // Служебный кадр: QoS0 без ожидания.
+                                                match transport.send_mesh_relay_bulk(&asker, &reply).await {
+                                                    Ok(()) => tracing::info!(
+                                                        "IDENTITY: broker response sent to {}",
+                                                        asker
+                                                    ),
+                                                    Err(error) => tracing::warn!(
+                                                        "IDENTITY: broker response to {} failed: {}",
+                                                        asker,
+                                                        error
+                                                    ),
+                                                }
                                             }
                                         }
                                     }
@@ -4754,7 +4908,8 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                     directory.as_ref(), &node_id, sender_id, ts,
                                 ) {
                                     // Разовый кадр, а не объявление: retained не нужен.
-                                    match transport.send_mesh_relay(sender_id, &ask).await {
+                                    // Служебный кадр: QoS0 без ожидания.
+                                    match transport.send_mesh_relay_bulk(sender_id, &ask).await {
                                         Ok(()) => tracing::info!(
                                             "IDENTITY: broker request sent to {}",
                                             sender_id
@@ -6100,10 +6255,28 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
         // Помощника (`ONLINE_HELPER`, до 9.5 с блокировки) привлекаем только для
         // пользовательской переписки: служебные и мимолётные кадры не должны
         // держать радио и потоки десятками секунд при офлайн-собеседнике.
+        //
+        // Владелец 2026-12-23: «отправленное в 7:39 зависло в статусе
+        // отправки» + входящее шло 7 минут. Повтор УЖЕ удержанного сообщения
+        // не должен блокироваться на помощнике: копия и так лежит в
+        // durable-очереди и досылается собственным кругом, а 9.5 с ожидания на
+        // каждом повторе выедали бюджет насоса очереди (4 попытки × 9.5 с =
+        // полминуты на круг) и задерживали остальные строки. Помощник остаётся
+        // для ПЕРВОЙ отправки - там он даёт мгновенную доставку напрямую.
+        let retained_in_queue = self
+            .relay_queue
+            .as_ref()
+            .map(|queue| queue.contains(&message_id))
+            .unwrap_or(false);
         let direct_send_ok = {
             let payload = format!("{}|{}|{}|{}", sender_id, message_id, chat_id, text);
             tracing::info!("send_via_quic: to {}", recipient_id);
-            self.send_via_quic(&recipient_id, addr_opt, payload, is_user_correspondence)
+            self.send_via_quic(
+                &recipient_id,
+                addr_opt,
+                payload,
+                is_user_correspondence && !retained_in_queue,
+            )
         };
 
         // Владелец 2026-11-15: «если я общаюсь в чате на прямую и сообщение

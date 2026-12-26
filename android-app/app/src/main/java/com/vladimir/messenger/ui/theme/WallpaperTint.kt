@@ -57,7 +57,7 @@ enum class WallpaperTint(
 
     companion object {
         /** Ночная пара палитры логов (ApuPremium): тёмно-синяя. */
-        val NIGHT_NAVY = Color(0xFF16233A)
+        val NIGHT_NAVY = Color(0xFF262179)
 
         fun fromStored(value: String?): WallpaperTint =
             entries.firstOrNull { it.storedValue == value } ?: CLASSIC

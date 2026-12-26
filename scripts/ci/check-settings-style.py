@@ -147,6 +147,8 @@ class SettingsStyleTest(unittest.TestCase):
             ("ApuGoldLight", "DiagGoldLight"),
             ("ApuGoldDeep", "DiagGoldDeep"),
             ("ApuGoldInk", "DiagOnGold"),
+            ("ApuPremiumNightTop", "DiagNightTop"),
+            ("ApuPremiumNightBottom", "DiagNightBottom"),
         )
         for shared_name, logs_name in pairs:
             with self.subTest(color=shared_name):
@@ -155,6 +157,20 @@ class SettingsStyleTest(unittest.TestCase):
                     hex_color(logs, logs_name),
                     "золото премиального слоя и окна «Логи» должно совпадать",
                 )
+        # Индиго действий окна «Логи» живёт в своём маленьком файле палитры
+        # (правило check-god-files: новый код — в новый файл рядом) и обязано
+        # совпадать с премиальным слоем и Material-схемой.
+        diag_palette = source("components/ApuDiagnosticsPalette.kt")
+        for shared_name, logs_name in (
+            ("ApuIndigo", "DiagIndigo"),
+            ("ApuIndigoLight", "DiagIndigoLight"),
+            ("ApuIndigoDeep", "DiagIndigoDeep"),
+        ):
+            with self.subTest(color=shared_name):
+                self.assertEqual(hex_color(premium, shared_name), hex_color(diag_palette, logs_name))
+        self.assertEqual(hex_color(premium, "ApuIndigo"), hex_color(shared_theme, "Blue40"))
+        self.assertEqual(hex_color(premium, "ApuIndigoLight"), hex_color(shared_theme, "Blue80"))
+        self.assertEqual(hex_color(premium, "ApuIndigoDeep"), hex_color(shared_theme, "Blue30"))
 
         # Общие компоненты обязаны пользоваться премиальным слоем, иначе стиль
         # вернётся к «блёклым квадратикам» — ровно на это была жалоба.
@@ -198,6 +214,13 @@ class SettingsStyleTest(unittest.TestCase):
         for name in ("ApuGoldLight", "ApuGold", "ApuGoldDeep"):
             with self.subTest(ink_on=name):
                 self.assertGreaterEqual(contrast(ink, hex_color(premium, name)), 4.5)
+
+        # На индиго действий текст идёт золотым светом: контраст ≥ 4.5 на каждом
+        # стопе индиго (кнопки, шапки, метки табов — палитра 2026-12-21).
+        gold_light = hex_color(premium, "ApuGoldLight")
+        for name in ("ApuIndigoLight", "ApuIndigo", "ApuIndigoDeep"):
+            with self.subTest(gold_on=name):
+                self.assertGreaterEqual(contrast(gold_light, hex_color(premium, name)), 4.5)
 
     def test_all_related_cards_use_the_shared_surface(self):
         for path in SCREENS:
@@ -260,11 +283,18 @@ class SettingsStyleTest(unittest.TestCase):
             self.assertIn("onSetShared = if", screen)
             # У канала роль подписчика не описывает право менять общую обложку:
             # там решение живёт в GroupWallpaper.canChange(...), у группы —
-            # по-прежнему через GroupRole.isAdminOrOwner.
+            # через GroupRole.isAdminOrOwner. Патч админки вынес проверку группы
+            # в общий хелпер groupActorCanChangeWallpaper — принимаем и его,
+            # лишь бы право проверялось, а не отдавалось всем.
             self.assertTrue(
-                "GroupWallpaper.canChange(" in screen or "GroupRole.isAdminOrOwner" in screen,
+                "GroupWallpaper.canChange(" in screen
+                or "GroupRole.isAdminOrOwner" in screen
+                or "groupActorCanChangeWallpaper(" in screen,
                 "не видно проверки права на общую обложку: " + path,
             )
+        # Хелпер обязан делегировать доменной политике, а не подменять её.
+        group_perms = source("screens/groups/GroupModerationPermissions.kt")
+        self.assertIn("GroupWallpaper.canChange(", group_perms)
         chat = source("screens/chat/ChatDetailScreen.kt")
         self.assertIn('scope = "direct:$chatId"', chat)
         self.assertIn("ConversationWallpaperDialog(", chat)

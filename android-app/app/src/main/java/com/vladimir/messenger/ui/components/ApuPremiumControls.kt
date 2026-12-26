@@ -66,10 +66,10 @@ fun ApuPremiumFloatingActionButton(
         modifier = modifier
             .size(size)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .apuPremiumLift(elevation, CircleShape, ApuGold.copy(alpha = 0.55f))
+            .apuPremiumLift(elevation, CircleShape, ApuIndigoDeep.copy(alpha = 0.55f))
             .clip(CircleShape)
-            .background(apuGoldBrush())
-            .border(1.dp, Color.White.copy(alpha = 0.72f), CircleShape)
+            .background(apuIndigoBrush())
+            .border(1.dp, ApuGoldLight.copy(alpha = 0.6f), CircleShape)
             .apuPremiumGloss(CircleShape, intensity = 1f)
             .clickable(
                 interactionSource = interaction,
@@ -83,13 +83,13 @@ fun ApuPremiumFloatingActionButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = ApuGoldInk.copy(alpha = if (enabled) 1f else 0.48f),
+            tint = ApuGoldLight.copy(alpha = if (enabled) 1f else 0.48f),
             modifier = Modifier.size(size * 0.43f),
         )
     }
 }
 
-/** APU-переключатель: тёплое стекло, золотая дорожка и движущийся thumb. */
+/** APU-переключатель: индиго-дорожка с золотой кромкой и движущийся thumb. */
 @Composable
 fun ApuPremiumSwitch(
     checked: Boolean,
@@ -124,13 +124,13 @@ fun ApuPremiumSwitch(
                 .height(28.dp)
                 .clip(track)
                 .background(
-                    if (checked) apuGoldBrush() else Brush.linearGradient(
+                    if (checked) apuIndigoBrush() else Brush.linearGradient(
                         listOf(Color(0xFFF4F5F7), Color(0xFFE4E8EE)),
                     ),
                 )
                 .border(
                     1.dp,
-                    if (checked) ApuGoldDeep.copy(alpha = 0.72f)
+                    if (checked) ApuGold.copy(alpha = 0.65f)
                     else ApuBubbleAccentColor.copy(alpha = 0.30f),
                     track,
                 )
@@ -151,7 +151,7 @@ fun ApuPremiumSwitch(
     }
 }
 
-/** APU-флажок: золотая плитка с тёмной галочкой, серое стекло в покое. */
+/** APU-флажок: индиго-плитка с золотой галочкой, серое стекло в покое. */
 @Composable
 fun ApuPremiumCheckbox(
     checked: Boolean,
@@ -181,13 +181,13 @@ fun ApuPremiumCheckbox(
                 .shadow(if (checked) 5.dp else 1.dp, shape, clip = false)
                 .clip(shape)
                 .background(
-                    if (checked) apuGoldBrush() else Brush.linearGradient(
-                        listOf(Color.White, Color(0xFFF1F3F7)),
+                    if (checked) apuIndigoBrush() else Brush.linearGradient(
+                        listOf(Color.White, Color(0xFFF1F1F8)),
                     ),
                 )
                 .border(
                     1.2.dp,
-                    if (checked) ApuGoldDeep.copy(alpha = 0.72f)
+                    if (checked) ApuGold.copy(alpha = 0.65f)
                     else ApuBubbleAccentColor.copy(alpha = 0.40f),
                     shape,
                 )
@@ -198,7 +198,7 @@ fun ApuPremiumCheckbox(
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    tint = ApuGoldInk,
+                    tint = ApuGoldLight,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -206,7 +206,7 @@ fun ApuPremiumCheckbox(
     }
 }
 
-/** APU radio option with a gold outer ring and a clear selected core. */
+/** APU radio option with a gold outer ring and an indigo selected core. */
 @Composable
 fun ApuPremiumRadioButton(
     selected: Boolean,
@@ -244,14 +244,14 @@ fun ApuPremiumRadioButton(
                     modifier = Modifier
                         .size(11.dp)
                         .clip(CircleShape)
-                        .background(apuGoldBrush()),
+                        .background(apuIndigoBrush()),
                 )
             }
         }
     }
 }
 
-/** Familiar slider geometry with the shared APU gold palette. */
+/** Familiar slider geometry: indigo track with the shared APU gold thumb. */
 @Composable
 fun ApuPremiumSlider(
     value: Float,
@@ -272,13 +272,13 @@ fun ApuPremiumSlider(
         onValueChangeFinished = onValueChangeFinished,
         colors = SliderDefaults.colors(
             thumbColor = ApuGold,
-            activeTrackColor = ApuGoldDeep,
-            activeTickColor = ApuGoldInk,
-            inactiveTrackColor = ApuGoldDeep.copy(alpha = 0.22f),
-            inactiveTickColor = ApuGoldDeep.copy(alpha = 0.32f),
+            activeTrackColor = ApuIndigo,
+            activeTickColor = ApuGoldLight,
+            inactiveTrackColor = ApuIndigoDeep.copy(alpha = 0.22f),
+            inactiveTickColor = ApuIndigoDeep.copy(alpha = 0.32f),
             disabledThumbColor = ApuGold.copy(alpha = 0.44f),
-            disabledActiveTrackColor = ApuGoldDeep.copy(alpha = 0.34f),
-            disabledInactiveTrackColor = ApuGoldDeep.copy(alpha = 0.12f),
+            disabledActiveTrackColor = ApuIndigoDeep.copy(alpha = 0.34f),
+            disabledInactiveTrackColor = ApuIndigoDeep.copy(alpha = 0.12f),
         ),
     )
 }

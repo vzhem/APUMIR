@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 private val ApuFieldLabel = ApuBubbleMutedColor
 
 /** Цвет ошибки в поле: тот же тон, что у опасных действий. */
-private val ApuFieldError = Color(0xFFA12D3A)
+private val ApuFieldError = Color(0xFFB23B32)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,8 +57,24 @@ fun ApuBubbleField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    /**
+     * Диктовка текста голосом с третьего ранга: кнопка внутри поля,
+     * распознанное дописывается к уже набранному (владелец 2026-12-24:
+     * «Также сделай эту функцию для групп и каналов»).
+     */
+    dictation: Boolean = false,
+    /**
+     * Кнопка камеры слева от текста (группы и каналы: владелец 2026-12-24
+     * «Нужно сделать и в группах и в каналах»). null — кнопки нет.
+     */
+    onCameraClick: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(18.dp)
+    // Камера слева от текста: тип указан явно, иначе вывод composable-лямбды
+    // в ветках if/?: не сходится и не компилируется.
+    val effectiveLeadingIcon: (@Composable () -> Unit)? = leadingIcon ?: onCameraClick?.let { click ->
+        { ChatPhotoCameraIcon(click) }
+    }
     val fill = Color(0xFFF9FAFC).copy(alpha = 0.96f)
     Box(
         modifier = modifier
@@ -73,7 +89,12 @@ fun ApuBubbleField(
             modifier = Modifier.fillMaxWidth(),
             label = label,
             placeholder = placeholder,
-            leadingIcon = leadingIcon,
+            leadingIcon = effectiveLeadingIcon,
+            trailingIcon = if (dictation) {
+                { DictationButton(value = value, onValueChange = onValueChange) }
+            } else {
+                null
+            },
             prefix = prefix,
             supportingText = supportingText,
             singleLine = singleLine,

@@ -45,8 +45,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.transform
-import java.time.Instant
-import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -322,7 +320,7 @@ class GroupRepository(
             myName = { myDisplayName() },
             backgroundScope = backgroundScope,
             deliver = { groupId, envelope, recipients -> delivery.deliver(groupId, envelope, recipients) },
-            admit = { group, nodeId, displayName, slug -> admitMember(group, nodeId, displayName, slug) },
+            admit = ::sendAdmission,
             noteLimit = MAX_NOTE_CHARS,
         )
     }
@@ -2110,13 +2108,6 @@ class GroupRepository(
     /** Мои заявки, новые сверху. Перечитываются при каждом изменении истории. */
     fun observeMyJoinRequests(): Flow<List<MyJoinRequestSummary>> = joinRequests.observeMyJoinRequests()
 
-    /** Адресаты моей заявки: владелец и админы, которым я её отправлял. */
-    private fun isAddresseeOfMyRequest(groupId: String, nodeId: String): Boolean =
-        joinRequests.isAddresseeOfMyRequest(groupId, nodeId)
-
-    /** Спросить адресатов напрямую, решена ли моя заявка. */
-    private suspend fun requestJoinStatus(groupId: String) = joinRequests.requestJoinStatus(groupId)
-
     /**
      * Помпа заявок на вступление: досылает сохранённые заявки владельцам и
      * администраторам, пока те не ответят.
@@ -3582,57 +3573,11 @@ class GroupRepository(
             is GroupWire.Packet.TopicUpdated -> topicIngress.update(me, senderId, packet)
 
             is GroupWire.Packet.JoinRequest -> {
+                val saved = groupDao.receiveJoin(me, senderId, packet, clock()) ?: return
                 val group = groupDao.getGroupById(packet.groupId) ?: return
-                if (group.isLeft) return
-                val mine = groupDao.getMember(packet.groupId, me) ?: return
-                if (!GroupAuthority.canInvite(
-                        group.ownerId, me, mine.role, mine.permissions, 0L, mine.isBanned,
-                    )) return
-                val existing = groupDao.getJoinRequest(packet.groupId, senderId)
-                val rejoin = GroupMembershipTransitions.inspectJoinRequest(
-                    groupDao, packet.groupId, senderId, existing, packet.requestedAtMs,
-                )
-                if (rejoin.ignore) return
-                val priorMember = rejoin.priorMember
-                val banned = priorMember?.isBanned == true
-                if (banned) {
-                    Log.i(TAG, "join request dropped: node is banned, node=$senderId")
-                    return
-                }
-
-                // Ссылку проверяем по СВОЕЙ базе: только у владельца есть её запись.
-                val invite = if (packet.slug.isNotBlank()) {
-                    groupDao.getInviteBySlug(packet.slug)
+                if (saved.status == "APPROVED") {
+                    sendAdmission(group, senderId, saved.requestedAtMs)
                 } else {
-                    null
-                }
-                val admitAtOnce = invite != null &&
-                    invite.groupId == packet.groupId &&
-                    !invite.revoked &&
-                    !invite.requestApproval &&
-                    (invite.expiresAtMs == null || invite.expiresAtMs > clock()) &&
-                    (invite.maxUses <= 0 || invite.useCount < invite.maxUses)
-
-                if (admitAtOnce) {
-                    admitMember(group, senderId, packet.displayName, packet.slug)
-                    GroupMembershipTransitions.recordAutomaticApproval(
-                        groupDao, packet.groupId, senderId, existing != null, clock(), me,
-                    )
-                } else {
-                    if (rejoin.staleApprovedMember) {
-                        GroupMembershipTransitions.removeStaleMemberForReentry(
-                            groupDao, packet.groupId, senderId,
-                        ) { publishRoster(packet.groupId) }
-                    }
-                    groupDao.insertJoinRequest(
-                        GroupJoinRequestEntity(
-                            groupId = packet.groupId,
-                            nodeId = senderId,
-                            displayName = packet.displayName,
-                            note = packet.note,
-                            requestedAtMs = if (packet.requestedAtMs > 0L) packet.requestedAtMs else clock(),
-                        )
-                    )
                     Log.i(TAG, "join request queued group=${packet.groupId} node=$senderId")
                     GroupMembershipTransitions.sendJoinInfo(groupDao, group, senderId) { envelope ->
                         delivery.deliver(packet.groupId, envelope, listOf(senderId))
@@ -3651,10 +3596,16 @@ class GroupRepository(
                     )) return
                 val decided = groupDao.getJoinRequest(packet.groupId, senderId)
                     ?.takeIf { it.status == "APPROVED" || it.status == "REJECTED" } ?: return
+                if (packet.requestedAtMs != decided.requestedAtMs) return
+                if (decided.status == "APPROVED") {
+                    val target = groupDao.getMember(packet.groupId, senderId) ?: return
+                    if (!GroupAuthority.isActiveParticipant(group.ownerId, senderId, target.role, target.isBanned)) return
+                    infoResync.sendGroupInfo(group, senderId)
+                }
                 runCatching {
                     delivery.deliver(
                         packet.groupId,
-                        GroupWire.buildJoinDecision(packet.groupId, senderId, decided.status == "APPROVED"),
+                        GroupWire.buildJoinDecision(packet.groupId, senderId, decided.status == "APPROVED", decided.requestedAtMs),
                         listOf(senderId),
                     )
                 }
@@ -3672,51 +3623,13 @@ class GroupRepository(
                 // The saved addressee list is only routing state. Recheck the
                 // sender against the current owner ID/admin mask so a demoted
                 // or banned former inviter cannot approve an old request.
-                val group = groupDao.getGroupById(packet.groupId)
-                if (group == null) {
-                    requestJoinStatus(packet.groupId)
-                    return
-                }
-                val sender = groupDao.getMember(packet.groupId, senderId)
-                val currentlyAuthorized = GroupAuthority.canManageInvites(
-                    groupOwnerId = group.ownerId,
-                    actorId = senderId,
-                    actorRole = sender?.role,
-                    adminMask = sender?.permissions ?: 0L,
-                    isBanned = sender?.isBanned == true,
-                )
-                if (!currentlyAuthorized || !isAddresseeOfMyRequest(packet.groupId, senderId)) {
-                    requestJoinStatus(packet.groupId)
-                    return
-                }
-                // Current authority and original request recipient both match:
-                // now persist the decision and, on approval, restore membership.
-                joinRequests.acceptMyDecision(packet.groupId, senderId, packet.approved)
+                if (!joinRequests.acceptMyDecision(packet, senderId)) return
                 if (packet.approved) {
-                    groupDao.updateJoinRequestStatus(packet.groupId, me, "APPROVED", clock(), senderId)
-                    if (groupDao.getMember(packet.groupId, me) == null) {
-                        groupDao.insertMember(
-                            GroupMemberEntity(
-                                groupId = packet.groupId,
-                                nodeId = me,
-                                displayName = myDisplayName(),
-                                role = GroupRole.MEMBER,
-                                joinedAtMs = clock(),
-                            )
-                        )
-                        groupDao.clearLeft(packet.groupId)
-                        groupDao.bumpMemberCount(packet.groupId)
-                        Log.i(TAG, "join approved into group=${group.id}")
-                    }
                     // The decision may arrive before the roster or the roster
                     // may have been lost while this phone was offline. Ask the
                     // owner/admins after durable membership is present.
                     backgroundScope.launch { runCatching { requestRoster(packet.groupId) } }
                     drainPendingRosters(packet.groupId, me)
-                } else {
-                    groupDao.updateJoinRequestStatus(
-                        packet.groupId, me, "REJECTED", clock(), senderId,
-                    )
                 }
             }
 
@@ -4211,8 +4124,8 @@ class GroupRepository(
     suspend fun decideJoinRequest(
         groupId: String,
         nodeId: String,
-        approve: Boolean,
-    ): Result<Unit> = joinRequests.decideJoinRequest(groupId, nodeId, approve)
+        approve: Boolean, stamp: Long,
+    ): Result<Unit> = joinRequests.decideJoinRequest(groupId, nodeId, approve, stamp)
 
     // ── Ссылки-приглашения и QR ───────────────────────────────────────────────
 
@@ -4485,6 +4398,14 @@ class GroupRepository(
     }
 
     /** Разрешения для участников — общая политика группы. */
+    suspend fun toggleMemberPermission(groupId: String, flag: Long, enabled: Boolean): Result<Unit> {
+        val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
+        if (!groupDao.toggleGroupMemberPermission(groupId, me, flag, enabled)) {
+            return Result.failure(SecurityException("Нет права менять разрешения группы"))
+        }
+        return Result.success(Unit)
+    }
+
     suspend fun setMemberPermissions(groupId: String, mask: Long): Result<Unit> {
         val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
         val group = groupDao.getGroupById(groupId)
@@ -4987,6 +4908,7 @@ class GroupRepository(
         if (group.ownerId == me) {
             return Result.failure(IllegalArgumentException("Владелец не может выйти из группы без передачи прав"))
         }
+        joinRequests.cancelPendingOnLeave(groupId)
         GroupMembershipTransitions.sendMemberLeft(groupId, me) { envelope ->
             broadcast(groupId, envelope, excludeSelf = true)
         }
@@ -5038,76 +4960,19 @@ class GroupRepository(
         }
     }
 
-    suspend fun stats(groupId: String, days: Int = 7): Result<GroupStats> {
-        val me = myId() ?: return Result.failure(IllegalStateException("Идентичность узла ещё не готова"))
-        val group = groupDao.getGroupById(groupId)
-            ?: return Result.failure(IllegalStateException("Группа не найдена"))
-        if (group.isLeft) return Result.failure(IllegalStateException("Вы не состоите в этой группе"))
-        val member = groupDao.getMember(groupId, me)
-            ?: return Result.failure(IllegalStateException("Вы не участник этой группы"))
-        if (!GroupAuthority.isActiveOwnerOrAdmin(group.ownerId, me, member.role, member.isBanned)) {
-            return Result.failure(SecurityException("Статистика доступна только владельцу или активным администраторам"))
-        }
-        val keys = GroupStatsCalculator.dayKeys(clock(), days.coerceIn(1, 366))
-        val dailyRows = groupDao.getGroupStatsInRange(groupId, keys.first(), keys.last())
-        val members = groupDao.getMembers(groupId)
-        val topics = groupDao.getTopics(groupId)
-        val posts = if (group.isChannel) {
-            groupDao.getChannelPostStats(groupId).map { row ->
-                ChannelPostStat(row.topicId, row.publishedAtMs, row.authorId, row.commentCount, row.viewCount)
-            }
-        } else {
-            emptyList()
-        }
-        return Result.success(
-            GroupStats(
-                groupId = groupId,
-                memberCount = members.count { !it.isBanned },
-                adminCount = members.count { !it.isBanned &&
-                    (it.nodeId == group.ownerId || it.role == GroupRole.ADMIN) },
-                topicCount = topics.size,
-                pendingRequests = groupDao.countPendingRequests(groupId),
-                totalMessages = groupDao.totalTopicMessages(groupId),
-                last7Days = GroupStatsCalculator.completeDays(
-                    keys,
-                    dailyRows.map { GroupStatDay(it.dayKey, it.messageCount, it.senderCount) },
-                ),
-                perTopic = topics.associate { it.id to it.messageCount },
-                activeSenders7Days = GroupStatsCalculator.uniqueSenders(dailyRows.map { it.sendersCsv }),
-                channelPosts = posts,
-                publicationsLast7Days = if (group.isChannel) {
-                    GroupStatsCalculator.publicationDays(keys, posts)
-                } else {
-                    emptyList()
-                },
-            )
-        )
-    }
+    private val statsEngine = GroupStatsEngine(groupDao, { myId() }, clock)
 
-    /** Суточный срез: сообщения и число разных отправителей. */
+    /**
+     * Статистика для вкладки администратора: период 7/30 дней/«всё время»,
+     * тренд, «кто пишет», рейтинги. Вся сборка — в [GroupStatsEngine] (god-файл
+     * не растёт), сюда — только адрес делегирования.
+     */
+    suspend fun stats(groupId: String, period: StatsPeriod = StatsPeriod.WEEK): Result<GroupStats> =
+        statsEngine.statsFor(groupId, period)
+
+    /** Запись суточного среза статистики при каждом сообщении группы. */
     private suspend fun registerStats(groupId: String, topicId: String, senderId: String, now: Long) {
-        val key = dayKey(now)
-        bumpStat(groupId, topicId, key, senderId)
-        bumpStat(groupId, "", key, senderId)
-    }
-
-    private suspend fun bumpStat(groupId: String, topicId: String, key: String, senderId: String) {
-        val existing = groupDao.getStat(groupId, topicId, key)
-        val senders = LinkedHashSet<String>()
-        if (existing != null) {
-            existing.sendersCsv.split(',').filter { it.isNotBlank() }.forEach { senders.add(it) }
-        }
-        senders.add(senderId)
-        groupDao.insertStat(
-            GroupMessageStatEntity(
-                groupId = groupId,
-                topicId = topicId,
-                dayKey = key,
-                messageCount = (existing?.messageCount ?: 0) + 1,
-                senderCount = senders.size,
-                sendersCsv = senders.joinToString(","),
-            )
-        )
+        statsEngine.record(groupId, topicId, senderId, now)
     }
 
     // ── Служебное ─────────────────────────────────────────────────────────────
@@ -5125,23 +4990,7 @@ class GroupRepository(
      * появится: карточку группы, состав и решение. Вызывается и при вступлении
      * по ссылке без одобрения, и при ручном одобрении заявки.
      */
-    private suspend fun admitMember(
-        group: GroupEntity,
-        nodeId: String,
-        displayName: String,
-        slug: String,
-    ) {
-        groupDao.insertMember(
-            GroupMemberEntity(
-                groupId = group.id,
-                nodeId = nodeId,
-                displayName = displayName,
-                role = GroupRole.MEMBER,
-                joinedAtMs = clock(),
-            )
-        )
-        if (slug.isNotBlank()) groupDao.registerInviteUse(slug)
-        groupDao.refreshMemberCount(group.id)
+    private suspend fun sendAdmission(group: GroupEntity, nodeId: String, stamp: Long) {
         infoResync.sendGroupInfo(group, nodeId)
         delivery.deliver(group.id, GroupWire.buildMemberListVisibility(group.id, group.memberListVisible), listOf(nodeId))
         sendWallpaper(group, nodeId)
@@ -5153,7 +5002,7 @@ class GroupRepository(
         if (group.isChannel || groupSwarm(group)) sendPostKeys(group, nodeId)
         delivery.deliver(
             group.id,
-            GroupWire.buildJoinDecision(group.id, nodeId, true),
+            GroupWire.buildJoinDecision(group.id, nodeId, true, stamp),
             listOf(nodeId),
         )
         Log.i(TAG, "member admitted group=${group.id} node=$nodeId")
@@ -5455,7 +5304,19 @@ class GroupRepository(
             // A newly received row is useful to peers that missed the original
             // admission fanout. Relay the merged snapshot, not only the one-entry
             // packet, so convergence proceeds through the existing group graph.
-            if (changed) {
+            // Пересылаем только то, чего получатели ещё не слышали. Отчёт
+            // владельца 2026-12-25 14:12 (CUBOT KINGKONG X, v11.74.627):
+            // `grp_handle=12525 мс (48 раз, макс 4088 мс)` при одном показанном
+            // сообщении. Пересылка состава шла на КАЖДОЕ изменение, а изменением
+            // считалась и разница в имени одного участника, поэтому телефоны
+            // гоняли один и тот же снимок по кругу. Разосланный снимок
+            // запоминается, и такой же второй раз не уходит: нового в нём ничего
+            // нет, а сети и батарее он стоит одинаково.
+            if (changed && GroupRosterRelayLedger.shouldRelay(packet.groupId, GroupFrameDedupe.sha16(
+                    mergedEntries.joinToString("\u0002") { "${it.nodeId}\u0001${it.displayName}\u0001${it.role}" } +
+                        "\u0003" + expectedCount,
+                ))
+            ) {
                 relayRoster(
                     groupId = packet.groupId,
                     senderId = senderId,
@@ -5504,7 +5365,7 @@ class GroupRepository(
             currentNodeId = me,
             newcomer = newcomer,
             adminsChanged = adminsChanged,
-            changedId = changedId,
+            changedId = changedId, group = group,
             broadcast = { id, envelope ->
                 broadcast(id, envelope, excludeSelf = true)
                 Unit
@@ -5586,9 +5447,6 @@ class GroupRepository(
         }
         return shown.replace('\n', ' ').take(PREVIEW_CHARS)
     }
-
-    private fun dayKey(epochMs: Long): String =
-        Instant.ofEpochMilli(epochMs).atZone(ZoneOffset.UTC).toLocalDate().toString()
 
         /**
      * Раунд 153: у группы «без тем» строк тем в базе нет - писать некуда

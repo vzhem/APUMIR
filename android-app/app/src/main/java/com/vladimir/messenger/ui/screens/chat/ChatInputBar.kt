@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.apuBubbleSurface
@@ -96,6 +98,8 @@ internal fun MessageInputBar(
     keyDesync: Boolean = false,
     onKeyDesyncAction: () -> Unit = {},
     onAttach: () -> Unit = {},
+    /** Снять фото и отправить его с подписью (владелец 2026-12-24). */
+    onCameraClick: (() -> Unit)? = null,
     isPreparingFile: Boolean = false,
     canAttach: Boolean = true,
     onPastedMedia: (android.net.Uri) -> Unit = {},
@@ -156,6 +160,7 @@ internal fun MessageInputBar(
         // Вложения и дополнительные действия находятся в верхней строке;
         // поле и одна сменная кнопка записи/отправки собраны в нижней.
         val voice = com.vladimir.messenger.ui.components.rememberVoiceRecorder(onVoiceReady)
+        val dictationState by com.vladimir.messenger.data.voice.VoiceDictation.state.collectAsStateWithLifecycle()
         var showSendOptions by remember { mutableStateOf(false) }
         var showVoiceEffectPicker by remember { mutableStateOf(false) }
         var inputFocused by remember { mutableStateOf(false) }
@@ -268,6 +273,17 @@ internal fun MessageInputBar(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+            // Камера слева от поля: «прям из чата сделать фотографию» должно
+            // быть доступно сразу, а не только когда поле в фокусе.
+            if (onCameraClick != null && !isSelfChat) {
+                IconButton(onClick = onCameraClick, enabled = !isPreparingFile && !isSending, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        Icons.Filled.PhotoCamera,
+                        contentDescription = stringResource(R.string.chat_photo_take),
+                        tint = Color(0xFF5A6472),
+                    )
+                }
+            }
             BasicTextField(
                 state     = inputState,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -320,6 +336,16 @@ internal fun MessageInputBar(
                         }
                     },
             )
+            // Диктовка текста голосом — с третьего ранга (владелец 2026-12-24:
+            // «Сделай чтобы эта функция работала с третьего ранга»). Кнопка
+            // сама решает, показывать ли её, и сама запускает микрофон.
+            if (!isSelfChat) {
+                com.vladimir.messenger.ui.components.DictationButton(
+                    value = inputState.text.toString(),
+                    onValueChange = { inputState.edit { replace(0, length, it) } },
+                    enabled = !isSending && !isPreparingFile && !voice.recording && !voice.processing,
+                )
+            }
             val hasDraft = inputState.text.isNotBlank()
             IconButton(
                 onClick = { if (canAttach) onVideoNoteClick() else onVideoNoteLocked() },
@@ -338,7 +364,7 @@ internal fun MessageInputBar(
                     if (hasDraft) onSend()
                     else if (canAttach) voice.toggle() else onVoiceLocked()
                 },
-                enabled = !isSending && !isSelfChat && !isPreparingFile,
+                enabled = !isSending && !isSelfChat && !isPreparingFile && dictationState == com.vladimir.messenger.data.voice.VoiceDictation.State.Idle,
                 modifier = Modifier
                     .padding(start = 4.dp)
                     .size(44.dp)

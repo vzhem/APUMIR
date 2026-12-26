@@ -83,4 +83,51 @@ class GroupStatsCalculatorTest {
     fun emptyPeriodIsRejected() {
         GroupStatsCalculator.dayKeys(now, 0)
     }
+
+    @Test
+    fun trendComparesWithThePreviousEqualWindow() {
+        // Владелец 2026-12-23: расширить статистику — тренд к прошлому окну.
+        assertEquals(0, GroupStatsCalculator.trendPercent(50, 50))
+        assertEquals(20, GroupStatsCalculator.trendPercent(60, 50))
+        assertEquals(-20, GroupStatsCalculator.trendPercent(40, 50))
+        // Сравнивать нечего: пустое прошлое окно не даёт «бесконечный рост».
+        assertEquals(null, GroupStatsCalculator.trendPercent(5, 0))
+        assertEquals(null, GroupStatsCalculator.trendPercent(0, 0))
+    }
+
+    @Test
+    fun monthsAggregateMessagesAndUniqueAuthors() {
+        val result = GroupStatsCalculator.aggregateMonths(listOf(
+            GroupStatDay("2026-11-30", 2, 1, "a"),
+            GroupStatDay("2026-12-01", 3, 2, "a,b"),
+            GroupStatDay("2026-12-15", 4, 2, "b,c"),
+            GroupStatDay("2026-10-05", 1, 1, "z"),
+        ))
+        assertEquals(listOf("2026-10", "2026-11", "2026-12"), result.map { it.dayKey })
+        assertEquals(1, result[0].messageCount)
+        assertEquals(2, result[1].messageCount)
+        assertEquals(7, result[2].messageCount)
+        // Автор, писавший в разные дни месяца, считается один раз.
+        assertEquals(3, result[2].senderCount)
+    }
+
+    @Test
+    fun channelPublicationMonthsCountPostsNotComments() {
+        fun post(id: String, date: String, author: String) = ChannelPostStat(
+            topicId = id,
+            publishedAtMs = Instant.parse(date).toEpochMilli(),
+            authorId = author,
+            commentCount = 9,
+            viewCount = 9,
+        )
+        val result = GroupStatsCalculator.publicationMonths(listOf(
+            post("p1", "2026-12-01T10:00:00Z", "a"),
+            post("p2", "2026-12-20T10:00:00Z", "b"),
+            post("p3", "2026-11-15T10:00:00Z", "a"),
+        ))
+        assertEquals(listOf("2026-11", "2026-12"), result.map { it.dayKey })
+        assertEquals(1, result[0].messageCount)
+        assertEquals(2, result[1].messageCount)
+        assertEquals(2, result[1].senderCount)
+    }
 }

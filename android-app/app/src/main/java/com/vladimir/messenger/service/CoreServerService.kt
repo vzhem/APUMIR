@@ -722,11 +722,12 @@ class CoreServerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         OperationalDiagnostics.tracker.count(OperationalCounter.SERVICE_START_COMMAND)
         Log.i(TAG, "CoreServerService started (action=" + (intent?.action ?: "null") + ")")
-        if (!enterForeground(buildNotification("Подключение..."))) {
+        if (!enterForeground(buildNotification(statusPillStartText(intent?.action, lastNotificationText)))) {
             // Без foreground сервис живёт секунды и будет убит системой с
             // невнятной ошибкой; выходим сами, будильник поднимет позже.
             return START_NOT_STICKY
         }
+        detachIfHidden(this, NOTIFICATION_ID)
 
         // Никогда не создаём native engine до завершения онбординга. Сервис
         // может быть поднят будильником или старым APK, пока prefs ещё не
@@ -2701,7 +2702,7 @@ class CoreServerService : Service() {
                 val peerName = event.displayName?.takeIf { it.isNotBlank() } ?: "Anonymous"
                 try {
                     val existing = resolvePresenceContact(contactRepository, peerId)
-                    val observation = presence.observe(peerId, existing?.id, event.timestamp) ?: return
+                    val observation = presence.observe(peerId, existing?.id, event.timestamp, event.isLocal == true) ?: return
                     val lightTouch = observation.lightTouch
                     // Routine presence refreshes must not keep every idle pump on its fast cadence.
                     if (!lightTouch) DeliveryCadence.touch()
@@ -2912,7 +2913,7 @@ class CoreServerService : Service() {
             this, 0, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, MessengerApplication.CHANNEL_SERVICE_ID)
+        return NotificationCompat.Builder(this, statusPillChannelId(this))
             .setContentTitle("APU")
             .setContentText(status)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -2948,9 +2949,8 @@ class CoreServerService : Service() {
     @Synchronized private fun updateNotification(status: String) {
         if (status == lastNotificationText) return
         lastNotificationText = status
-        val notification = buildNotification(status)
         val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, notification)
+        if (!com.vladimir.messenger.data.notification.ServiceStatusNotifications.isHidden(this)) manager.notify(NOTIFICATION_ID, buildNotification(status))
     }
 
     companion object {

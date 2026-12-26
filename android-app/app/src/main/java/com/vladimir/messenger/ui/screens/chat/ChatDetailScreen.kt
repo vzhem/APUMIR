@@ -244,10 +244,14 @@ fun ChatDetailScreen(
             },
         )
     }
+    // Фото из чата: снять камерой или взять из галереи, поправить, подписать.
+    val photoAttach = com.vladimir.messenger.ui.components.rememberChatPhotoAttach(viewModel::onFileSelected)
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        uri?.let(viewModel::onFileSelected)
+        // Картинка сперва открывается в редакторе с подписью, прочие файлы
+        // уходят прежним путём, без правок.
+        uri?.let { picked -> if (!photoAttach.openEditorIfImage(picked)) viewModel.onFileSelected(picked) }
     }
     val retryFilePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -460,6 +464,7 @@ fun ChatDetailScreen(
                 keyDesync    = uiState.keyDesync,
                 onKeyDesyncAction = viewModel::onKeyDesyncAction,
                 canAttach    = uiState.canSendAttachments,
+                onCameraClick = if (photoAttach.allowed) ({ if (uiState.canSendAttachments) photoAttach.openCamera() else viewModel.onAttachmentsLocked() }) else null,
                 onAttach     = {
                     if (uiState.canSendAttachments) {
                         filePicker.launch(arrayOf("*/*"))
@@ -468,7 +473,7 @@ fun ChatDetailScreen(
                     }
                 },
                 isPreparingFile = uiState.isPreparingFile,
-                onPastedMedia = viewModel::onFileSelected,
+                onPastedMedia = { uri -> if (!photoAttach.openEditorIfImage(uri)) viewModel.onFileSelected(uri) },
                 onPasteLocked = viewModel::onAttachmentsLocked,
                 onGifClick = {
                     showGifCatalog = true
@@ -621,13 +626,10 @@ fun ChatDetailScreen(
                         viewModel::onScrolledToBottom,
                     )
                     if (searchOpen) {
-                        ApuFormTextField(
+                        com.vladimir.messenger.ui.components.ChatSearchField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            label = stringResource(R.string.chat_search_in_chat),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                     com.vladimir.messenger.ui.components.ChatFeedWithStickyDate(Modifier.weight(1f).fillMaxWidth(), listState, remember(shownRows) { shownRows.map { com.vladimir.messenger.ui.components.ChatDateEntry(it.key, it.orderMs) } }, dateRevision) { LazyColumn(

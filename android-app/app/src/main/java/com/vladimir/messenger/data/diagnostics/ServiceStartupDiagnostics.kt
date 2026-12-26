@@ -6,5 +6,6 @@ import android.os.SystemClock
 internal object ServiceStartupDiagnostics {
     val progress = ServiceStartupProgress { SystemClock.elapsedRealtime() }
 
-    fun report(): String = ServiceStartupReport.render(progress.snapshot())
+    fun report(coreBreakdown: EngineStartBreakdown? = null): String =
+        ServiceStartupReport.render(progress.snapshot(), coreBreakdown)
 }

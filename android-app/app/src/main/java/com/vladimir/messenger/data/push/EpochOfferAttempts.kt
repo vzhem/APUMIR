@@ -30,8 +30,16 @@ internal object EpochOfferAttempts {
      *
      * The epoch has not rotated and a durable copy already exists, so a second
      * frame adds a queue row without adding a chance of being found.
+     *
+     * Шесть часов, как и у пассивного пути. Раньше здесь стояло 15 минут:
+     * активный фанaут групп повторно предлагал уже доставленное поколение
+     * каждые 15 минут КАЖДОМУ пиру, включая тех, кто удалил приложение или
+     * давно не появлялся (отчёт 2026-12-22: `эпоха_своя:
+     * обычным_сообщением=7694`, `чужая пересылка=4762` в очередях). Новое
+     * поколение и переустановка идут сразу — их чистит
+     * [PushEpochPublish.notePeerEpochApplied].
      */
-    const val DELIVERED_INTERVAL_MS: Long = 15 * 60_000L
+    const val DELIVERED_INTERVAL_MS: Long = 6 * 60 * 60_000L
 
     /**
      * Backoff for the next attempt after [failures] consecutive failures.

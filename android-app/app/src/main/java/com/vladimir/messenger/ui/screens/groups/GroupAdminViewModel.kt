@@ -9,6 +9,7 @@ import com.vladimir.messenger.data.group.GroupPermissions
 import com.vladimir.messenger.data.group.GroupRepository
 import com.vladimir.messenger.data.group.GroupRole
 import com.vladimir.messenger.data.group.GroupStats
+import com.vladimir.messenger.data.group.StatsPeriod
 import com.vladimir.messenger.data.group.GroupSummary
 import com.vladimir.messenger.data.group.InviteSummary
 import com.vladimir.messenger.data.group.JoinRequestSummary
@@ -41,6 +42,8 @@ data class GroupAdminUiState(
     val invites: List<InviteSummary> = emptyList(),
     val stats: GroupStats? = null,
     val isStatsRefreshing: Boolean = false,
+    /** Показанный период статистики: неделя / месяц / вся история. */
+    val statsPeriod: StatsPeriod = StatsPeriod.WEEK,
     /** Темы нужны, чтобы в статистике показывать имена тем, а не их идентификаторы. */
     val topics: List<TopicSummary> = emptyList(),
     val memberPermissions: Long = GroupPermissions.Member.DEFAULT,
@@ -148,8 +151,7 @@ class GroupAdminViewModel @Inject constructor(
                         // Берём сохранённую политику группы: раньше здесь всегда
                         // подставлялся DEFAULT, и вкладка «Разрешения» показывала
                         // не то, что реально включено.
-                        memberPermissions = summary?.memberPermissions
-                            ?: GroupPermissions.Member.DEFAULT,
+                        memberPermissions = memberMask.takeIf { it != 0L } ?: GroupPermissions.Member.DEFAULT,
                     )
                 }
                 refreshStats()
@@ -212,7 +214,7 @@ class GroupAdminViewModel @Inject constructor(
         statsJob = viewModelScope.launch {
             _uiState.update { it.copy(isStatsRefreshing = true) }
             try {
-                val snapshot = groupRepository.stats(groupId).getOrThrow()
+                val snapshot = groupRepository.stats(groupId, _uiState.value.statsPeriod).getOrThrow()
                 _uiState.update { state -> state.copy(stats = snapshot.takeIf { state.isAdmin }) }
             } catch (e: CancellationException) {
                 throw e
@@ -227,6 +229,13 @@ class GroupAdminViewModel @Inject constructor(
         }
     }
 
+    /** Смена периода статистики: сразу перечитать цифры нового окна. */
+    fun setStatsPeriod(period: StatsPeriod) {
+        if (_uiState.value.statsPeriod == period) return
+        _uiState.update { it.copy(statsPeriod = period) }
+        refreshStats()
+    }
+
     fun onSearchQueryChanged(query: String) {
         viewModelScope.launch {
             val results = groupRepository.searchMembers(groupId, query, includeBanned = true)
@@ -234,9 +243,9 @@ class GroupAdminViewModel @Inject constructor(
         }
     }
 
-    fun decideRequest(nodeId: String, approve: Boolean) {
+    fun decideRequest(nodeId: String, approve: Boolean, stamp: Long) {
         viewModelScope.launch {
-            groupRepository.decideJoinRequest(groupId, nodeId, approve)
+            groupRepository.decideJoinRequest(groupId, nodeId, approve, stamp)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
                 .onSuccess { _uiState.update { it.copy(notice = if (approve) appContext.getString(R.string.ga_member_added) else appContext.getString(R.string.ga_request_declined)) } }
         }
@@ -297,10 +306,8 @@ class GroupAdminViewModel @Inject constructor(
     }
 
     fun setMemberPermission(flag: Long, enabled: Boolean) {
-        val next = GroupPermissions.withFlag(_uiState.value.memberPermissions, flag, enabled)
         viewModelScope.launch {
-            groupRepository.setMemberPermissions(groupId, next)
-                .onSuccess { _uiState.update { it.copy(memberPermissions = next) } }
+            groupRepository.toggleMemberPermission(groupId, flag, enabled)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
         }
     }

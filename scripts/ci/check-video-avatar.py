@@ -248,6 +248,21 @@ class VideoAvatarContract(unittest.TestCase):
         self.assertIn("ProfileMirror.FIELD_VAV", self.installer)
         self.assertIn("ProfileMirror.noteLocalChange(", self.installer)
 
+    def test_service_clip_transfer_never_shows_up_as_a_chat_file_card(self):
+        # Служебный ролик может ехать обычной файловой передачей, но его
+        # прогресс принадлежит кольцу аватара, а не ленте личного чата.
+        dao = read(JAVA / "data/local/dao/FileTransferDao.kt")
+        view = dao.index("fun observeForChat")
+        query = dao[dao.rfind("@Query", 0, view):view]
+        self.assertIn("FROM file_transfers WHERE chatId = :chatId", query)
+        self.assertIn("NOT LIKE 'apu-avatar-video-%'", query)
+        self.assertIn("NOT LIKE 'apu-story-video-%'", query)
+        # Строка передачи остаётся: по ней живут докачка и реальный прогресс.
+        self.assertIn("fun observeAvatarVideoIncoming", dao)
+        router = read(JAVA / "data/file/FileTransferRouter.kt")
+        self.assertIn("AvatarVideoWire.reserved(displayName)", router)
+        self.assertIn("acceptSpecialMedia(it)", router)
+
     def test_policy_is_pure_and_covered_by_the_jvm_gate(self):
         # Чистый файл: без Android его компилирует и гоняет check-chat-history.sh.
         self.assertNotIn("import android.", self.rules)

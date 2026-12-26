@@ -119,9 +119,9 @@ fun ApuTabBar(
                 .padding(horizontal = 6.dp, vertical = 6.dp),
         ) {
             if (markerWidth > 0f) {
-                // Метка — золотая плитка с блеском: видно, где ты, и это ровно
-                // тот же «свой» вид, что у выбранного раздела в нижней панели
-                // и у кнопок окна «Логи».
+                // Метка — индиго-плитка с блеском и золотой кромкой: видно, где
+                // ты, и это ровно тот же «свой» вид, что у выбранного раздела в
+                // нижней панели и у кнопок окна «Логи».
                 val markerShape = RoundedCornerShape(17.dp)
                 Box(
                     modifier = Modifier
@@ -129,8 +129,8 @@ fun ApuTabBar(
                         .width(with(density) { markerWidth.toDp() })
                         .height(34.dp)
                         .clip(markerShape)
-                        .background(apuGoldBrush())
-                        .border(1.dp, Color.White.copy(alpha = 0.45f), markerShape)
+                        .background(apuIndigoBrush())
+                        .border(1.dp, ApuGoldLight.copy(alpha = 0.5f), markerShape)
                         .apuPremiumGloss(markerShape, intensity = 0.8f, topFraction = 0.7f),
                 )
             }
@@ -164,12 +164,12 @@ fun ApuTabBar(
                                 text = title,
                                 maxLines = 1,
                                 style = MaterialTheme.typography.labelLarge,
-                                // Обе краски — тёмные чернила: на золотой метке
-                                // и на светлой подложке текст читается одинаково
-                                // (светлый onPrimary на золоте «выгорал»).
+                                // Пока метка подъезжает, надпись светлеет: на
+                                // индиго-метке текст золотой, на светлой
+                                // подложке — тёмные чернила.
                                 color = lerp(
                                     ApuBubbleTextColor,
-                                    ApuGoldInk,
+                                    ApuGoldLight,
                                     nearness,
                                 ),
                             )

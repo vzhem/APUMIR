@@ -3,6 +3,8 @@ package com.vladimir.messenger.ui.screens.contacts
 import com.vladimir.messenger.R
 import com.vladimir.messenger.domain.model.Chat
 import com.vladimir.messenger.domain.model.Contact
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 /**
  * A row on the Contacts screen. Contact information is owned by `contacts`,
@@ -71,6 +73,24 @@ internal fun buildContactChatRows(
             ),
         )
     }
+}
+
+/**
+ * Поток строк списка контактов из ДВУХ ХОЛОДНЫХ потоков запросов к базе.
+ *
+ * null = база ещё не ответила обеими таблицами. Контракт важен: раньше
+ * источником контактов был StateFlow с заглушкой `emptyList()`, и `combine`
+ * испускал первую строку «пустая книга» раньше настоящего ответа Room — на
+ * вкладке «Контакты» на миллисекунду мерцало пустое состояние с кнопкой
+ * «Добавить контакт» (владелец 2026-12-22: «мерцание так и осталось», после
+ * замены 2026-12-21). Здесь обе стороны — холодные потоки: пока не ответил
+ * каждый, эмиссии нет, экран держит спиннер загрузки.
+ */
+internal fun contactChatRowsFlow(
+    contacts: Flow<List<Contact>>,
+    chats: Flow<List<Chat>>,
+): Flow<List<ContactChatRow>?> = combine(contacts, chats) { contactRows, chatRows ->
+    buildContactChatRows(contactRows, chatRows)
 }
 
 /**

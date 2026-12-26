@@ -146,6 +146,26 @@ pub fn parse_request(payload: &str) -> Option<(String, String)> {
     Some((node_id.to_string(), nonce.to_string()))
 }
 
+/// Адресована ли просьба о нашей identity именно нам.
+///
+/// Просьбу публикуют в тему ТОГО, у кого просят (`p2pm2/msg/<id>`), поэтому
+/// «просят нас» — это когда тема наша. Владелец 2026-12-25: «не остались ли
+/// места, где зацикливаются запросы или идут лишним». Место было именно здесь:
+/// условие в приёме стояло обратным (`requester != node_id`), и телефон на
+/// адресную просьбу в своей теме молчал, зато отвечал своей подписью на чужие
+/// просьбы, пришедшие в чужих темах через подписку `p2pm2/#`. Одну просьбу
+/// слышал каждый узел сети — и каждый слал ответ.
+#[must_use]
+pub fn request_addressed_to_us(topic: &str, node_id: &str) -> bool {
+    // Именно `strip_prefix`, а не `trim_start_matches`: тема ОБЯЗАНА иметь
+    // вид `p2pm2/msg/<id>`. Иначе тема, совпавшая с нашим id целиком (или
+    // начинающаяся с префикса дважды), сошла бы за адресную просьбу нам.
+    match topic.strip_prefix("p2pm2/msg/") {
+        Some(owner) => owner == node_id,
+        None => false,
+    }
+}
+
 /// Собрать ответ: `pidres|<nonce>|<base64(claims_json)>.<base64(signature)>`.
 ///
 /// Точкой разделены две независимые base64-строки. Формат не полагается на
@@ -221,6 +241,22 @@ mod tests {
         assert_eq!(first.len(), NONCE_BYTES * 2);
         assert!(valid_nonce(&first));
         assert_ne!(first, second, "два nonce подряд не должны совпасть");
+    }
+
+    #[test]
+    fn identity_request_is_answered_only_in_our_own_topic() {
+        let us = legacy('a');
+        let them = legacy('b');
+        // Просьба в нашей теме — просят нас, отвечаем.
+        assert!(request_addressed_to_us(&format!("p2pm2/msg/{us}"), &us));
+        // Просьба в чужой теме приходит только из-за широкой подписки
+        // `p2pm2/#`: она адресована не нам, и отвечать на неё нельзя —
+        // иначе одна просьба превращается в ответ от каждого узла сети.
+        assert!(!request_addressed_to_us(&format!("p2pm2/msg/{them}"), &us));
+        assert!(!request_addressed_to_us("p2pm2/gossip/broadcast", &us));
+        // Тема без префикса `p2pm2/msg/` нашей не считается, даже если
+        // содержит наш id целиком.
+        assert!(!request_addressed_to_us(&us, &us));
     }
 
     #[test]

@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.domain.model.Contact
 import com.vladimir.messenger.ui.components.BubbleKind
 import com.vladimir.messenger.ui.components.BubbleMenuAction
@@ -56,6 +57,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.clip
 import com.vladimir.messenger.ui.components.ApuPremiumContentButton
+import com.vladimir.messenger.ui.components.ApuPremiumSpinner
 import com.vladimir.messenger.ui.components.ApuPremiumCheckbox
 import com.vladimir.messenger.ui.components.DiagnosticsActionStyle
 
@@ -131,10 +133,19 @@ fun ContactsScreen(
                 ApuTextAction(label = stringResource(R.string.contacts_vip_clear), onClick = { vipOnly = false },
                     modifier = Modifier.padding(horizontal = 12.dp))
             }
-            val shown = remember(contactChatRows, query, vipOnly, vipPeerIds) {
-                filterContacts(contactChatRows, query, vipOnly, vipPeerIds)
+            val rows = contactChatRows
+            val shown = remember(rows, query, vipOnly, vipPeerIds) {
+                filterContacts(rows.orEmpty(), query, vipOnly, vipPeerIds)
             }
-            if (shown.isEmpty() && contactChatRows.isNotEmpty()) {
+            if (rows == null) {
+                // База ещё не ответила: пустое состояние НЕ показываем — иначе
+                // на вкладке «Контакты» на секунду мигает экран «добавить
+                // контакт» с пустым списком (замена владельца 2026-12-21).
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ApuPremiumSpinner(modifier = Modifier.size(36.dp))
+                }
+            }
+            if (rows != null && shown.isEmpty() && rows.isNotEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     // Раунд 48: подсказка в пузыре HintBubble - на обоях и в
                     // ночной теме голый текст не читался.
@@ -149,7 +160,7 @@ fun ContactsScreen(
                     }
                 }
             }
-        if (contactChatRows.isEmpty()) {
+        if (rows != null && rows.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
@@ -189,7 +200,7 @@ fun ContactsScreen(
                     }
                 }
             }
-        } else {
+        } else if (rows != null) {
             // Бегунок справа: в длинном списке видно, где мы находимся.
             val scrollState = rememberLazyListState()
             Box(modifier = Modifier.fillMaxSize()) {
@@ -311,7 +322,10 @@ fun ContactsScreen(
     inviteFor?.let { contact ->
         InviteToGroupsDialog(
             contactName = contact.displayName,
-            groups = viewModel.invitableGroups.collectAsState().value,
+            // Владелец 2026-12-24: группы, где человек уже состоит, не показываем.
+            groups = remember(contact.id) { viewModel.invitableGroupsFor(contact.id) }
+                .collectAsStateWithLifecycle<List<InvitableGroup>?>(null)
+                .value ?: emptyList(),
             onDismiss = { inviteFor = null },
             // В APU — отдельным приглашением в сообщества, без сообщения в личку.
             onSendInApp = { ids ->
@@ -543,22 +557,30 @@ private fun InviteToGroupsDialog(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
                     ) {
                         items(items = shown, key = { it.id }) { group ->
+                            // Владелец 2026-12-24: «такие группы должны быть видны
+                            // серыми в которых абонент уже состоит» — строка
+                            // видна, но выбрать её нельзя.
+                            val member = group.alreadyMember
                             val checked = selected.contains(group.id)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
+                                    .clickable(enabled = !member) {
                                         if (checked) selected.remove(group.id)
                                         else selected.add(group.id)
                                     }
                                     .padding(horizontal = 4.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                ApuPremiumCheckbox(checked = checked, onCheckedChange = {
-                                    if (checked) selected.remove(group.id)
-                                    else selected.add(group.id)
-                                })
+                                ApuPremiumCheckbox(
+                                    checked = checked,
+                                    enabled = !member,
+                                    onCheckedChange = {
+                                        if (checked) selected.remove(group.id)
+                                        else selected.add(group.id)
+                                    },
+                                )
                                 Spacer(Modifier.width(4.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
@@ -566,11 +588,17 @@ private fun InviteToGroupsDialog(
                                             if (group.isChannel) stringResource(R.string.contacts_channel) else stringResource(R.string.contacts_group)
                                         },
                                         style = MaterialTheme.typography.bodyLarge,
+                                        color = if (member) ApuBubbleMutedColor else ApuBubbleTextColor,
                                     )
                                     Text(
-                                        (if (group.isChannel) stringResource(R.string.contacts_channel) else stringResource(R.string.contacts_group)) +
-                                            " • " + stringResource(R.string.contacts_members_tpl, group.memberCount),
+                                        if (member) {
+                                            stringResource(R.string.chat_invite_already_member)
+                                        } else {
+                                            (if (group.isChannel) stringResource(R.string.contacts_channel) else stringResource(R.string.contacts_group)) +
+                                                " • " + stringResource(R.string.contacts_members_tpl, group.memberCount)
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
+                                        color = if (member) ApuBubbleMutedColor else ApuBubbleTextColor,
                                     )
                                 }
                             }

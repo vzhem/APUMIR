@@ -143,11 +143,11 @@ private fun BottomButton(item: ApuBottomItem, labelScale: Float, modifier: Modif
     val tilt by animateFloatAsState(if (pressed) -5f else 0f,
         if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) spring(dampingRatio = .65f) else androidx.compose.animation.core.snap(), label = "bottom-press-tilt")
 
-    // Открытый раздел — золотая плитка с блеском: видно, где ты, и сразу
-    // понятно, что это «своя» кнопка того же стиля, что в «Логах».
+    // Открытый раздел — индиго-плитка с блеском и золотой кромкой: видно, где
+    // ты, и сразу понятно, что это «своя» кнопка того же стиля, что в «Логах».
     val shape = RoundedCornerShape(16.dp)
-    val selectedInk = ApuGoldInk
-    val selectedIcon = ApuGoldDeep
+    val selectedInk = ApuGoldLight
+    val selectedIcon = ApuGoldLight
     Column(
         modifier = modifier
             .graphicsLayer {
@@ -158,7 +158,7 @@ private fun BottomButton(item: ApuBottomItem, labelScale: Float, modifier: Modif
             .semantics { selected = item.selected }
             .then(
                 if (item.selected) {
-                    Modifier.apuPremiumLift(6.dp, shape, ApuGold.copy(alpha = 0.45f))
+                    Modifier.apuPremiumLift(6.dp, shape, ApuIndigoDeep.copy(alpha = 0.5f))
                 } else {
                     Modifier.apuPremiumLift(2.dp, shape)
                 },
@@ -167,8 +167,8 @@ private fun BottomButton(item: ApuBottomItem, labelScale: Float, modifier: Modif
             .then(
                 if (item.selected) {
                     Modifier
-                        .background(apuGoldBrush(), shape)
-                        .border(1.dp, Color.White.copy(alpha = 0.45f), shape)
+                        .background(apuIndigoBrush(), shape)
+                        .border(1.dp, ApuGoldLight.copy(alpha = 0.5f), shape)
                         .apuPremiumGloss(shape, intensity = 0.85f, topFraction = 0.7f)
                 } else {
                     Modifier.background(Color.White.copy(alpha = .65f), shape)

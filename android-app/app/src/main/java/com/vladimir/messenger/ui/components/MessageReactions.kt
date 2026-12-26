@@ -120,7 +120,7 @@ private fun ReactionChip(
                 )
             }
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFFF1F3F7))
+            .background(Color(0xFFF1F1F8))
             .border(
                 width = if (item.mine) 1.5.dp else 0.dp,
                 color = if (item.mine) GoldBorder else Color.Transparent,

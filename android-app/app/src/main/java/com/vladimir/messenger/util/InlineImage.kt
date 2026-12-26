@@ -96,8 +96,16 @@ object InlineImage {
      */
     const val MAX_TEXT_PARTS = 8
 
-    private val SIDES = intArrayOf(720, 560, 420, 320, 240)
-    private val QUALITIES = intArrayOf(60, 50, 40, 30)
+    /** С какой стороны начинать и ниже какой не опускаться. */
+    private const val MAX_SIDE = 900
+    private const val MIN_SIDE = 240
+
+    /** Границы подбора качества JPEG. */
+    private const val MIN_QUALITY = 30
+    private const val MAX_QUALITY = 88
+
+    /** Ниже этого качества лучше уменьшить сторону, чем сыпать крупинками. */
+    private const val GOOD_ENOUGH_QUALITY = 45
 
     /** Один кусок фотографии: номера с единицы. */
     data class Part(val photo: Int, val index: Int, val total: Int, val b64: String)
@@ -432,17 +440,68 @@ object InlineImage {
         null
     }
 
+    /**
+     * Готовый кадр (например, снятый камерой и поправленный в редакторе) ->
+     * строка для поста.
+     */
+    fun encodeForPost(bytes: ByteArray): String? = try {
+        val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val encoded = encodeWithinLimit(source)
+        source.recycle()
+        encoded
+    } catch (e: Exception) {
+        // Причину не теряем: молчаливый отказ выглядел бы как «фото просто
+        // не прикрепилось» (контракт check-silent-catch.py).
+        android.util.Log.w("InlineImage", "Photo for post did not encode: ${e.message}")
+        null
+    }
+
+    /**
+     * Уложить картинку в предел поста, потеряв как можно меньше качества.
+     *
+     * Раньше здесь была простая лестница: сторона 720, качество 60, 50, 40, 30,
+     * и только потом сторона меньше. Из-за этого снимок ужимался до 240 точек
+     * при качестве 30 — мыло, хотя в тот же объём влезала сторона покрупнее и
+     * качество повыше. Теперь качество подбирается бинарным поиском (берётся
+     * самое высокое, которое ещё влезает), а сторона уменьшается только тогда,
+     * когда путного качества не вышло. Формат и предел те же, поэтому старые
+     * версии читают такие посты как раньше.
+     */
     private fun encodeWithinLimit(source: Bitmap): String? {
-        for (side in SIDES) {
+        var side = MAX_SIDE
+        var fallback: String? = null
+        while (side >= MIN_SIDE) {
             val scaled = scaleToFit(source, side)
-            for (quality in QUALITIES) {
-                val out = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-                val encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-                if (encoded.length <= MAX_B64_CHARS) return encoded
+            try {
+                var low = MIN_QUALITY
+                var high = MAX_QUALITY
+                var best: String? = null
+                var bestQuality = 0
+                while (low <= high) {
+                    val quality = (low + high) / 2
+                    val out = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    val encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                    if (encoded.length <= MAX_B64_CHARS) {
+                        best = encoded
+                        bestQuality = quality
+                        low = quality + 1
+                    } else {
+                        high = quality - 1
+                    }
+                }
+                if (best != null) {
+                    // Достаточно чётко — отдаём сразу; слишком низкое качество
+                    // при крупной стороне хуже, чем сторона поменьше и чётче.
+                    if (bestQuality >= GOOD_ENOUGH_QUALITY) return best
+                    fallback = best
+                }
+            } finally {
+                if (scaled !== source) scaled.recycle()
             }
+            side = (side * 4) / 5
         }
-        return null
+        return fallback
     }
 
     private fun scaleToFit(source: Bitmap, maxSide: Int): Bitmap {

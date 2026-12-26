@@ -586,7 +586,15 @@ class ChatRepository @Inject constructor(
             Log.i(TAG, "⏩ SKIP duplicate msg $messageId (already in DB)")
             return false
         }
-        
+        // Владелец 2026-12-23 (переработка задачи 20): «Нужно чтобы даже если
+        // человек захотел много одинаковых сообщений отправить чтобы они
+        // доходили» и «Если человек отправил новое сообщение - оно должно
+        // обрабатываться как новое». Подавление одинаковых текстов окном
+        // времени ЗАПРЕЩЕНО. Строку решает только идентичность сообщения:
+        // настоящая копия (тот же id) гасится проверками выше, а каждое новое
+        // сообщение со своим id - своя строка, свой непрочитанный счётчик и
+        // своё оповещение, хоть «да», хоть «да», хоть «да».
+
         Log.i(TAG, "💾 saveIncomingMessage: chatId=$chatId msgId=$messageId ts=$timestamp")
         // р235: собеседник прислал сообщение - «печатает…» гаснет сразу, не
         // дожидаясь, пока индикатор протухнет сам (до 6 с).
@@ -605,13 +613,14 @@ class ChatRepository @Inject constructor(
         )
         // The insert, preview, unread count and local notification flag must
         // commit together, including when hidden-inbox reveal races fallback.
-        return incomingMessageStore.save(entity,
+        val saved = incomingMessageStore.save(entity,
             com.vladimir.messenger.util.ChatPreviews.human(cleanContent) ?: cleanContent,
             !com.vladimir.messenger.util.ChatPreviews.isServiceEnvelope(cleanContent),
         ) {
             com.vladimir.messenger.data.schedule.DeferredInboxStore.isCancelled(context, senderId, messageId) ||
                 com.vladimir.messenger.data.chatclear.ChatClearRegistry.isCleared(context, senderId, messageId)
         }
+        return saved
     }
 
     /**
@@ -696,64 +705,21 @@ class ChatRepository @Inject constructor(
     suspend fun pumpPendingOutgoing(): Int = queuedOutbox.pump(20).sent
 
     /**
-     * р239: убрать из переписки служебные пакеты «печатает…», которые успели
-     * сохраниться как сообщения (r235-r238). Заодно чинятся превью списка
-     * чатов и счётчик непрочитанных.
+     * р239: убрать из переписки служебные пакеты «печатает…». Тело уборки —
+     * в ChatJunkCleanup (god-файл режется по швам).
      */
-    suspend fun cleanupTypingJunk(): Int {
-        val chats = runCatching { messageDao.chatsWithTypingJunk() }.getOrDefault(emptyList())
-        val deleted = runCatching { messageDao.deleteTypingJunk() }.getOrDefault(0)
-        if (deleted > 0) {
-            Log.i(TAG, "typing junk removed: $deleted message(s) in ${chats.size} chat(s)")
-            for (row in chats) {
-                runCatching {
-                    chatDao.decrementUnread(row.chatId, row.count)
-                    val last = messageDao.getLatest(row.chatId)
-                    chatDao.updateLastMessage(
-                        row.chatId,
-                        last?.let { com.vladimir.messenger.util.ChatPreviews.human(it.content) ?: it.content }.orEmpty(),
-                        last?.timestamp ?: 0L,
-                    )
-                }
-            }
-        }
-        return deleted
-    }
+    suspend fun cleanupTypingJunk(): Int = ChatJunkCleanup.typingJunk(messageDao, chatDao)
 
     /**
-     * Remove UUID-shaped delivery ACKs written as chat rows by receivers that
-     * predate the direct-ACK handler. Repair the unread count and chat preview
-     * so an update also cleans up the visible residue from that protocol bug.
+     * Убрать UUID-квитанции, записанные строками переписки старыми версиями.
+     * Квитанции сначала применяются по правилу «свой отправителю строки».
      */
-    suspend fun cleanupDeliveryAckJunk(): Int {
-        val pattern = DeliveryAckWire.persistedUuidAckGlobPattern
-        val chats = runCatching { messageDao.chatsWithDeliveryAckJunk(pattern) }
-            .getOrDefault(emptyList())
-        // A failed read must not turn into deletion of receipts we never inspected.
-        val oldAcks = messageDao.deliveryAckJunkRows(pattern)
-        // Preserve only receipts scoped to the sender of the old incoming row.
-        oldAcks.forEach { row ->
-            if (DeliveryAckWire.isPersistedUuidAck(row.content)) {
-                DeliveryAckWire.messageId(row.content)?.let { com.vladimir.messenger.data.receipt.applyPeerScopedDeliveryAck(database, it, row.senderId, ::markOutgoingMessageDelivered) }
-            }
+    suspend fun cleanupDeliveryAckJunk(): Int =
+        ChatJunkCleanup.deliveryAckJunk(messageDao, chatDao) { messageId, senderId ->
+            com.vladimir.messenger.data.receipt.applyPeerScopedDeliveryAck(
+                database, messageId, senderId, ::markOutgoingMessageDelivered,
+            )
         }
-        val deleted = runCatching { messageDao.deleteDeliveryAckJunk(pattern) }.getOrDefault(0)
-        if (deleted > 0) {
-            Log.i(TAG, "delivery ACK junk removed: $deleted message(s) in ${chats.size} chat(s)")
-            for (row in chats) {
-                runCatching {
-                    chatDao.decrementUnread(row.chatId, row.count)
-                    val last = messageDao.getLatest(row.chatId)
-                    chatDao.updateLastMessage(
-                        row.chatId,
-                        last?.let { com.vladimir.messenger.util.ChatPreviews.human(it.content) ?: it.content }.orEmpty(),
-                        last?.timestamp ?: 0L,
-                    )
-                }
-            }
-        }
-        return deleted
-    }
 
     /** р240: сколько своих сообщений ещё не ушло (диагностика синхронизации). */
     suspend fun countPendingOutgoing(): Int =

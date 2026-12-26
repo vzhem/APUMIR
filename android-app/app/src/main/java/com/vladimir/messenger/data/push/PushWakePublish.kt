@@ -65,7 +65,7 @@ internal object PushWakePublish {
      * a single stuck message would turn into an unbounded stream of storage reads
      * and counted attempts that all say the same thing.
      */
-    suspend fun wake(context: Context, peerId: String): Outcome {
+    suspend fun wake(context: Context, peerId: String, groupFanout: Boolean = false): Outcome {
         if (peerId.isBlank()) return Outcome.Skipped
         val app = context.applicationContext
         if (!PushServiceLocator.enabled(app)) return Outcome.Skipped
@@ -89,7 +89,11 @@ internal object PushWakePublish {
             return Outcome.WithinBudget
         }
         lastAttemptAtMs[peerId] = now
-        val attempted = attempt(app, peerId)
+        val attempted = attempt(
+            app,
+            peerId,
+            if (groupFanout) PushWakeSignal.GROUP_MIN_INTERVAL_MS else PushWakeSignal.MIN_INTERVAL_MS,
+        )
         val outcome = attempted.outcome
         // Всегда, а не только при отказе: иначе подпись от прошлой попытки
         // читалась бы рядом с «принято».
@@ -167,7 +171,11 @@ internal object PushWakePublish {
     private class Attempt(val outcome: Outcome, val detail: String = NO_DETAIL)
 
     /** The bounded attempt itself; [wake] only measures and records it. */
-    private suspend fun attempt(app: android.content.Context, peerId: String): Attempt {
+    private suspend fun attempt(
+        app: android.content.Context,
+        peerId: String,
+        minIntervalMs: Long = PushWakeSignal.MIN_INTERVAL_MS,
+    ): Attempt {
         return try {
             val endpoint = PushServiceLocator.endpoint(app) ?: return Attempt(Outcome.Skipped)
             val shared = PushServiceLocator.shared(app)
@@ -201,7 +209,7 @@ internal object PushWakePublish {
                         is PushWakeBudget.Last.At -> recorded.atMs
                         PushWakeBudget.Last.Never, PushWakeBudget.Last.Unavailable -> 0L
                     }
-                    val decision = signal.decide(PushWakeSignal.Candidate(material, last))
+                    val decision = signal.decide(PushWakeSignal.Candidate(material, last), minIntervalMs)
                     when (decision) {
                         is PushWakeSignal.Decision.Send -> {
                             val result = http.wake(decision.request)
@@ -318,15 +326,23 @@ internal object PushWakePublish {
         UNPINNED_OR_NOT_READY,
     }
 
-    /** Clears the missing-epoch cooldown as soon as a peer announces a fresh epoch. */
-    internal fun notePeerEpochLearned(peerId: String) {
+    /**
+     * Эпоха собеседника подтверждена (новая или повтор): «адресовать нечем»
+     * снимается сразу, но заслон попыток пробуждения снимает только НОВАЯ.
+     *
+     * Повтор той же эпохи сбрасывать заслон не должен: отчёт 2026-12-22 —
+     * собеседник на старой сборке повторяет свою эпоху регулярно, и каждое
+     * повторение разрешало новую серию пробуждений (`исходящие_попытки_
+     * пробуждения=31254` при 92 запросах в службу).
+     */
+    internal fun notePeerEpochLearned(peerId: String, fresh: Boolean = true) {
         if (peerId.isBlank()) return
         noEpochUntilMs.remove(peerId)
         trustMissingUntilMs.remove(peerId)
-        lastAttemptAtMs.remove(peerId)
+        if (fresh) lastAttemptAtMs.remove(peerId)
         // Окно просьбы об эпохе живёт в `PushEpochPublish`: пришедшая эпоха —
         // единственное доказательство, что просить больше не нужно.
-        PushEpochPublish.notePeerEpochArrived(peerId)
+        PushEpochPublish.notePeerEpochArrived(peerId, fresh)
     }
 
     /**

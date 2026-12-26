@@ -129,6 +129,10 @@ import com.vladimir.messenger.ui.components.ApuPremiumSwitch
 @Composable
 fun SettingsScreen(
     onBackClick: () -> Unit,
+    /** Перейти в личную переписку из карточки участника таблицы лидеров. */
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
+    /** Добавить участника в друзья из карточки таблицы лидеров. */
+    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
     onShareProfileClick: () -> Unit = {},
     onMtProxyClick: () -> Unit = {},
     onRankBenefitsClick: () -> Unit = {},
@@ -236,6 +240,8 @@ fun SettingsScreen(
                     onProfileBackupClick = onProfileBackupClick,
                     onProfileClick = onProfileClick,
                     onRankBenefits = onRankBenefitsClick,
+                    onOpenChat = onOpenChat,
+                    onAddContact = onAddContact,
                     onSupportClick = onSupportClick,
                     onFeedbackClick = onFeedbackClick,
                 )
@@ -707,6 +713,10 @@ private fun SettingsTabContent(
     onProfileBackupClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     onRankBenefits: () -> Unit = {},
+    /** Перейти в личную переписку из карточки участника таблицы лидеров. */
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
+    /** Добавить участника в друзья из карточки таблицы лидеров. */
+    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
     /** Раунд 219: «Поддержать разработчика» (черновик). */
     onSupportClick: () -> Unit = {},
     /** «Написать разработчику»: открывает экран обратной связи. */
@@ -883,12 +893,6 @@ private fun SettingsTabContent(
                             onClick = { onSectionChange(SettingsSection.Hearts) },
                             trailingContent = { Icon(Icons.Default.ChevronRight, null) },
                         )
-                        SettingsItem(
-                            icon = Icons.Default.Help,
-                            title = stringResource(R.string.settings_privacy_policy),
-                            onClick = { showPrivacyPolicy = true },
-                            trailingContent = { Icon(Icons.Default.ChevronRight, null) },
-                        )
                         if (com.vladimir.messenger.BuildConfig.APU_SELF_UPDATE) {
                             SettingsItem(
                                 icon = Icons.Default.Update,
@@ -910,6 +914,12 @@ private fun SettingsTabContent(
                             title = stringResource(R.string.settings_nav_help),
                             subtitle = stringResource(R.string.settings_nav_help_hint),
                             onClick = { onSectionChange(SettingsSection.Help) },
+                            trailingContent = { Icon(Icons.Default.ChevronRight, null) },
+                        )
+                        SettingsItem(
+                            icon = Icons.Default.Help,
+                            title = stringResource(R.string.settings_privacy_policy),
+                            onClick = { showPrivacyPolicy = true },
                             trailingContent = { Icon(Icons.Default.ChevronRight, null) },
                         )
                     }
@@ -1235,6 +1245,7 @@ private fun SettingsTabContent(
             item { DeliveryAssuranceCard() }  // «как в Telegram»: что мешает письму разбудить телефон
             item { FlashlightAlertSettingsCard() }
             item { NotificationAlertSettingsCard() }  // звук/вибрация: приложение и разделы
+            item { ServiceStatusNotificationCard() }  // плашка «На связи»: показать или скрыть
             // Пауза новых сообщений: приложение целиком или нужный раздел.
             item {
                 SettingsCard {
@@ -1269,13 +1280,25 @@ private fun SettingsTabContent(
                     SettingsItem(
                         icon     = Icons.Default.Shield,
                         title    = stringResource(R.string.settings_identity_protection),
-                        // Самая дорогая потеря в мессенджере - оказаться для
-                        // всех новым человеком после переустановки. Поэтому
-                        // строка честно говорит, защищён человек или нет.
+                        // Самая дорогая потеря - оказаться для всех новым
+                        // человеком после переустановки.
                         subtitle = stringResource(R.string.settings_identity_protection_hint),
                         onClick  = onIdentityBackupClick,
                     )
                     ApuSettingsDivider()
+                    SettingsItem(
+                        icon     = Icons.Default.Save,
+                        title    = stringResource(R.string.settings_backup),
+                        // «Защита личности» возвращает только адрес и имя; здесь -
+                        // всё: чаты, сообщества, ключи, ранг, настройки.
+                        subtitle = stringResource(R.string.settings_backup_hint),
+                        onClick  = onProfileBackupClick,
+                    )
+                }
+            }
+            item { SettingsSectionTitle(stringResource(R.string.section_devices)) }
+            item {
+                SettingsCard {
                     SettingsItem(
                         icon     = Icons.Default.Phone,
                         title    = stringResource(R.string.settings_devices),
@@ -1300,14 +1323,16 @@ private fun SettingsTabContent(
                     )
                     ApuSettingsDivider()
                     SettingsItem(
-                        icon     = Icons.Default.Save,
-                        title    = stringResource(R.string.settings_backup),
-                        // «Защита личности» возвращает только адрес и имя; здесь -
-                        // всё: чаты, контакты, сообщества, ключи, ранг, настройки.
-                        subtitle = stringResource(R.string.settings_backup_hint),
-                        onClick  = onProfileBackupClick,
+                        icon     = Icons.Default.Sync,
+                        title    = stringResource(R.string.settings_profile_transfer),
+                        subtitle = stringResource(R.string.settings_profile_transfer_hint),
+                        onClick  = { showSyncDialog = true },
                     )
-                    ApuSettingsDivider()
+                }
+            }
+            item { SettingsSectionTitle(stringResource(R.string.section_exit)) }
+            item {
+                SettingsCard {
                     // Раунд 249: выход из профиля - телефон возвращается на
                     // экран входа, где можно войти под другим логином.
                     SettingsItem(
@@ -1333,7 +1358,7 @@ private fun SettingsTabContent(
             if (section == SettingsSection.Hearts) {
             item {
                 SettingsCard {
-                    com.vladimir.messenger.ui.components.HeartGameSettings(onOpenRanks = onRankBenefits)
+                    com.vladimir.messenger.ui.components.HeartGameSettings(onOpenRanks = onRankBenefits, onOpenChat = onOpenChat, onAddContact = onAddContact)
                     ApuSettingsDivider()
                     SettingsItem(
                         icon = Icons.Default.EmojiEvents,
@@ -1358,11 +1383,41 @@ private fun SettingsTabContent(
                         }
                     )
                     ApuSettingsDivider()
+                    // Раунд 190: человекочитаемая строка брокерной линии; если
+                    // разбор не удался - сырая, как раньше.
+                    if (uiState.mqttLink.isNotBlank()) {
+                        SettingsItem(
+                            icon     = Icons.Default.NetworkCheck,
+                            title    = stringResource(R.string.settings_network_messages),
+                            subtitle = uiState.mqttHuman.ifBlank { uiState.mqttLink },
+                            onClick  = { showMqttDialog = true },
+                        )
+                        ApuSettingsDivider()
+                    }
+                    // Наш relay-сервер: реестр, приглашения, обновления и
+                    // рой-брокер. Строку состояния обновляет ViewModel
+                    // (замер отклика /health).
+                    SettingsItem(
+                        icon     = Icons.Default.Dns,
+                        // Адрес сервера не показываем (просьба владельца,
+                        // 2026-09-19): в интерфейсе только нейтральное имя.
+                        title    = stringResource(R.string.settings_our_server),
+                        subtitle = uiState.serverStatus.ifEmpty { stringResource(R.string.settings_server_checking) },
+                    )
+                    ApuSettingsDivider()
+                    // Облачная копия азбуки адресов: сама раз в 6 часов
+                    // и по кнопке (диалог ниже).
+                    SettingsItem(
+                        icon     = Icons.Default.CloudSync,
+                        title    = stringResource(R.string.settings_address_backup),
+                        subtitle = uiState.addrBookLine.ifBlank { "…" },
+                        onClick  = { showAddrBookDialog = true },
+                    )
+                    ApuSettingsDivider()
                     SettingsItem(
                         icon     = Icons.Default.People,
-                        // Было «Подключено пиров» - слово из документации, а не
-                        // из речи. Теперь это вход в подробности: кто держит
-                        // сеть и через кого данные идут первыми.
+                        // Вход в подробности: кто держит сеть и через кого
+                        // данные идут первыми.
                         title    = stringResource(R.string.peer_nodes_title),
                         subtitle = stringResource(R.string.peer_nodes_online_tpl, uiState.connectedPeers),
                         onClick  = onPeerRatingClick,
@@ -1372,36 +1427,6 @@ private fun SettingsTabContent(
                         icon     = Icons.Default.Public,
                         title    = stringResource(R.string.settings_public_ip),
                         subtitle = uiState.publicIp ?: stringResource(R.string.settings_public_ip_unknown),
-                    )
-                    ApuSettingsDivider()
-                    SettingsItem(
-                        icon  = Icons.Default.RestartAlt,
-                        title = stringResource(R.string.settings_restart_engine),
-                        subtitle = stringResource(R.string.settings_restart_engine_hint),
-                        onClick = viewModel::onRestartEngine,
-                    )
-                    ApuSettingsDivider()
-                    SettingsItem(
-                        icon  = Icons.Default.Refresh,
-                        title = stringResource(R.string.settings_collect_peers),
-                        subtitle = stringResource(R.string.settings_collect_peers_hint),
-                        onClick = viewModel::onTriggerGossipDiscovery,
-                    )
-                    ApuSettingsDivider()
-                    // р240: по этим четырём строкам сразу видно, почему не
-                    // доходят сообщения: роль, партнёр, канал, недоотправленные.
-                    SettingsItem(
-                        icon     = Icons.Default.Refresh,
-                        title    = stringResource(R.string.settings_sync_diag),
-                        subtitle = stringResource(R.string.settings_sync_diag_hint),
-                        onClick  = { showMirrorDiag = true },
-                    )
-                    // Строки прокси живут в ProxySettingsSection и скрыты
-                    // выключателем ProxyFeature (владелец 2026-11-25).
-                    ProxySettingsSection(
-                        enabled = uiState.proxyTunnelEnabled,
-                        onToggle = viewModel::onProxyTunnelToggle,
-                        onOpenProxyPool = onMtProxyClick,
                     )
                 }
             }
@@ -1577,58 +1602,37 @@ private fun SettingsTabContent(
             item { SettingsSectionTitle(stringResource(R.string.section_server)) }
             item {
                 SettingsCard {
-                    // Наш relay-сервер: реестр, приглашения, обновления и
-                    // рой-брокер. Строку состояния обновляет ViewModel
-                    // (замер отклика /health).
+                    // р240: по этим строкам сразу видно, почему не доходят
+                    // сообщения: роль, партнёр, канал, недоотправленные.
                     SettingsItem(
-                        icon     = Icons.Default.Dns,
-                        // Адрес сервера не показываем (просьба владельца,
-                        // 2026-09-19): в интерфейсе только нейтральное имя.
-                        title    = stringResource(R.string.settings_our_server),
-                        subtitle = uiState.serverStatus.ifEmpty { stringResource(R.string.settings_server_checking) },
+                        icon     = Icons.Default.Refresh,
+                        title    = stringResource(R.string.settings_sync_diag),
+                        subtitle = stringResource(R.string.settings_sync_diag_hint),
+                        onClick  = { showMirrorDiag = true },
                     )
-                    // Диагностика брокерной линии: режим (наш сервер или
-                    // запасные), давность ConnAck, последняя ошибка.
-                    if (uiState.mqttLink.isNotBlank()) {
-                        SettingsItem(
-                            icon     = Icons.Default.NetworkCheck,
-                            title    = stringResource(R.string.settings_network_messages),
-                            // Раунд 190: человекочитаемая строка; если разбор
-                            // не удался - сырая, как раньше.
-                            subtitle = uiState.mqttHuman.ifBlank { uiState.mqttLink },
-                            onClick  = { showMqttDialog = true },
-                        )
-                    }
-                    // Облачная копия азбуки адресов: сама раз в 6 часов
-                    // и по кнопке (диалог ниже).
+                    ApuSettingsDivider()
                     SettingsItem(
-                        icon     = Icons.Default.CloudSync,
-                        title    = stringResource(R.string.settings_address_backup),
-                        subtitle = uiState.addrBookLine.ifBlank { "…" },
-                        onClick  = { showAddrBookDialog = true },
+                        icon  = Icons.Default.RestartAlt,
+                        title = stringResource(R.string.settings_restart_engine),
+                        subtitle = stringResource(R.string.settings_restart_engine_hint),
+                        onClick = viewModel::onRestartEngine,
                     )
-                }
-            }
-
-            // Обычная синхронизация уже настроенных телефонов идёт в фоне
-            // через живое зеркало. Это окно - только разовый перенос профиля.
-            }
-            if (section == SettingsSection.Security) {
-            item { SettingsSectionTitle(stringResource(R.string.section_devices)) }
-            item {
-                SettingsCard {
+                    ApuSettingsDivider()
                     SettingsItem(
-                        icon     = Icons.Default.Sync,
-                        title    = stringResource(R.string.settings_profile_transfer),
-                        subtitle = stringResource(R.string.settings_profile_transfer_hint),
-                        onClick  = { showSyncDialog = true },
+                        icon  = Icons.Default.Refresh,
+                        title = stringResource(R.string.settings_collect_peers),
+                        subtitle = stringResource(R.string.settings_collect_peers_hint),
+                        onClick = viewModel::onTriggerGossipDiscovery,
+                    )
+                    // Строки прокси скрыты выключателем ProxyFeature
+                    // (владелец 2026-11-25).
+                    ProxySettingsSection(
+                        enabled = uiState.proxyTunnelEnabled,
+                        onToggle = viewModel::onProxyTunnelToggle,
+                        onOpenProxyPool = onMtProxyClick,
                     )
                 }
             }
-
-            // ----------------------------------------------------------------
-            // ЛОГИ: отчёт для проверки прямой F4-передачи на двух телефонах.
-            // ----------------------------------------------------------------
             }
             if (section == SettingsSection.Features) {
             item { SettingsSectionTitle(stringResource(R.string.settings_nav_features)) }
@@ -2423,7 +2427,7 @@ private fun WallpaperTintSwatch(
     val circle = CircleShape
     // «Классическая» показывает сам рисунок APU: его средние цвета дня и ночи.
     val fill = if (option == WallpaperTint.CLASSIC) {
-        if (dark) Brush.verticalGradient(listOf(Color(0xFF16233A), Color(0xFF0A1018)))
+        if (dark) Brush.verticalGradient(listOf(Color(0xFF262179), Color(0xFF0B0A22)))
         else Brush.verticalGradient(listOf(Color(0xFFB5D0AA), Color(0xFFD0DEB7)))
     } else {
         Brush.verticalGradient(option.colorsFor(dark))

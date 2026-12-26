@@ -29,6 +29,16 @@ code=major*1_000_000+minor*1_000+patch
 if current['draft']:
  assert current['prerelease'] and not latest['draft'] and not latest['prerelease'] and latest['tag_name']!=tag
  previous=latest['tag_name']; stage='draft'
+elif current['prerelease']:
+ # Опубликованный пре-релиз. Владелец проверяет именно такие выпуски, поэтому
+ # APK, подписи и контрольные суммы здесь проверяются полностью, а сайт — нет:
+ # apu.clan.su обновляется только для stable-релизов, и Latest трогать нельзя.
+ assert not latest['draft'] and not latest['prerelease'] and latest['tag_name']!=tag, 'Prerelease must not replace stable Latest'
+ assert current.get('published_at'), 'Prerelease must be published'
+ older=[r for r in releases if not r['draft'] and not r['prerelease'] and r['tag_name']!=tag
+        and r.get('published_at') and r['published_at']<=current['published_at']]
+ assert older, 'No previous stable release to compare signatures with'
+ previous=max(older,key=lambda r:r['published_at'])['tag_name']; stage='prerelease'
 else:
  assert not current['prerelease'] and latest['tag_name']==tag, 'Candidate is not stable Latest'
  older=[r for r in releases if not r['draft'] and not r['prerelease'] and r['tag_name']!=tag
@@ -152,6 +162,14 @@ PY
 
 if [ "$(cat "$WORK/stage")" = draft ]; then
   printf '::notice title=Draft verified::%s: APKs, signing compatibility and assets verified; not published by this check\n' "$TAG"
+  exit 0
+fi
+
+if [ "$(cat "$WORK/stage")" = prerelease ]; then
+  # Сайт остаётся на stable-релизе, поэтому для пре-релиза проверяем GitHub:
+  # APK, подписи и контрольные суммы уже сошлись выше.
+  [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" != "$TAG" ] || { echo "Prerelease unexpectedly became Latest" >&2; exit 1; }
+  printf '::notice::Public prerelease %s APKs verified against GitHub, previous signatures and checksums; stable Latest untouched\n' "$TAG"
   exit 0
 fi
 

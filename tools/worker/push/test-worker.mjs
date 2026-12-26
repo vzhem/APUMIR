@@ -8,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
-import { registrationPayload, routeFor, shardFor } from "./protocol.mjs";
+import { registrationPayload, routeFor, shardFor, SHARD_COUNT } from "./protocol.mjs";
 
 const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const credentials = {
@@ -403,4 +403,31 @@ test("workerd responds to another wake while FCM is stalled and retains the late
     releaseProvider();
     await runtime.dispose();
   }
+});
+
+test("health stats count durable-object requests per path and day", async () => {
+  // Счётчики — бесплатный способ увидеть, куда уходит дневной лимит
+  // Durable Objects (100 000 в сутки на бесплатном аккаунте), и подтвердить
+  // экономию после сокращений. Инкремент идёт в уже идущем запросе.
+  const owner = identity();
+  const reg = await operation(owner);
+  assert.equal((await post("/v1/registration", reg)).status, 204);
+  assert.equal((await post("/v1/wake", { owner: reg.owner, capability: reg.capability })).status, 202);
+
+  const health = await (await worker.dispatchFetch("https://apu.test/health")).json();
+  assert.equal(health.stats, "/health/stats");
+
+  const response = await worker.dispatchFetch("https://apu.test/health/stats");
+  assert.equal(response.status, 200);
+  const stats = await response.json();
+  assert.equal(stats.ok, true);
+  assert.equal(stats.shards, SHARD_COUNT);
+  const today = new Date().toISOString().slice(0, 10);
+  assert.ok(stats.byDay[today]["/v1/registration"] >= 1, "регистрация посчитана");
+  assert.ok(stats.byDay[today]["/v1/wake"] >= 1, "пробуждение посчитано");
+  assert.ok(stats.totals["/v1/registration"] >= 1);
+  assert.ok(stats.totals["/v1/wake"] >= 1);
+
+  // Внутренний адрес счётчиков не выдаётся наружу.
+  assert.equal((await worker.dispatchFetch("https://apu.test/internal/stats")).status, 404);
 });

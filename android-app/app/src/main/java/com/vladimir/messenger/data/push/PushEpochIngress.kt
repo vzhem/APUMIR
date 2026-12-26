@@ -64,7 +64,14 @@ internal object PushEpochIngress {
             // хотя повтор приходит в каждом круге, — и просьба об эпохе уходила
             // к собеседнику, который её уже прислал.
             if (accepted) {
-                PushWakePublish.notePeerEpochLearned(senderId)
+                // Повтор той же эпохи подтверждает адрес, но не должен
+                // размораживать объявления и пробуждения (см.
+                // notePeerEpochLearned): иначе каждый повтор разрешал новый
+                // виток кадров — петля из отчёта 2026-12-22.
+                PushWakePublish.notePeerEpochLearned(
+                    senderId,
+                    fresh = outcome == PushEpochImport.Outcome.APPLIED,
+                )
             }
             if (outcome == PushEpochImport.Outcome.APPLIED) {
                 // Новая эпоха может означать переустановку: наш прежний адрес

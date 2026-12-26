@@ -82,6 +82,10 @@ fun FileTransferBubble(
     val bubbleTextColor = if (isFromMe) messenger.messageBubbleOwnText else messenger.messageBubbleOtherText
     // Кружок — обычный зашифрованный MP4 с устойчивой меткой в имени.
     val isVideoNote = remember(transfer.displayName) { com.vladimir.messenger.util.VideoNote.isVideoNote(transfer.displayName) }
+    // Фото из чата: подпись едет в имени файла (PhotoCaption), показываем её
+    // под снимком, а само имя — по-человечески, без служебного хвоста.
+    val photoCaption = remember(transfer.displayName) { com.vladimir.messenger.util.PhotoCaption.parse(transfer.displayName) }
+    val shownName = remember(transfer.displayName) { com.vladimir.messenger.util.PhotoCaption.prettyName(transfer.displayName) }
     if (isVideoNote && previewFile != null) {
         Box(
             modifier = Modifier
@@ -351,6 +355,14 @@ fun FileTransferBubble(
                         }
                     }
                 }
+                if (photoCaption != null) {
+                    Text(
+                        photoCaption,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = contentColor,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
                 Spacer(modifier = Modifier.padding(2.dp))
             }
             if (!(stickerFloat && isSticker)) {
@@ -364,7 +376,7 @@ fun FileTransferBubble(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
-                        transfer.displayName,
+                        shownName,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = contentColor,

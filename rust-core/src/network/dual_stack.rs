@@ -241,6 +241,13 @@ pub fn local_shareable_ips() -> Vec<IpAddr> {
 /// попытку соединения стоило бы дороже самой попытки, а адреса меняются
 /// несравнимо реже.
 pub fn local_ipv6_available() -> bool {
+    // Master kill-switch (владелец 2026-12-22: IPv6 временно не используется):
+    // при выключенной dual-stack IPv6 недоступен по определению — устройства с
+    // рабочим IPv6 это тоже касается, иначе STUN и прямые соединения продолжат
+    // тратить попытки на v6-цели мимо выключателя.
+    if !ipv6_enabled() {
+        return false;
+    }
     #[allow(clippy::type_complexity)]
     static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(std::time::Instant, bool)>>> =
         std::sync::OnceLock::new();

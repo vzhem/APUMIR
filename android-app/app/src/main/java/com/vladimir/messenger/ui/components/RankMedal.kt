@@ -144,7 +144,7 @@ private fun DrawScope.drawDisk(center: Offset, radius: Float, shine: Float) {
     drawCircle(
         brush = Brush.linearGradient(
             colors = listOf(
-                Color(0xFFFFE9A8),
+                Color(0xFFFFE79B),
                 Color(0xFFE7B93F),
                 Color(0xFF9A6F16),
             ),

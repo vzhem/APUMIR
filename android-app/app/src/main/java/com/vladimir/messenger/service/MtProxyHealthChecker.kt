@@ -170,6 +170,9 @@ class MtProxyHealthChecker @Inject constructor(
      * Проверяет топ-50: активный + недавние + с успешными проверками.
      */
     suspend fun checkAll(): List<CheckResult> = coroutineScope {
+        // Владелец 2026-12-22: все запросы по прокси временно выключены —
+        // проверки живости не должны ходить в сеть, пока раздел прокси скрыт.
+        if (!com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE) return@coroutineScope emptyList()
         if (!RustBridge.externalTransportAllowed()) return@coroutineScope emptyList()
         val all = repo.getAll()
         

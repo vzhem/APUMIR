@@ -109,6 +109,8 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         // поэтому контекст нужен ему до первого кадра звонка или истории.
         com.vladimir.messenger.data.background.PersonSegmenter.attach(this)
         com.vladimir.messenger.data.story.StoryStore.attach(this)
+        // Суточные пики онлайна сети для «Логов» (владелец 2026-12-24).
+        com.vladimir.messenger.data.diagnostics.NetworkOnlineDays.attach(this.filesDir)
         // Видеоаватары собеседников: догоняющие просьбы, анонс своего, уборка.
         avatarVideos.start()
         // Якорь физического устройства и синхронизация подсказки профиля в APU_VAULT.
@@ -485,17 +487,10 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
             // Раунд 142: служебная плашка «на связи» - МИНИМАЛЬНАЯ важность:
             // без иконки в статус-баре, без звука, в самом низу шторки
             // (владелец: «это уведомление нужно спрятать от абонента, нужны
-            // только уведомления о сообщениях»). Важность существующего
-            // канала менять нельзя, поэтому службе - отдельный канал.
-            val service = NotificationChannel(
-                CHANNEL_SERVICE_ID,
-                "Фоновая связь (служебное)",
-                NotificationManager.IMPORTANCE_MIN
-            ).apply {
-                description = "Признак работающей фоновой связи APU"
-                setShowBadge(false)
-            }
-            manager.createNotificationChannel(service)
+            // только уведомления о сообщениях»). 2026-12-22: плашку можно и
+            // полностью скрыть в настройках — у служебного канала есть скрытый
+            // двойник (IMPORTANCE_NONE), оба заводит ServiceStatusNotifications.
+            com.vladimir.messenger.data.notification.ServiceStatusNotifications.ensureChannels(this)
             // SOS: тревожные сообщения из групп. Отдельный канал с сигналом
             // будильника и длинной вибрацией - тревога обязана разбудить
             // телефон, а не прозвучать как обычное сообщение. Звук и

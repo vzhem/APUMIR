@@ -102,25 +102,25 @@ import com.vladimir.messenger.data.diagnostics.diagnosticsLineTone
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Полированное золото: блик → металл → глубина. */
-private val DiagGoldLight = Color(0xFFFFE9A8)
-private val DiagGold = Color(0xFFF2B836)
-private val DiagGoldDeep = Color(0xFFB87E08)
+private val DiagGoldLight = Color(0xFFFFE79B)
+private val DiagGold = Color(0xFFF9C22E)
+private val DiagGoldDeep = Color(0xFFC58A12)
 
 /** Тёмная основа шапки и консоли: полуночный синий. */
-private val DiagNightTop = Color(0xFF16233A)
-private val DiagNightBottom = Color(0xFF0A1018)
-private val DiagConsoleSurface = Color(0xFF0D1520)
-private val DiagConsoleBar = Color(0xFF182636)
+private val DiagNightTop = Color(0xFF262179)
+private val DiagNightBottom = Color(0xFF0B0A22)
+private val DiagConsoleSurface = Color(0xFF12102E)
+private val DiagConsoleBar = Color(0xFF1D1947)
 
 /** Чернила на золоте и светлом: контраст ≥ 4.5 на всех стопах градиента. */
 private val DiagOnGold = Color(0xFF241703)
 
 /** Текст консоли: светлый и спокойный, ошибки и предупреждения — ярче. */
-private val DiagConsoleText = Color(0xFFE6EEF8)
-private val DiagConsoleMuted = Color(0xFF9FB3CB)
-private val DiagConsoleTitle = Color(0xFFFFC24B)
-private val DiagConsoleWarn = Color(0xFFFFB74D)
-private val DiagConsoleBad = Color(0xFFFF8A80)
+private val DiagConsoleText = Color(0xFFE9E7FB)
+private val DiagConsoleMuted = Color(0xFFA7A3CC)
+private val DiagConsoleTitle = Color(0xFFF9C22E)
+private val DiagConsoleWarn = Color(0xFFF7B354)
+private val DiagConsoleBad = Color(0xFFFF9B8F)
 
 /**
  * Насыщенный цвет уровня: заливки, полосы, точки и градиенты. Именно он даёт
@@ -128,17 +128,17 @@ private val DiagConsoleBad = Color(0xFFFF8A80)
  * [diagnosticsLevelInkColor].
  */
 fun diagnosticsLevelColor(level: DiagnosticsLevel): Color = when (level) {
-    DiagnosticsLevel.OK -> Color(0xFF10B981)
-    DiagnosticsLevel.INFO -> Color(0xFFF0A81E)
-    DiagnosticsLevel.WARN -> Color(0xFFF97316)
-    DiagnosticsLevel.BAD -> Color(0xFFEF4444)
+    DiagnosticsLevel.OK -> Color(0xFF34C77E)
+    DiagnosticsLevel.INFO -> Color(0xFFF2A31C)
+    DiagnosticsLevel.WARN -> Color(0xFFF5892C)
+    DiagnosticsLevel.BAD -> Color(0xFFEE5D52)
 }
 
 /** Тёмные чернила уровня: ими подписаны плашки и легенда (контраст ≥ 4.5). */
 fun diagnosticsLevelInkColor(level: DiagnosticsLevel): Color = when (level) {
-    DiagnosticsLevel.OK -> Color(0xFF047857)
-    DiagnosticsLevel.INFO -> Color(0xFF8A5A00)
-    DiagnosticsLevel.WARN -> Color(0xFF9A3412)
+    DiagnosticsLevel.OK -> Color(0xFF0F7A52)
+    DiagnosticsLevel.INFO -> Color(0xFF845808)
+    DiagnosticsLevel.WARN -> Color(0xFFA64E12)
     // Самая громкая краска дома: тот же «опасный» тон, что у остальных
     // предупреждений приложения, только применённый к тексту уровня.
     DiagnosticsLevel.BAD -> ApuSettingsDangerColor
@@ -146,10 +146,10 @@ fun diagnosticsLevelInkColor(level: DiagnosticsLevel): Color = when (level) {
 
 /** Пара «заливка → глубина» для градиентов уровня: объём без грязи. */
 private fun diagnosticsLevelGradient(level: DiagnosticsLevel): List<Color> = when (level) {
-    DiagnosticsLevel.OK -> listOf(Color(0xFF34D399), Color(0xFF059669))
-    DiagnosticsLevel.INFO -> listOf(Color(0xFFFFD257), Color(0xFFD99B1C))
-    DiagnosticsLevel.WARN -> listOf(Color(0xFFFBBF24), Color(0xFFEA580C))
-    DiagnosticsLevel.BAD -> listOf(Color(0xFFFB7185), Color(0xFFDC2626))
+    DiagnosticsLevel.OK -> listOf(Color(0xFF3FD98B), Color(0xFF17955A))
+    DiagnosticsLevel.INFO -> listOf(Color(0xFFFDCE5A), Color(0xFFE09A16))
+    DiagnosticsLevel.WARN -> listOf(Color(0xFFFBB64B), Color(0xFFE06A24))
+    DiagnosticsLevel.BAD -> listOf(Color(0xFFFF8577), Color(0xFFD8362B))
 }
 
 /** Слова для легенды: у каждого цвета на сводке есть понятное название. */
@@ -286,11 +286,11 @@ fun ApuDiagnosticsHero(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .diagnosticsLift(16.dp, shape, Color(0xFF0A1018).copy(alpha = 0.6f))
+            .diagnosticsLift(16.dp, shape, Color(0xFF0B0A22).copy(alpha = 0.6f))
             .clip(shape)
             .background(
                 Brush.linearGradient(
-                    colors = listOf(DiagNightTop, Color(0xFF2A3C5A), DiagNightBottom),
+                    colors = listOf(DiagNightTop, Color(0xFF3B3296), DiagNightBottom),
                     start = Offset(0f, 0f),
                     end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
                 ),
@@ -420,7 +420,7 @@ private fun ApuDiagnosticsEmblem() {
                 modifier = Modifier
                     .size(42.dp)
                     .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(Color(0xFF22334C), Color(0xFF0B1220))))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF28236B), Color(0xFF0C0B24))))
                     .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
@@ -808,7 +808,7 @@ fun ApuDiagnosticsReportCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .diagnosticsLift(14.dp, shape, Color(0xFF0A1018).copy(alpha = 0.5f))
+            .diagnosticsLift(14.dp, shape, Color(0xFF0B0A22).copy(alpha = 0.5f))
             .clip(shape)
             .background(DiagConsoleSurface)
             .border(
@@ -896,7 +896,7 @@ fun ApuDiagnosticsEventList(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .diagnosticsLift(12.dp, shape, Color(0xFF0A1018).copy(alpha = 0.42f))
+            .diagnosticsLift(12.dp, shape, Color(0xFF0B0A22).copy(alpha = 0.42f))
             .clip(shape)
             .background(DiagConsoleSurface)
             .border(
@@ -1072,7 +1072,7 @@ fun diagnosticsReportAnnotated(text: String): AnnotatedString = buildAnnotatedSt
 // Кнопки: компактные, с центрированной подписью и мягким откликом
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Назначение кнопки: золотая основная, стеклянная вторичная, тихая третья, опасная красная. */
+/** Назначение кнопки: индиго основная (золотая кромка), стеклянная вторичная, тихая третья, опасная красная. */
 enum class DiagnosticsActionStyle { PRIMARY, GLASS, QUIET, DANGER }
 
 /**
@@ -1102,21 +1102,21 @@ fun ApuDiagnosticsActionButton(
     )
     val shape = RoundedCornerShape(16.dp)
     val fill = when (style) {
-        DiagnosticsActionStyle.PRIMARY -> Brush.verticalGradient(listOf(DiagGoldLight, DiagGold))
-        DiagnosticsActionStyle.GLASS -> Brush.verticalGradient(listOf(Color.White, Color(0xFFF7F8FA)))
-        DiagnosticsActionStyle.QUIET -> Brush.verticalGradient(listOf(Color(0xFFF1F3F7), Color(0xFFF1F3F7)))
-        DiagnosticsActionStyle.DANGER -> Brush.verticalGradient(listOf(Color(0xFFFFEEF0), Color(0xFFF8D8DC)))
+        DiagnosticsActionStyle.PRIMARY -> Brush.verticalGradient(listOf(DiagIndigoLight, DiagIndigo))
+        DiagnosticsActionStyle.GLASS -> Brush.verticalGradient(listOf(Color.White, Color(0xFFF7F7FB)))
+        DiagnosticsActionStyle.QUIET -> Brush.verticalGradient(listOf(Color(0xFFF1F1F8), Color(0xFFF1F1F8)))
+        DiagnosticsActionStyle.DANGER -> Brush.verticalGradient(listOf(Color(0xFFFDDBDA), Color(0xFFF8D7D3)))
     }
     val ink = when (style) {
-        DiagnosticsActionStyle.PRIMARY -> DiagOnGold
-        DiagnosticsActionStyle.GLASS -> Color(0xFF25354A)
+        DiagnosticsActionStyle.PRIMARY -> DiagGoldLight
+        DiagnosticsActionStyle.GLASS -> Color(0xFF2B2748)
         DiagnosticsActionStyle.QUIET -> ApuBubbleMutedColor
-        DiagnosticsActionStyle.DANGER -> Color(0xFF721D2B)
+        DiagnosticsActionStyle.DANGER -> Color(0xFF7C231F)
     }
     val outline = when (style) {
-        DiagnosticsActionStyle.PRIMARY -> DiagGoldDeep.copy(alpha = 0.24f)
-        DiagnosticsActionStyle.DANGER -> Color(0xFFA12D3A).copy(alpha = 0.18f)
-        else -> Color(0xFFDCE0E6)
+        DiagnosticsActionStyle.PRIMARY -> DiagGold.copy(alpha = 0.45f)
+        DiagnosticsActionStyle.DANGER -> Color(0xFFB23B32).copy(alpha = 0.18f)
+        else -> Color(0xFFDCDBE6)
     }
     val surface = modifier
         .graphicsLayer {
@@ -1218,7 +1218,7 @@ fun ApuDiagnosticsPrivacyStrip(text: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Brush.horizontalGradient(listOf(Color(0xFF17253A), Color(0xFF0E1725))))
+            .background(Brush.horizontalGradient(listOf(Color(0xFF191638), Color(0xFF0E0C24))))
             .border(1.dp, DiagGold.copy(alpha = 0.35f), shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Top,

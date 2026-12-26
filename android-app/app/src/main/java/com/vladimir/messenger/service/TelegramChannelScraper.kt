@@ -65,6 +65,12 @@ class TelegramChannelScraper @Inject constructor(
      * Собрать прокси со всех источников.
      */
     suspend fun collectAll(): List<ScrapeResult> = withContext(Dispatchers.IO) {
+        // Владелец 2026-12-22: «мы прокси пока отключили, запросы тоже по прокси
+        // нужно всё временно отключить». Пока раздел прокси скрыт, ни один
+        // вызов (автопилот, рабочий, экран) не должен создавать сетевых запросов.
+        if (!com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE) {
+            return@withContext emptyList()
+        }
         if (!com.vladimir.messenger.data.RustBridge.externalTransportAllowed()) {
             return@withContext emptyList()
         }

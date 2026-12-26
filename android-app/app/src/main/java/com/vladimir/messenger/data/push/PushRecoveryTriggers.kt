@@ -38,18 +38,33 @@ internal object PushRecoveryTriggers {
      */
     internal const val REJECT_RECONCILE_INTERVAL_MS = 5L * 60 * 1000
 
-    /** Process start: always reconcile once and look for mail the provider may not announce. */
+    /** Process start: reconcile and look for mail the provider may not announce — but not more often than the shared windows. */
     fun onProcessStart(context: Context) {
         val app = context.applicationContext
         if (!PushServiceLocator.enabled(app)) return
         val now = System.currentTimeMillis()
-        prefs(app).edit()
-            .putLong(KEY_LAST_RECONCILE, now)
-            .putLong(KEY_LAST_SCAN, now)
-            .apply()
-        PushDiagnostics.noteRecoveryTrigger(TRIGGER_START)
-        PushTokenWorker.enqueueReconcile(app)
-        PushWakeRecoveryWorker.enqueueRecoveryPass(app)
+        val store = prefs(app)
+        // Владелец 2026-12-22: «восстановление маршрута=222 раз», почти всё —
+        // «запуск приложения». Каждый старт подтверждал ВСЕ маршруты по сети
+        // (22 штуки) и ставил полный почтовый проход, хотя сервер держит строку
+        // 30 дней. Теперь старт пользуется теми же окнами, что и восстановление
+        // сети: 6 часов на сверку маршрутов, 15 минут на скан ящика. Долгий
+        // отъезд окна переживает (отсчёт в prefs), а 403 всё равно чинит связь
+        // немедленно — см. [onMailboxAccessRejected].
+        val reconcileDue = due(store.getLong(KEY_LAST_RECONCILE, 0L), now, RECONCILE_INTERVAL_MS)
+        val scanDue = due(store.getLong(KEY_LAST_SCAN, 0L), now, SCAN_INTERVAL_MS)
+        if (!reconcileDue && !scanDue) return
+        val editor = store.edit()
+        if (reconcileDue) editor.putLong(KEY_LAST_RECONCILE, now)
+        if (scanDue) editor.putLong(KEY_LAST_SCAN, now)
+        editor.apply()
+        if (reconcileDue) {
+            PushDiagnostics.noteRecoveryTrigger(TRIGGER_START)
+            PushTokenWorker.enqueueReconcile(app)
+        }
+        if (scanDue) {
+            PushWakeRecoveryWorker.enqueueRecoveryPass(app)
+        }
     }
 
     /** A default network came back: retry registration and mailbox if the throttle allows it. */

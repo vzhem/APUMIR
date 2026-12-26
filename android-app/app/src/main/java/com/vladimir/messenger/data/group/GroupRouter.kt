@@ -119,47 +119,59 @@ class GroupRouter(
         // служебных кадров. Брокер и пересылка выдают один и тот же кадр
         // повторно (подписка `p2pm2/#`, повтор публикации, досылка через
         // несколько путей), и каждый повтор заново шёл в базу и будил push
-        // соседей. Ключ — отправитель плюс id кадра из конверта (он не меняется
-        // при повторе), кэш ограничен [MAX_HANDLED_KEYS] в памяти.
+        // соседей.
+        //
+        // Отчёт владельца 2026-12-25 14:12 (тот же телефон, v11.74.627, сессия
+        // 41 с): `grp_handle` снова 12 525 мс на 48 вызовов при ОДНОМ показанном
+        // входящем сообщении. Прежняя защита не срабатывала по двум причинам,
+        // и обе закрыты теперь в [GroupFrameDedupe]:
+        //   * ключ запоминался ПОСЛЕ разбора, поэтому вторая копия того же кадра
+        //     успевала пройти проверку, пока первая ещё разбиралась (до 4 088 мс
+        //     в этом отчёте), — теперь ключ бронируется ДО разбора;
+        //   * у состава группы нет id в конверте, и пересланный обратно состав
+        //     приходил с новым транспортным id, то есть не опознавался никогда, —
+        //     теперь состав опознаётся по отпечатку содержимого.
+        //
+        // Сообщения это не затрагивает: сообщение по-прежнему опознаётся только
+        // по своему id, и два одинаковых по тексту сообщения дойдут оба.
         //
         // Повтор по-прежнему считается «поглощённым» (true): вызывающий отправит
         // подтверждение, и отправитель перестанет повторять.
-        // Id кадра из конверта есть только у сообщения; у служебных пакетов
-        // ключом служит транспортный id, он тоже не меняется при повторе.
-        val envelopeId = (packet as? GroupWire.Packet.Message)?.messageId.orEmpty()
-        val dedupeKey = senderId + '|' + envelopeId.ifBlank { messageId }
-        if (synchronized(handledKeys) { handledKeys.containsKey(dedupeKey) }) return true
+        val dedupeKey = GroupFrameDedupe.key(senderId, packet, messageId)
+        if (!reservations.claim(dedupeKey)) return true
 
         return try {
-            groupPacketProcessed(
-                handle = {
-                    ingressStageSuspend("grp_handle") {
-                        repository.handleIncoming(senderId, packet, messageId)
-                        repository.noteIncomingCorrespondent(senderId, packet)
-                    }
-                },
-                remember = { synchronized(handledKeys) { handledKeys[dedupeKey] = Unit } },
-            )
+            // Разбит надвое, чтобы следующий отчёт показал, что именно съедает
+            // секунды: запись в базу (`grp_db`) или пробуждение собеседника
+            // (`grp_wake`). Раньше обе половины шли одной меткой `grp_handle`.
+            ingressStageSuspend("grp_db") {
+                repository.handleIncoming(senderId, packet, messageId)
+            }
+            ingressStageSuspend("grp_wake") {
+                repository.noteIncomingCorrespondent(senderId, packet)
+            }
             true
         } catch (cancelled: CancellationException) {
+            reservations.release(dedupeKey)
             throw cancelled
         } catch (e: Exception) {
+            // Разбор не удался — снимаем бронь, иначе следующая копия кадра
+            // уже никогда не была бы обработана.
             // Returning true would make the caller ACK a failed operation.
             // Propagate so it is consumed without ACK and can be retried.
+            reservations.release(dedupeKey)
             Log.w(TAG, "group packet handling failed; ACK withheld", e)
             throw e
         }
     }
 
     /**
-     * Недавно обработанные кадры: ограниченный набор с вытеснением самого
-     * старого. Память под него — доли килобайта, и он не переживает перезапуск
-     * процесса (после него первая копия просто разберётся обычным путём).
+     * Бронь недавно обработанных кадров: ограниченный набор с вытеснением
+     * самого старого. Память под него — доли килобайта, и он не переживает
+     * перезапуск процесса (после него первая копия просто разберётся обычным
+     * путём).
      */
-    private val handledKeys = object : LinkedHashMap<String, Unit>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>): Boolean =
-            size > MAX_HANDLED_KEYS
-    }
+    private val reservations = GroupFrameReservations(MAX_HANDLED_KEYS)
 
     private companion object {
         const val TAG = "GroupRouter"

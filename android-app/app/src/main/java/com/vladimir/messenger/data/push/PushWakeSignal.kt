@@ -43,7 +43,7 @@ internal class PushWakeSignal(
         object NotRegistered : Decision
     }
 
-    fun decide(candidate: Candidate): Decision {
+    fun decide(candidate: Candidate, minIntervalMs: Long = this.minIntervalMs): Decision {
         val material = candidate.material ?: return Decision.NotRegistered
         val now = nowMs()
         val last = candidate.lastWakeAtMs
@@ -64,6 +64,19 @@ internal class PushWakeSignal(
          * разбудить по новому сообщению.
          */
         const val MIN_INTERVAL_MS: Long = 60 * 1000
+
+        /**
+         * Пять минут на собеседника — только для ГРУППОВОГО фанaута.
+         *
+         * Личные чаты держат [MIN_INTERVAL_MS] (решение владельца 2026-11-17:
+         * «чтобы push работал всегда и в первой очереди»). Но групповое сообщение
+         * будит до 32 непринявших участников на КАЖДОЕ сообщение, и повторный
+         * пинёк тому, кого разбудили минуту назад, ничего не добавляет: тот уже
+         * проснулся и выгребает почту либо спит и не проснётся от второго
+         * сигнала за минуту. Каждый поход при этом оплачивается запросом к
+         * Durable Objects (лимит бесплатного аккаунта — 100 000 в сутки).
+         */
+        const val GROUP_MIN_INTERVAL_MS: Long = 5 * 60 * 1000
 
         /**
          * `ACCEPTED` means the Worker took the request. It does not mean the peer

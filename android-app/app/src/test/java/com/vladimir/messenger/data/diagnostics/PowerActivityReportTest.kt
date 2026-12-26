@@ -12,7 +12,7 @@ class PowerActivityReportTest {
     fun parsesLatestPowerLineFromLogcatAndRendersBreakdown() {
         val logcat = listOf(
             "11-21 12:00:00.000 1234 1250 I p2p_core: APU_POWER: window_active=false windows=1 stun=1 mdns_scan=1 mdns_pub=1 pex=2 ppres=0 mqtt_pres=3 mqtt_gossip=0 mqtt_relay_out=0 mqtt_in=5 quic_conn_out=1 quic_conn_in=0 quic_out=2 quic_in=1 quic_idle_closed=1",
-            "11-21 12:05:00.000 1234 1250 I p2p_core: APU_POWER: window_active=true windows=2 stun=2 mdns_scan=2 mdns_pub=2 pex=4 ppres=3 mqtt_pres=8 mqtt_gossip=1 mqtt_relay_out=2 mqtt_in=19 quic_conn_out=3 quic_conn_in=1 quic_out=11 quic_in=7 quic_idle_closed=2",
+            "11-21 12:05:00.000 1234 1250 I p2p_core: APU_POWER: window_active=true windows=2 stun=2 mdns_scan=2 mdns_pub=2 pex=4 ppres=3 mqtt_pres=8 mqtt_gossip=1 mqtt_relay_out=2 mqtt_in=19 mqtt_in_relay=12 mqtt_in_public=7 mqtt_in_dup=4 quic_conn_out=3 quic_conn_in=1 quic_out=11 quic_in=7 quic_idle_closed=2",
         )
         val parsed = PowerActivitySnapshot.parseLatest(logcat)
         assertTrue(parsed.nativePresent)
@@ -25,6 +25,10 @@ class PowerActivityReportTest {
         assertEquals(1L, parsed.mqttGossipPublishes)
         assertEquals(2L, parsed.mqttRelayPublishes)
         assertEquals(19L, parsed.mqttInboundEvents)
+        // Разбивка по брокерам: без неё нельзя решать, нужен ли публичный брокер.
+        assertEquals(12L, parsed.mqttInboundRelay)
+        assertEquals(7L, parsed.mqttInboundPublic)
+        assertEquals(4L, parsed.mqttInboundDuplicates)
         assertEquals(3L, parsed.quicConnectsOut)
         assertEquals(1L, parsed.quicAcceptsIn)
         assertEquals(11L, parsed.quicFramesOut)
@@ -73,6 +77,12 @@ class PowerActivityReportTest {
         assertTrue(rendered.contains("piggyback_window_15s: active=true · remaining_ms=10000 · opened=1 · flushes=1"))
         assertTrue(rendered.contains("STUN=2 · mDNS_поиск=2 · mDNS_анонс=2 · PEX=4 · прямой_пульс=3"))
         assertTrue(rendered.contains("QUIC_закрыто_по_простою=2"))
+        // Разбивка входящих по брокерам обязана быть в отчёте: по ней видно,
+        // нужен ли публичный брокер и сколько дублей он приносит.
+        assertTrue(rendered.contains("с нашего моста=12"))
+        assertTrue(rendered.contains("с публичного брокера=7"))
+        assertTrue(rendered.contains("дублей отброшено=4"))
+        assertTrue(rendered.contains("отказываться от него нельзя"))
         assertTrue(rendered.contains("события_ядра=210мс"))
         assertTrue(rendered.contains("попутное_окно_15с=95мс"))
         // Сумма за всё время процесса не должна читаться как одна задержка

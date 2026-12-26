@@ -82,6 +82,10 @@ interface MainActivityEntryPoint {
     fun linkShortener(): LinkShortener
     /** Рассылка своего ранга собеседникам (знак VIP у имени). */
     fun heartGameNetwork(): com.vladimir.messenger.data.heartgame.HeartGameNetwork
+    /** Сердечки профиля: карточка участника из таблицы лидеров игры. */
+    fun heartRepository(): com.vladimir.messenger.data.heart.HeartRepository
+    /** Строки чатов — для настоящего присутствия участника в карточке профиля. */
+    fun chatRepository(): com.vladimir.messenger.data.repository.ChatRepository
     fun peerRankBroadcaster(): com.vladimir.messenger.data.rank.PeerRankBroadcaster
     /** Запрос подписанного токена приглашения (пакет tokq) после добавления по ссылке. */
     fun referralAttributionSender(): com.vladimir.messenger.data.referral.ReferralAttributionSender

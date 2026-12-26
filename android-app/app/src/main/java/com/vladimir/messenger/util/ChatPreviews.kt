@@ -109,6 +109,13 @@ object ChatPreviews {
         // файла (включая уже сохранённые до исправления сообщения).
         val voiceName = Regex("""voice_[0-9]{32}_[0-9]{1,4}\.m4a""").find(t)?.value
         if (voiceName != null && VoiceNote.parse(voiceName) != null) return voiceLabel
+        // Фото из чата с подписью (имя несёт подпись - PhotoCaption): в списке
+        // чатов и в уведомлениях показываем «Фото: <подпись>», а не имя файла.
+        val photoName = Regex("""APU_IMG_[0-9]{8}_[0-9]{6}(?:~[A-Za-z0-9_-]+)?\.jpg""").find(t)?.value
+        if (photoName != null && PhotoCaption.isPhoto(photoName)) {
+            val caption = PhotoCaption.parse(photoName)
+            return if (caption != null) "\uD83D\uDDBC " + caption else "\uD83D\uDDBC Фото"
+        }
         val videoName = Regex("""video_note_[A-Za-z0-9-]{1,64}\.mp4""").find(t)?.value
         if ((videoName != null && VideoNote.isVideoNote(videoName)) || VIDEO_FILE.matches(t)) return videoNoteLabel
         // Ссылка на гифку (раунд 128): «APUGIFREF1|<sha256>».

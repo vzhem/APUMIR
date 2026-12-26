@@ -56,25 +56,16 @@ object DirectChannelText {
     /** Человекочитаемая строка целиком; пусто — экран покажет только MQTT. */
     fun humanize(raw: String): String {
         val state = parse(raw) ?: return ""
-        val head = when (state.bind) {
-            "ipv6" -> "🟢 Прямой канал: IPv6 и IPv4"
-            "ipv4" -> "🙂 Прямой канал: только IPv4"
-            else -> "🔴 Прямой канал не поднят"
-        }
+        // Владелец 2026-12-22: «везде нужно скрыть ipv6». Слова об адресных
+        // стеках (IPv4/IPv6) человеку не нужны: говорим только о том, работает
+        // ли прямой канал и нужен ли обходной путь.
+        val head = if (state.up) "🟢 Прямой канал: на связи" else "🔴 Прямой канал не поднят"
         val parts = mutableListOf(head)
         when (state.public) {
             "none" -> parts += "внешний адрес ещё не определён"
-            // Знакомый внешний адрес есть, но он IPv4: телефон за NAT,
-            // IPv6-путь из интернета может быть недоступен.
-            "ipv4" -> if (state.bind == "ipv6") parts += "из интернета нас видно по IPv4"
-            "ipv6" -> if (state.bind == "ipv6") parts += "из интернета нас видно по IPv6" else
-                parts += "внешний адрес уже IPv6"
+            "ipv4", "ipv6" -> if (state.up) parts += "из интернета нас видно"
             else -> Unit
         }
-        // Порядок важен: если IPv6 выключен человеком, «в сети IPv6 нет» —
-        // неверный совет. Говорим причину, а не следствие.
-        if (!state.ipv6Enabled) parts += "IPv6 выключен в настройках — работаем по IPv4"
-        else if (!state.lanV6) parts += "в этой сети IPv6 нет — работаем по IPv4"
         parts += when {
             state.relayNeeded -> "сейчас доставка идёт обходным путём (relay)"
             !state.up -> "обходной путь тоже запирается в ожидании"

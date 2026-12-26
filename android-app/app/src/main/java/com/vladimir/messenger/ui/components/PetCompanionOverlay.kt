@@ -8,11 +8,14 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -115,6 +119,7 @@ fun PetCompanionOverlay(
                 x = x,
                 y = y,
                 mirrored = appearsFromRight,
+                petName = progress.petName,
                 onTap = { pose = if (pose == PetPose.SLEEPING) PetPose.LEAVING else PetPose.HAPPY },
             )
         }
@@ -192,6 +197,7 @@ private fun PetCameoSticker(
     x: Dp,
     y: Dp,
     mirrored: Boolean,
+    petName: String,
     onTap: () -> Unit,
 ) {
     val waving = pose == PetPose.PEEKING
@@ -246,6 +252,20 @@ private fun PetCameoSticker(
                 }
             },
         )
+        // Своё имя питомца: облачко появляется, когда питомец машет или
+        // радуется, — так имя видно не только в экране питомца.
+        if (petName.isNotEmpty() && (waving || happy)) {
+            Text(
+                text = petName,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(0xFF674619),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xFFFFF4D9))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
         if (waving) {
             Text(
                 text = "👋",

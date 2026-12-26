@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = ROOT / "android-app/app/src/main/java/com/vladimir/messenger"
 DIAG = MAIN / "data/diagnostics"
+TESTS = ROOT / "android-app/app/src/test/java/com/vladimir/messenger"
 SCREEN = MAIN / "ui/screens/settings/SettingsScreen.kt"
 VIEW_MODEL = MAIN / "ui/screens/settings/SettingsViewModel.kt"
 DIAG_UI = MAIN / "ui/components/ApuDiagnosticsUi.kt"
@@ -731,17 +732,17 @@ class DiagnosticsContractsTest(unittest.TestCase):
             with self.subTest(button_stop=stop):
                 self.assertGreaterEqual(contrast(on_gold, palette(stop)), 4.5)
 
-        danger_ink = rgb("721D2B")
-        for danger_stop in ("FFFFEEF0", "FFEAB5BD"):
+        danger_ink = rgb("7C231F")
+        for danger_stop in ("FFFDDBDA", "FFEAB5BD"):
             with self.subTest(danger_button_stop=danger_stop):
                 self.assertGreaterEqual(contrast(danger_ink, rgb(danger_stop)), 4.5)
 
         # Modern secondary actions: dark ink on calm neutral surfaces.
-        for background in ("FFFFFF", "F7F8FA"):
-            self.assertGreaterEqual(contrast(rgb("25354A"), rgb(background)), 4.5)
+        for background in ("FFFFFF", "F7F7FB"):
+            self.assertGreaterEqual(contrast(rgb("2B2748"), rgb(background)), 4.5)
         self.assertIn("ApuBubbleMutedColor: Color = HintBubbleMutedColor", checks.source("components/ApuBubble.kt"))
         quiet_ink = checks.color(checks.source("components/HintBubble.kt"), "HintBubbleMutedColor")
-        self.assertGreaterEqual(contrast(quiet_ink, rgb("F1F3F7")), 4.5)
+        self.assertGreaterEqual(contrast(quiet_ink, rgb("F1F1F8")), 4.5)
 
         # 2) Тёмная консоль: светлый текст и яркие краски ошибок на её подложке.
         surface = palette("DiagConsoleSurface")
@@ -755,13 +756,13 @@ class DiagnosticsContractsTest(unittest.TestCase):
             (1, 1, 1),
             0.92,
         )
-        for ink in ("0xFF047857", "0xFF8A5A00", "0xFF9A3412", "0xFFA12D3A"):
+        for ink in ("0xFF0F7A52", "0xFF845808", "0xFFA64E12", "0xFFB23B32"):
             with self.subTest(level_ink=ink):
                 self.assertGreaterEqual(contrast(rgb(ink[2:]), card), 4.5)
 
         # 4) Чернила уровня в коде — те же самые: текстом идёт тёмный набор,
         #    яркий остаётся заливкам. Иначе «ярче» снова станет «бледнее».
-        for ink in ("Color(0xFF047857)", "Color(0xFF8A5A00)", "Color(0xFF9A3412)"):
+        for ink in ("Color(0xFF0F7A52)", "Color(0xFF845808)", "Color(0xFFA64E12)"):
             with self.subTest(ink_in_code=ink):
                 self.assertIn(ink, ui)
         self.assertIn("DiagnosticsLevel.BAD -> ApuSettingsDangerColor", ui)
@@ -830,7 +831,7 @@ class DiagnosticsContractsTest(unittest.TestCase):
                 self.assertIn(marker, ui)
         # Краски берутся у house style, а не выдумываются на месте.
         self.assertIn("diagnosticsLevelColor(level)", ui)
-        self.assertIn("Color(0xFF25354A)", ui)
+        self.assertIn("Color(0xFF2B2748)", ui)
         self.assertIn("ApuSettingsDangerColor", ui)
         # Яркое — в заливках, читаемое — в тексте: оба набора обязаны жить рядом.
         self.assertIn("fun diagnosticsLevelInkColor(", ui)
@@ -1181,7 +1182,11 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("isServicePacket(row.content)) return", sent)
         self.assertNotIn("markOutgoingMessageDelivered", sent)  # an outgoing ACK is not a receipt
         self.assertIn("applyPeerScopedDeliveryAck(database, it, senderId", repository)
-        self.assertIn("messageDao.deliveryAckJunkRows(pattern)", repository)
+        # Уборка UUID-квитанций вынесена в ChatJunkCleanup (god-файл режется
+        # по швам); поведение обязано сохраниться, место жительства — нет.
+        cleanup = source(MAIN / "data/repository/ChatJunkCleanup.kt")
+        self.assertIn("messageDao.deliveryAckJunkRows(pattern)", cleanup)
+        self.assertIn("ChatJunkCleanup.deliveryAckJunk(messageDao, chatDao)", repository)
         self.assertIn("RustBridge::confirmMessageDelivered", service)
         self.assertIn("acknowledgeStoredIncomingText(messageId", service)
         self.assertIn("sealed && MessageSealer.openedByExpectedSender(rawText, senderId)", service)
@@ -1613,8 +1618,9 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("fn publish_fits_our_limit(", transport)
         self.assertEqual(
             transport.count("if !publish_fits_our_limit(operation, topic, payload.len())"),
-            2,
-            "предел обязан проверяться и в одиночной отправке, и в веере по брокерам",
+            3,
+            "предел обязан проверяться в одиночной отправке, в веере по брокерам "
+            "и в bulk-пути служебного потока",
         )
         # Размер считается по всему пакету, как у rumqttc (Packet::size()).
         self.assertIn("fn publish_packet_size(topic: &str, payload_len: usize) -> usize", transport)
@@ -1692,12 +1698,28 @@ class DiagnosticsContractsTest(unittest.TestCase):
 
     def test_group_handler_failure_never_turns_into_ack(self):
         router = source(MAIN / "data/group/GroupRouter.kt")
-        block = router[router.index("return try {", router.index("val dedupeKey")):router.index("private val handledKeys")]
-        self.assertIn("groupPacketProcessed(", block)
+        block = router[router.index("val dedupeKey"):router.index("private val reservations")]
         self.assertIn("repository.handleIncoming(senderId, packet, messageId)", block)
         self.assertIn("throw cancelled", block)
         self.assertIn("throw e", block)
         self.assertLess(block.index("Log.w(TAG, \"group packet handling failed; ACK withheld\", e)"), block.index("throw e"))
+        # Разбор не удался — бронь кадра обязана сняться, иначе следующая копия
+        # того же кадра не была бы обработана уже никогда.
+        self.assertIn("reservations.release(dedupeKey)", block)
+        # Бронь берётся ДО разбора, а не после. Отчёт владельца 2026-12-25 14:12
+        # (CUBOT KINGKONG X, v11.74.627): `grp_handle=12525 мс (48 раз, макс
+        # 4088 мс)` при одном показанном сообщении. Прежний порядок «разобрать,
+        # потом запомнить» пропускал вторую копию кадра, пока первая ещё
+        # разбиралась, — телефон держит два брокера, и кадр приходит с обоих.
+        self.assertIn("if (!reservations.claim(dedupeKey)) return true", block)
+        self.assertLess(block.index("if (!reservations.claim(dedupeKey)) return true"), block.index("repository.handleIncoming("))
+        dedupe = source(MAIN / "data/group/GroupFrameDedupe.kt")
+        # Сообщение опознаётся ТОЛЬКО по своему id: два одинаковых по тексту
+        # сообщения — это два разных сообщения, и дойти обязаны оба.
+        self.assertIn('val envelopeId = (packet as? GroupWire.Packet.Message)?.messageId.orEmpty()', dedupe)
+        self.assertIn('if (packet is GroupWire.Packet.Roster) return "$senderId|roster|${rosterFingerprint(packet)}"', dedupe)
+        self.assertIn("fun claim(key: String): Boolean", dedupe)
+        self.assertIn("fun release(key: String)", dedupe)
         service = source(MAIN / "service/CoreServerService.kt")
         group_start = service.index('if (ingressStage("msg_group")')
         group = service[group_start:service.index("// Реакции на сообщения:", group_start)]
@@ -1705,6 +1727,146 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("senderAuthenticated = senderAuthenticated", group)
         self.assertIn("IncomingAckDeduplicator.sendDeliveryAck", group)
         self.assertLess(group.index("groupRouter.routeIncoming("), group.index("IncomingAckDeduplicator.sendDeliveryAck"))
+
+    def test_engine_start_breakdown_reaches_the_report(self):
+        """Раскладка запуска ядра не должна отбрасываться отбором строк logcat.
+
+        Владельцу было обещано, что следующий отчёт назовёт причину долгого
+        старта движка (`starting_engine:9514`, `9502`, `5556`). Строка
+        `ENGINE START BREAKDOWN` писалась в logcat тегом `p2p_core`, но отчёт
+        берёт из logcat только строки со словами из `relevantLogWords`, и этого
+        слова там не было — то есть обещание молча не выполнялось.
+        """
+        diagnostics = source(MAIN / "data/diagnostics/TransferDiagnostics.kt")
+        self.assertIn('"ENGINE START BREAKDOWN"', diagnostics)
+        self.assertIn('knownLogTags = listOf(\n        "p2p_core",', diagnostics.replace("\r\n", "\n"))
+        core = source(ROOT / "rust-core/src/engine/core.rs")
+        self.assertIn("ENGINE START BREAKDOWN: restore={}ms save_user={}ms network={}ms runtime={}ms total={}ms", core)
+
+    def test_repeated_group_frames_do_not_cost_a_second_handling(self):
+        """Один и тот же групповой кадр не разбирается дважды.
+
+        Отчёт владельца 2026-12-25 14:12 (CUBOT KINGKONG X, v11.74.627, сессия
+        41 с): `grp_handle=12525 мс (48 раз, макс 4088 мс)` при ОДНОМ показанном
+        входящем сообщении, `события_ядра=39639 мс (696 раз)`,
+        `background_cpu_percent_one_core=168,2`. Почти вся нагрузка телефона
+        уходила на повторную разборку уже разобранных кадров, а защита от
+        повторов не срабатывала по двум причинам.
+        """
+        dedupe = source(MAIN / "data/group/GroupFrameDedupe.kt")
+        # 1) ключ бронируется ДО разбора, иначе вторая копия с другого брокера
+        #    успевает пройти проверку, пока первая ещё разбирается.
+        self.assertIn("if (keys.containsKey(key)) return false", dedupe)
+        # 2) состав группы опознаётся по отпечатку содержимого: своего id в
+        #    конверте у него нет, а пересланный обратно кадр приходит с новым
+        #    транспортным id.
+        self.assertIn("fun rosterFingerprint(packet: GroupWire.Packet.Roster): String", dedupe)
+        self.assertIn("MessageDigest.getInstance(\"SHA-256\")", dedupe)
+        # Сообщения это не затрагивает: опознание только по своему id.
+        self.assertIn("if (envelopeId.isNotBlank()) return \"$senderId|$envelopeId\"", dedupe)
+        router = source(MAIN / "data/group/GroupRouter.kt")
+        self.assertIn("GroupFrameDedupe.key(senderId, packet, messageId)", router)
+        self.assertIn("private val reservations = GroupFrameReservations(MAX_HANDLED_KEYS)", router)
+        # Разобранный надвое `grp_handle`: следующий отчёт покажет, что именно
+        # съедает секунды — запись в базу или пробуждение собеседника.
+        self.assertIn('ingressStageSuspend("grp_db")', router)
+        self.assertIn('ingressStageSuspend("grp_wake")', router)
+        # Пересылка одинакового снимка состава не повторяется.
+        repo = source(MAIN / "data/group/GroupRepository.kt")
+        self.assertIn("GroupRosterRelayLedger.shouldRelay(", repo)
+        tests = source(TESTS / "data/group/GroupFrameDedupeTest.kt")
+        for name in (
+            "messageIsKnownByItsOwnIdAndNeverByItsText",
+            "relayedRosterIsRecognisedEvenWithANewTransportId",
+            "claimHappensBeforeHandlingSoTwoBrokersCannotBothParse",
+            "failedHandlingReleasesTheClaimSoTheNextCopyIsProcessed",
+            "identicalRosterSnapshotIsRelayedOnlyOnce",
+        ):
+            self.assertIn(f"fun {name}()", tests)
+
+    def test_key_exchange_sweep_survives_process_restart(self):
+        """Проход обмена файловыми ключами не повторяется на каждый подъём процесса.
+
+        Отчёт владельца 2026-12-25 16:22 (CUBOT KINGKONG X, v11.74.628, сессия
+        37 с): `файлы=10949 мс (4 раз, макс 5427 мс)` — самая большая оставшаяся
+        цифра, при десятках `process_start` в журнале фаз. Проход начинался с
+        нуля в каждом новом процессе и заново перебирал все чаты, контакты,
+        группы и всех их участников, а затем рассылал `File HELLO` каждому, у
+        кого ещё нет ключа.
+        """
+        cadence = source(MAIN / "data/file/FileSweepCadence.kt")
+        self.assertIn("fun helloSweepDueFor(storedAtMs: Long, inProcessAtMs: Long, nowMs: Long, intervalMs: Long): Boolean", cadence)
+        # Первый запуск по-прежнему ищет сразу — иначе новый контакт ждал бы.
+        self.assertIn("if (storedAtMs <= 0L) return true", cadence)
+        # А подъём процесса вскоре после прохода — нет.
+        self.assertIn("return nowMs - storedAtMs >= intervalMs", cadence)
+        router = source(MAIN / "data/file/FileTransferRouter.kt")
+        self.assertIn("FileSweepCadence.helloSweepDue(appContext, lastHelloSweepAt, now, HELLO_SWEEP_INTERVAL_MS)", router)
+        self.assertIn("FileSweepCadence.noteHelloSweep(appContext, now)", router)
+        # Проход виден в отчёте отдельной строкой, а не внутри общей суммы «файлы».
+        health = source(MAIN / "data/diagnostics/RuntimeHealth.kt")
+        self.assertIn("HELLO_SWEEP,", health)
+        power = source(MAIN / "data/diagnostics/PowerActivityReport.kt")
+        self.assertIn('DiagnosticOperation.HELLO_SWEEP -> "обмен_ключами_файлов"', power)
+        self.assertIn("DiagnosticOperation.HELLO_SWEEP) { sendHelloHandshakes() }", router)
+        tests = source(TESTS / "data/file/FileSweepCadenceTest.kt")
+        for name in (
+            "aFreshInstallStillSweepsImmediately",
+            "processRestartRightAfterASweepDoesNotRepeatIt",
+            "aRealColdStartAfterTheIntervalStillSweeps",
+            "clockGoingBackwardsDoesNotBlockTheSweepForever",
+        ):
+            self.assertIn(f"fun {name}()", tests)
+
+    def test_online_days_peaks_are_recorded_and_rendered(self):
+        """Учёт онлайна: пик за сутки пишется, копится за всё время и виден в логе.
+
+        Владелец 2026-12-24: «В логах надо добавить чтобы фиксировал
+        максимальное онлайн подключёных в эти сутки. Не общее количество а
+        самая большая цифра в эти сутки. Чтобы с логов можно было статистику
+        снять хотя бы за последний месяц хотя можно и чтобы за всё время
+        копились данные». Обе половины закреплены здесь: хуки записи стоят
+        (иначе копилка вечно пуста), и раздел [онлайн за сутки] строится
+        именно из этой копилки (иначе в логе числа не появятся).
+        """
+        store = source(DIAG / "NetworkOnlineDays.kt")
+        for marker in (
+            "fun notePresence(online: Long, atMs: Long)",
+            "fun noteConnected(connected: Long, atMs: Long)",
+            "fun attach(filesDir: File)",
+            "fun encode()",
+            "fun decodeInto(text: String)",
+            "network_online_days_v1",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, store)
+        # Сутки не удаляются: копилка за всё время, а не за месяц.
+        self.assertNotIn("purge", store)
+        self.assertNotIn("days.remove", store)
+        self.assertNotIn("days.clear", store)
+        # Хуки записи: «в сети» — датчик присутствия, «на связи» — живой опрос ядра.
+        presence = source(MAIN / "service/PresenceRecovery.kt")
+        self.assertIn("NetworkOnlineDays.notePresence(online.toLong(), now)", presence)
+        bridge = source(MAIN / "data/RustBridge.kt")
+        self.assertIn("NetworkOnlineDays.noteConnected(", bridge)
+        app = source(MAIN / "MessengerApplication.kt")
+        self.assertIn("NetworkOnlineDays.attach(this.filesDir)", app)
+        # Раздел отчёта строится из копилки и честно называет пик пиком.
+        report_strings = source(DIAG / "OnlineDaysReportStrings.kt")
+        for marker in (
+            '"[онлайн за сутки]"',
+            "не общее количество",
+            "по дням",
+            "за всё время",
+            "самая большая цифра за сутки",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, report_strings)
+        report = source(DIAG / "DiagnosticsReport.kt")
+        self.assertIn(
+            "OnlineDaysReportStrings.appendOnlineDaysLine(NetworkOnlineDays.snapshot(facts.createdAtMs), facts.createdAtMs)",
+            report,
+        )
 
 
 if __name__ == "__main__":

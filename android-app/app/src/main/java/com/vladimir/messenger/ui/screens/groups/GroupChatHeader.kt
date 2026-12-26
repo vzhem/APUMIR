@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vladimir.messenger.R
 import com.vladimir.messenger.ui.components.ApuHeaderBubble
+import com.vladimir.messenger.ui.components.ApuHeaderTextColor
+import com.vladimir.messenger.ui.components.ApuHeaderMutedColor
 import com.vladimir.messenger.ui.components.AvatarBitmaps
 import com.vladimir.messenger.ui.components.PhotoSource
 import com.vladimir.messenger.ui.components.PhotoViewer
@@ -101,14 +103,14 @@ internal fun GroupChatHeader(
                         lineHeight = 19.sp,
                     ),
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF1E2430),
+                    color = ApuHeaderTextColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF5A6472),
+                    color = ApuHeaderMutedColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

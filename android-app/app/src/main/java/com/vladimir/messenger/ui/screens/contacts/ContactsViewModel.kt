@@ -11,6 +11,7 @@ import com.vladimir.messenger.util.GroupInviteRef
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +30,12 @@ data class InvitableGroup(
     val title: String,
     val isChannel: Boolean,
     val memberCount: Int,
+    /**
+     * Абонент уже состоит (или забанен) — строка видна серой и выбрать её
+     * нельзя. Владелец 2026-12-24: «такие группы должны быть видны серыми в
+     * которых абонент уже состоит».
+     */
+    val alreadyMember: Boolean = false,
 )
 
 @HiltViewModel
@@ -122,19 +129,27 @@ class ContactsViewModel @Inject constructor(
      * `contacts`, поэтому подписываемся на обе таблицы и соединяем их по
      * contactId. Имя и online-статус по-прежнему берём из контакта: это
      * адресная книга пользователя.
+     *
+     * null = база ещё не ответила (состояние загрузки). Прежний
+     * `initialValue = emptyList()` неотличим от пустой книги: на вкладке
+     * «Контакты» на секунду мигал экран «добавить контакт» с пустым списком
+     * (замена владельца 2026-12-21). Экран показывает пустое состояние только
+     * после первого настоящего ответа базы.
+     *
+     * Дополнение 2026-12-22: мерцание осталось, потому что `combine` брал
+     * контакты из StateFlow-заглушки `contacts` (emptyList) и выпускал
+     * «пустую книгу» раньше ответа Room. Теперь источники — холодные потоки
+     * запросов через [contactChatRowsFlow]: эмиссии нет, пока не ответят обе
+     * таблицы. См. ContactChatRowsFlowTest.
      */
-    val contactChatRows: StateFlow<List<ContactChatRow>> = combine(
-        contacts,
-        chatRepository.observeChats(),
-    ) { contacts, chats ->
-        buildContactChatRows(contacts, chats)
-    }
-        .flowOn(Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
-        )
+    val contactChatRows: StateFlow<List<ContactChatRow>?> =
+        contactChatRowsFlow(contactRepository.observeContacts(), chatRepository.observeChats())
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = null,
+            )
 
     init {
         // Значок VIP нужен при первом же открытии книги, а ранг собеседника
@@ -142,7 +157,7 @@ class ContactsViewModel @Inject constructor(
         // адресно (дальше ограничитель в самом отправителе: раз в сутки).
         viewModelScope.launch {
             contactChatRows.collect { rows ->
-                for (row in rows) {
+                for (row in rows.orEmpty()) {
                     val node = com.vladimir.messenger.data.rank.RankWire
                         .canonicalNodeId(row.chat.contactId) ?: continue
                     runCatching {
@@ -156,41 +171,42 @@ class ContactsViewModel @Inject constructor(
     }
 
     /** Ready, sorted address-book rows; filtering by a search phrase stays in the screen. */
-    val sortedContactChatRows: StateFlow<List<ContactChatRow>> = combine(
+    val sortedContactChatRows: StateFlow<List<ContactChatRow>?> = combine(
         contactChatRows,
         sortOrder,
     ) { rows, order ->
-        sortContactChatRows(rows, order)
+        rows?.let { sortContactChatRows(it, order) }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
+            initialValue = null,
         )
 
     /**
-     * Группы и каналы, куда можно позвать человека. Чтение базы уводим с
-     * главного потока: холодный поток исполняется на потоке собирателя.
+     * Группы и каналы, куда можно позвать ИМЕННО этого человека. Те, где он уже
+     * состоит (или забанен), в список не попадают — владелец 2026-12-24: «Нужно
+     * чтобы нельзя было пригласить в группы которые абонент уже состоит».
+     * Чтение базы уводим с главного потока: холодный поток исполняется на потоке
+     * собирателя; диалог запоминает его через remember(contact.id).
      */
-    val invitableGroups: StateFlow<List<InvitableGroup>> = groupDao
-        .observeInvitable()
-        .map { list ->
-            list.map {
-                InvitableGroup(
-                    id = it.id,
-                    title = it.title,
-                    isChannel = it.isChannel,
-                    memberCount = it.memberCount,
-                )
+    // Nullable-тип потока — ради начального null в collectAsStateWithLifecycle
+    // («ещё грузится»); сам поток null не отдаёт.
+    fun invitableGroupsFor(contactId: String): Flow<List<InvitableGroup>?> =
+        groupDao.observeInvitableFor(contactId.trim())
+            .map { rows ->
+                rows.map { row ->
+                    InvitableGroup(
+                        id = row.group.id,
+                        title = row.group.title,
+                        isChannel = row.group.isChannel,
+                        memberCount = row.group.memberCount,
+                        alreadyMember = row.peerIsMember,
+                    )
+                }
             }
-        }
-        .flowOn(Dispatchers.IO)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList()
-        )
+            .flowOn(Dispatchers.IO)
 
     /**
      * Собрать ссылки-приглашения для выбранных групп и отдать их экрану.
@@ -245,11 +261,17 @@ class ContactsViewModel @Inject constructor(
         if (groupIds.isEmpty() || contactId.isBlank()) return
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) {
+                // Владелец 2026-12-24: не приглашать туда, где человек уже
+                // состоит — диалог такие группы не даёт выбрать, здесь та же
+                // проверка на случай, если состав изменился, пока диалог был
+                // открыт.
+                val invitable = groupIds.filter { groupDao.getMember(it, contactId) == null }
+                if (invitable.isEmpty()) return@withContext false
                 // Те же короткие https-ссылки, что и наружу: в пузыре чата
                 // кликабельны только http(s), и по нажатию APU открывает их
                 // сам. Раунд 218: с признаком «канал» - карточка получателя
                 // показывает «Подписаться» у каналов и «Вступить» у групп.
-                val invites = runCatching { groupRepository.inviteRefsFor(groupIds) }
+                val invites = runCatching { groupRepository.inviteRefsFor(invitable) }
                     .getOrDefault(emptyList())
                 if (invites.isEmpty()) return@withContext false
                 val envelope = com.vladimir.messenger.data.group.GroupInviteRequestWire.build(invites)

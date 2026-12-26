@@ -36,6 +36,7 @@ object PetProgressStore {
     private const val KEY_DAY = "daily_day"
     private const val KEY_FRIENDS = "daily_friends"
     private const val KEY_DAILY_DONE = "daily_done"
+    private const val KEY_NAME = "pet_name"
 
     private val _revision = kotlinx.coroutines.flow.MutableStateFlow(0)
     val revision: kotlinx.coroutines.flow.StateFlow<Int> = _revision
@@ -49,6 +50,8 @@ object PetProgressStore {
         val pointsIntoLevel: Int,
         val dailyFriendsCount: Int,
         val dailyTaskDone: Boolean,
+        /** Своё имя питомца; пустая строка — имя не задано, показываем стандартное. */
+        val petName: String,
     )
 
     @Synchronized
@@ -70,6 +73,7 @@ object PetProgressStore {
             pointsIntoLevel = PetProgressPolicy.pointsIntoLevel(points),
             dailyFriendsCount = friends.coerceAtMost(DAILY_FRIENDS_REQUIRED),
             dailyTaskDone = taskDone,
+            petName = PetNamePolicy.clean(prefs.getString(KEY_NAME, null)),
         )
     }
 
@@ -96,6 +100,37 @@ object PetProgressStore {
         val prefs = preferences(context)
         if (prefs.getString(KEY_PET, PET_GINGER_CAT) == petId) return
         prefs.edit().putString(KEY_PET, petId).commit()
+        _revision.value += 1
+    }
+
+    /**
+     * Дать питомцу своё имя. Имя хранится только на этом устройстве, как и
+     * весь остальной прогресс питомца.
+     *
+     * Право проверяется здесь, а не только в экране: до третьего ранга
+     * ([PetNamePolicy.canNamePet]) имя не сохраняется, как бы его ни передали.
+     * Возвращает false, если прав нет или имя после чистки пустое.
+     */
+    @Synchronized
+    fun setPetName(context: Context, raw: String): Boolean {
+        val qualified = runCatching { ReferralRankStore.qualifiedDirectCount(context.applicationContext) }
+            .getOrDefault(0)
+        if (!PetNamePolicy.canNamePet(qualified)) return false
+        val name = PetNamePolicy.clean(raw)
+        if (name.isEmpty()) return false
+        val prefs = preferences(context)
+        if (prefs.getString(KEY_NAME, null) == name) return true
+        if (!prefs.edit().putString(KEY_NAME, name).commit()) return false
+        _revision.value += 1
+        return true
+    }
+
+    /** Убрать своё имя: снова показывается стандартное имя питомца. */
+    @Synchronized
+    fun clearPetName(context: Context) {
+        val prefs = preferences(context)
+        if (prefs.getString(KEY_NAME, null).isNullOrEmpty()) return
+        prefs.edit().remove(KEY_NAME).commit()
         _revision.value += 1
     }
 

@@ -53,4 +53,12 @@ class EpochOfferAttemptsTest {
     @Test fun aClockRollbackDoesNotFreezeTheAddress() {
         assertTrue(EpochOfferAttempts.due(now + 6 * 3_600_000, 4, now))
     }
+
+    @Test fun aDeliveredOfferIsRepeatedRarelySoDeadPeersGoQuiet() {
+        // Владелец 2026-12-22: «не тратятся лишние запросы кто офлайн или кто
+        // только что вышел из офлайна». Повтор УЖЕ доставленного поколения —
+        // редкость (как у пассивного пути — шесть часов), а не каждые 15 минут:
+        // удалённые приложения и давние пиры не должны получать кадры вечно.
+        assertTrue(EpochOfferAttempts.DELIVERED_INTERVAL_MS >= 6 * 60 * 60_000L)
+    }
 }

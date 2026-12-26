@@ -61,7 +61,7 @@ import kotlin.math.sin
 val VipRingWidth: Dp = 2.5.dp
 
 /** Цвета кольца те же, что у плашки VIP: одна награда — один металл. */
-private val GoldLight = Color(0xFFFFE9A8)
+private val GoldLight = Color(0xFFFFE79B)
 private val GoldMid = Color(0xFFE7B93F)
 private val GoldDeep = Color(0xFF9A7212)
 private val GoldShadow = Color(0xFF6E4E08)

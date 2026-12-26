@@ -25,13 +25,21 @@ class PresenceWiring(unittest.TestCase):
     def test_original_observation_time_reaches_the_contact_and_rating(self):
         service = read(APP, "service/CoreServerService.kt")
         handler = section(service, '"peer_discovered" ->', '"peer_lost" ->')
-        self.assertIn("presence.observe(peerId, existing?.id, event.timestamp)", handler)
+        # Четвёртым доводом идёт признак «видели в нашей локальной сети»: по
+        # нему `LanLocalPeers` решает, сканировать ли подсеть в поисках
+        # собеседника для прямой передачи файла (отчёт владельца 2026-12-25:
+        # `op=file_pump max_ms=4260` от 254 пустых подключений).
+        self.assertIn("presence.observe(peerId, existing?.id, event.timestamp, event.isLocal == true)", handler)
         self.assertIn("nowMs = observation.seenAtMs", handler)
         self.assertIn("presence.start(serviceScope)", service)
         ffi = read(RUST, "lib.rs")
         self.assertIn("ffi.timestamp = Some(observed_at_ms)", ffi)
         dao = read(APP, "data/local/dao/ContactDao.kt")
         self.assertIn("seenAtMs > COALESCE(lastSeenAtMs, 0)", dao)
+        kotlin = read(APP, "service/PresenceRecovery.kt")
+        self.assertIn("isLocal: Boolean = false", kotlin)
+        self.assertIn("LanLocalPeers.noteLocal(peerId, localNow)", kotlin)
+        self.assertIn("LanLocalPeers.noteRemote(peerId, localNow)", kotlin)
         kotlin = read(APP, "service/PresenceRecovery.kt")
         rust = read(RUST, "network/presence_scope.rs")
         self.assertIn("const val TTL_MS = 200_000L", kotlin)

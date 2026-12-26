@@ -60,6 +60,7 @@ import com.vladimir.messenger.ui.components.ApuCommunitiesEmpty
 import com.vladimir.messenger.ui.components.ApuGold
 import com.vladimir.messenger.ui.components.ApuPremiumChip
 import com.vladimir.messenger.ui.components.ApuPremiumIconTile
+import com.vladimir.messenger.ui.components.ApuPremiumSpinner
 import com.vladimir.messenger.ui.components.ApuSettingsCard
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuSettingsHeader
@@ -112,11 +113,12 @@ fun MyJoinRequestsScreen(
     viewModel: MyJoinRequestsViewModel = hiltViewModel(),
 ) {
     val all by viewModel.requests.collectAsStateWithLifecycle()
-    val shown = remember(all, channels) { all.filter { it.isChannel == channels } }
+    // null = хранилище ещё грузится: пустое состояние не должно мигать.
+    val shown = remember(all, channels) { all?.filter { it.isChannel == channels } }
     var filter by rememberSaveable { mutableStateOf(JoinFilter.ALL) }
     var cancelTarget by remember { mutableStateOf<MyJoinRequestSummary?>(null) }
     val locale = LocalConfiguration.current.locales[0]
-    val visible = shown.filter { filter.matches(it) }
+    val visible = shown.orEmpty().filter { filter.matches(it) }
 
     Box(
         modifier = Modifier
@@ -148,7 +150,16 @@ fun MyJoinRequestsScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (shown.isEmpty()) {
+                if (shown == null) {
+                    item(key = "loading") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ApuPremiumSpinner(modifier = Modifier.size(36.dp))
+                        }
+                    }
+                } else if (shown.isEmpty()) {
                     item(key = "empty") {
                         ApuCommunitiesEmpty(
                             icon = Icons.Filled.Forum,

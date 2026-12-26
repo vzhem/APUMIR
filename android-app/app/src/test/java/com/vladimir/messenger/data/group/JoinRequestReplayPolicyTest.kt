@@ -1,55 +1,40 @@
 package com.vladimir.messenger.data.group
 
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class JoinRequestReplayPolicyTest {
-    @Test
-    fun `fresh request after prior approval is not suppressed by stale member row`() {
-        assertFalse(
-            JoinRequestReplayPolicy.shouldIgnore(
-                status = "APPROVED",
-                requestedAtMs = 2_000L,
-                decidedAtMs = 1_000L,
-                isAlreadyMember = true,
-            )
-        )
+    @Test fun newerRequestWorksEvenWithStaleMemberAndUnrelatedAdminClock() {
+        for (member in listOf(false, true)) {
+            assertFalse(JoinRequestReplayPolicy.shouldIgnore(100, 101, "APPROVED", member))
+        }
     }
 
-    @Test
-    fun `delayed retry from before approval remains suppressed`() {
-        assertTrue(
-            JoinRequestReplayPolicy.shouldIgnore(
-                status = "APPROVED",
-                requestedAtMs = 900L,
-                decidedAtMs = 1_000L,
-                isAlreadyMember = true,
-            )
-        )
+    @Test fun delayedAndLegacyRetriesNeverReplaceStampedState() {
+        for (status in listOf("PENDING", "APPROVED", "REJECTED")) {
+            for (stamp in listOf(0L, 99L, 100L)) {
+                assertTrue(JoinRequestReplayPolicy.shouldIgnore(100, stamp, status, true))
+            }
+        }
+        assertTrue(JoinRequestReplayPolicy.shouldIgnore(0, 0, "APPROVED", true))
     }
 
-    @Test
-    fun `timestamp-free legacy retry from an existing member remains suppressed`() {
-        assertTrue(
-            JoinRequestReplayPolicy.shouldIgnore(
-                status = "APPROVED",
-                requestedAtMs = 0L,
-                decidedAtMs = 1_000L,
-                isAlreadyMember = true,
-            )
-        )
+    @Test fun decisionAndStatusKeepTheExactRequestStamp() {
+        for (stamp in listOf(0L, 1234567890123L)) {
+            val status = GroupWire.parse(GroupWire.buildJoinStatusQuery("g", "u", stamp))
+            assertEquals(GroupWire.Packet.JoinStatusQuery("g", "u", stamp), status)
+            for (approved in listOf(false, true)) {
+                val decision = GroupWire.parse(GroupWire.buildJoinDecision("g", "u", approved, stamp))
+                assertEquals(GroupWire.Packet.JoinDecision("g", "u", approved, stamp), decision)
+            }
+        }
     }
 
-    @Test
-    fun `fresh request from someone not in roster is allowed`() {
-        assertFalse(
-            JoinRequestReplayPolicy.shouldIgnore(
-                status = "APPROVED",
-                requestedAtMs = 2_000L,
-                decidedAtMs = 1_000L,
-                isAlreadyMember = false,
-            )
-        )
+    @Test fun invalidSuffixCannotDowngradeToLegacy() {
+        for (bad in listOf("0", "-1", "", "01", "abc", "1|2", "9223372036854775808")) {
+            assertNull(GroupWire.parse(GroupWire.buildJoinDecision("g", "u", true) + "|$bad"))
+            assertNull(GroupWire.parse(GroupWire.buildJoinStatusQuery("g", "u") + "|$bad"))
+            assertNull(GroupWire.parse(GroupWire.buildJoinRequest("g", "n", "") + "|$bad"))
+        }
     }
 }

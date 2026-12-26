@@ -106,16 +106,6 @@ import com.vladimir.messenger.ui.components.ApuPremiumSwitch
  * Обычному участнику показываются только «Обзор» (без полей редактирования) и
  * «Участники»: раньше он видел все вкладки и мог создавать и удалять ссылки.
  */
-private enum class AdminTab(@androidx.annotation.StringRes val titleRes: Int) {
-    Overview(R.string.ga_tab_overview),
-    Admins(R.string.ga_tab_admins),
-    Members(R.string.ga_tab_members),
-    Requests(R.string.ga_tab_requests),
-    Invites(R.string.ga_tab_invites),
-    Stats(R.string.ga_tab_stats),
-    Permissions(R.string.ga_tab_permissions),
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GroupAdminScreen(
@@ -126,7 +116,7 @@ fun GroupAdminScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val visibleTabs = if (uiState.isAdmin) {
         AdminTab.entries.filterNot {
-            (it == AdminTab.Requests && !uiState.canManageInvites) || (it == AdminTab.Permissions && !uiState.canChangeInfo)
+            (it in listOf(AdminTab.Requests, AdminTab.Invites) && !uiState.canManageInvites) || (it == AdminTab.Permissions && !uiState.canChangeInfo)
         }
     } else {
         listOf(AdminTab.Overview, AdminTab.Members)
@@ -232,7 +222,7 @@ fun GroupAdminScreen(
                     isChannel = uiState.group?.isChannel == true,
                     isOwner = uiState.isOwner,
                     canChangeInfo = uiState.canChangeInfo,
-                    canChangeVisibility = uiState.isAdmin,
+                    canChangeVisibility = uiState.isAdmin && uiState.canChangeInfo,
                     topicsEnabled = uiState.group?.topicsEnabled == true,
                     // р250: медленный режим - сколько секунд участник ждёт
                     // между сообщениями (0 - выключен).
@@ -302,6 +292,8 @@ fun GroupAdminScreen(
                     topics = uiState.topics,
                     isChannel = uiState.group?.isChannel == true,
                     isRefreshing = uiState.isStatsRefreshing,
+                    period = uiState.statsPeriod,
+                    onPeriodChange = viewModel::setStatsPeriod,
                     onRefresh = viewModel::refreshStats,
                 )
 
@@ -987,7 +979,7 @@ private fun AdminsTab(
                                 color = adminNameColor,
                             )
                             Text(
-                                if (admin.role == GroupRole.OWNER) stringResource(R.string.admin_owner_rights) else stringResource(R.string.admin_role_admin),
+                                if (admin.nodeId == ownership?.ownerId) stringResource(R.string.admin_owner_rights) else stringResource(R.string.admin_role_admin),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ApuBubbleMutedColor,
                             )
@@ -1087,7 +1079,7 @@ private fun AdminsTab(
 }
 
 @Composable
-private fun RequestsTab(requests: List<JoinRequestSummary>, onDecide: (String, Boolean) -> Unit) {
+private fun RequestsTab(requests: List<JoinRequestSummary>, onDecide: (String, Boolean, Long) -> Unit) {
     if (requests.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             ApuBubble(modifier = Modifier.padding(24.dp)) { Text(stringResource(R.string.admin_no_requests)) }
@@ -1123,13 +1115,13 @@ private fun RequestsTab(requests: List<JoinRequestSummary>, onDecide: (String, B
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ApuPremiumButton(
                             label = stringResource(R.string.admin_approve),
-                            onClick = { onDecide(request.nodeId, true) },
+                            onClick = { onDecide(request.nodeId, true, request.requestedAtMs) },
                             style = DiagnosticsActionStyle.PRIMARY,
                             modifier = Modifier.weight(1f),
                         )
                         ApuPremiumButton(
                             label = stringResource(R.string.admin_reject),
-                            onClick = { onDecide(request.nodeId, false) },
+                            onClick = { onDecide(request.nodeId, false, request.requestedAtMs) },
                             style = DiagnosticsActionStyle.DANGER,
                             modifier = Modifier.weight(1f),
                         )

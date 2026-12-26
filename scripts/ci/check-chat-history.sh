@@ -171,6 +171,13 @@ ENVIRONMENT_REPORT="$BASE/main/java/com/vladimir/messenger/data/diagnostics/Envi
 # компилируется (unresolved reference PushSnapshot/PushPhase), и шаг был
 # красным независимо от правок ветки.
 PRESENCE_STRINGS="$BASE/main/java/com/vladimir/messenger/data/diagnostics/PresenceReportStrings.kt"
+# Раздел «онлайн за сутки» (v11.74.615): суточные пики онлайна. Файлы чистые
+# (без Android), поэтому едут в том же списке: без них DiagnosticsReport не
+# компилируется — unresolved reference OnlineDaysReportStrings/NetworkOnlineDays,
+# и харнесс check-chat-history-harness.py требует их здесь же.
+ONLINE_DAYS="$BASE/main/java/com/vladimir/messenger/data/diagnostics/NetworkOnlineDays.kt"
+ONLINE_DAYS_REPORT="$BASE/main/java/com/vladimir/messenger/data/diagnostics/OnlineDaysReportStrings.kt"
+ONLINE_DAYS_TEST="$BASE/test/java/com/vladimir/messenger/data/diagnostics/NetworkOnlineDaysTest.kt"
 PUSH_DIAG_REPORT="$BASE/main/java/com/vladimir/messenger/data/diagnostics/PushDiagnosticsReport.kt"
 # PushDiagnosticsReport держит тип причины регистрации (PushRegisterReason);
 # харнесс check-chat-history-harness.py следит, чтобы список не отставал.
@@ -195,6 +202,11 @@ HELPER_ROUTE_REPORTS="$BASE/main/java/com/vladimir/messenger/data/diagnostics/He
 CORE_DIAG_STAGE="$BASE/main/java/com/vladimir/messenger/data/diagnostics/CoreDiagnosticStage.kt"
 STARTUP_PROGRESS="$BASE/main/java/com/vladimir/messenger/data/diagnostics/ServiceStartupProgress.kt"
 STARTUP_PROGRESS_TEST="$BASE/test/java/com/vladimir/messenger/data/diagnostics/ServiceStartupProgressTest.kt"
+# ServiceStartupProgress печатает разбор строки запуска ядра. Этот чистый файл
+# и его тест должны быть в явном списке harness, иначе kotlinc падает с
+# unresolved reference EngineStartBreakdown до сборки APK.
+ENGINE_START_BREAKDOWN="$BASE/main/java/com/vladimir/messenger/data/diagnostics/EngineStartBreakdown.kt"
+ENGINE_START_BREAKDOWN_TEST="$BASE/test/java/com/vladimir/messenger/data/diagnostics/EngineStartBreakdownTest.kt"
 APP_STARTUP_PROGRESS="$BASE/main/java/com/vladimir/messenger/data/diagnostics/ApplicationStartupProgress.kt"
 APP_STARTUP_PROGRESS_TEST="$BASE/test/java/com/vladimir/messenger/data/diagnostics/ApplicationStartupProgressTest.kt"
 RELAY_WAKE_YIELD="$BASE/main/java/com/vladimir/messenger/data/RelayWakeYield.kt"
@@ -347,8 +359,8 @@ PYGEN
     org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
     -no-stdlib -no-reflect -jvm-target 17 -classpath "$CP" -d "$OUT/classes" \
     "$STORY_VIDEO_DRAFT" "$STORY_VIDEO_DRAFT_TEST" "$VIDEO_AVATAR_POLICY" "$VIDEO_AVATAR_POLICY_TEST" "$AVATAR_VIDEO_WIRE" "$AVATAR_VIDEO_WIRE_TEST" "$MODEL/Message.kt" "$MODEL/MessageStatus.kt" "$MODEL/MessageChannel.kt" "$OBSERVER" "$TEST" "$PIN_POLICY" "$PIN_TEST" "$SPLASH_MATH" "$SPLASH_TEST" "$SETTINGS_LAYOUT" "$SETTINGS_TEST" "$HEART_WIRE" "$HEART_TEST" "$GROUP_PERMS" "$GROUP_PERMS_TEST" \
-    "$SLOW_MODE" "$SLOW_MODE_TEST" "$QUIET_HOURS" "$QUIET_HOURS_TEST" "$POST_MANIFEST" "$BASE/main/java/com/vladimir/messenger/data/group/GroupWallpaper.kt" "$BASE/test/java/com/vladimir/messenger/data/group/GroupWallpaperTest.kt" "$GROUP_WIRE" "$GROUP_AUTHORITY_WIRE" "$GROUP_ROSTER_MERGER" "$GROUP_SOS" "$SOS_MESSAGE" "$TEXT_COLOR_WIRE" "$STUB_DIR/TextColorPalette.kt" "$GROUP_WIRE_TEST" "$GROUP_AUTHORITY_WIRE_TEST" "$GROUP_WIRE_UPDATE_TEST" \
-    "$OP_HEALTH" "$OP_BOUNDED_READ" "$OP_CLEANUP" "$OP_HEALTH_TEST" "$STORY_QUEUE" "$STORY_QUEUE_TEST" "$RUNTIME_HEALTH" "$RUNTIME_HEALTH_TEST" "$STUCK_WATCH" "$DIAG_REPORT" "$ENVIRONMENT_REPORT" "$PRESENCE_STRINGS" "$PUSH_DIAG_REPORT" "$PUSH_REGISTER_REASON" "$KEY_MISMATCH_REPORT" "$BROKER_SUMMARY" "$OWN_QUEUE_EXPLANATION" "$HELPER_ROUTE_REPORTS" "$CORE_DIAG_STAGE" "$STARTUP_PROGRESS" "$STARTUP_PROGRESS_TEST" "$APP_STARTUP_PROGRESS" "$APP_STARTUP_PROGRESS_TEST" "$RELAY_WAKE_YIELD" "$RELAY_WAKE_YIELD_TEST" "$CORE_LIFECYCLE_QUEUE" "$CORE_LIFECYCLE_QUEUE_TEST" "$CORE_ENGINE_SLOT" "$CORE_ENGINE_SLOT_TEST" "$PUSH_SCHEDULE_GATE" "$PUSH_SCHEDULE_GATE_TEST" "$CORE_SERVICE_GATE" "$CORE_SERVICE_GATE_TEST" "$PROCESS_HEARTBEAT" "$PROCESS_HEARTBEAT_TEST" "$DELIVERY_WAKE_POLICY" "$DELIVERY_WAKE_POLICY_TEST" "$UPDATE_DIAG_REPORT" "$RELAY_STORAGE" "$RELAY_STORAGE_TEST" "$DIAG_MQTT" "$DIAG_REPORT_TEST" "$DIAG_MQTT_TEST" \
+    "$SLOW_MODE" "$SLOW_MODE_TEST" "$QUIET_HOURS" "$QUIET_HOURS_TEST" "$POST_MANIFEST" "$BASE/main/java/com/vladimir/messenger/data/group/GroupWallpaper.kt" "$BASE/test/java/com/vladimir/messenger/data/group/GroupWallpaperTest.kt" "$GROUP_WIRE" "$BASE/main/java/com/vladimir/messenger/data/group/GroupBlockMutationWire.kt" "$BASE/main/java/com/vladimir/messenger/data/group/JoinRequestReplayPolicy.kt" "$GROUP_AUTHORITY_WIRE" "$GROUP_ROSTER_MERGER" "$GROUP_SOS" "$SOS_MESSAGE" "$TEXT_COLOR_WIRE" "$STUB_DIR/TextColorPalette.kt" "$GROUP_WIRE_TEST" "$GROUP_AUTHORITY_WIRE_TEST" "$GROUP_WIRE_UPDATE_TEST" \
+    "$OP_HEALTH" "$OP_BOUNDED_READ" "$OP_CLEANUP" "$OP_HEALTH_TEST" "$STORY_QUEUE" "$STORY_QUEUE_TEST" "$RUNTIME_HEALTH" "$RUNTIME_HEALTH_TEST" "$STUCK_WATCH" "$DIAG_REPORT" "$ENVIRONMENT_REPORT" "$PRESENCE_STRINGS" "$ONLINE_DAYS" "$ONLINE_DAYS_REPORT" "$ONLINE_DAYS_TEST" "$PUSH_DIAG_REPORT" "$PUSH_REGISTER_REASON" "$KEY_MISMATCH_REPORT" "$BROKER_SUMMARY" "$OWN_QUEUE_EXPLANATION" "$HELPER_ROUTE_REPORTS" "$CORE_DIAG_STAGE" "$ENGINE_START_BREAKDOWN" "$ENGINE_START_BREAKDOWN_TEST" "$STARTUP_PROGRESS" "$STARTUP_PROGRESS_TEST" "$APP_STARTUP_PROGRESS" "$APP_STARTUP_PROGRESS_TEST" "$RELAY_WAKE_YIELD" "$RELAY_WAKE_YIELD_TEST" "$CORE_LIFECYCLE_QUEUE" "$CORE_LIFECYCLE_QUEUE_TEST" "$CORE_ENGINE_SLOT" "$CORE_ENGINE_SLOT_TEST" "$PUSH_SCHEDULE_GATE" "$PUSH_SCHEDULE_GATE_TEST" "$CORE_SERVICE_GATE" "$CORE_SERVICE_GATE_TEST" "$PROCESS_HEARTBEAT" "$PROCESS_HEARTBEAT_TEST" "$DELIVERY_WAKE_POLICY" "$DELIVERY_WAKE_POLICY_TEST" "$UPDATE_DIAG_REPORT" "$RELAY_STORAGE" "$RELAY_STORAGE_TEST" "$DIAG_MQTT" "$DIAG_REPORT_TEST" "$DIAG_MQTT_TEST" \
     "$PUSH_INBOX_MODEL" "$PUSH_SOURCE/PushWakeQueue.kt" "$PUSH_SOURCE/PushWakeDrain.kt" "$PUSH_TESTS/PushWakeDrainTest.kt" \
     "$PUSH_SOURCE/PushEpochProtocol.kt" "$PUSH_SOURCE/PushRegistrationState.kt" "$PUSH_SOURCE/PushWakeAdmission.kt" "$PUSH_TESTS/PushWakeAdmissionTest.kt" \
     "$PUSH_SOURCE/PushWakeIntake.kt" "$PUSH_TESTS/PushWakeIntakeTest.kt" "$PUSH_SOURCE/PushWakeDispatcher.kt" "$PUSH_TESTS/PushWakeDispatcherTest.kt" \
@@ -389,6 +401,8 @@ PYGEN
     com.vladimir.messenger.data.group.GroupAuthorityWireTest \
     com.vladimir.messenger.data.group.GroupWireUpdateTest \
     com.vladimir.messenger.data.diagnostics.DiagnosticsReportTest \
+    com.vladimir.messenger.data.diagnostics.NetworkOnlineDaysTest \
+    com.vladimir.messenger.data.diagnostics.EngineStartBreakdownTest \
     com.vladimir.messenger.data.diagnostics.ServiceStartupProgressTest \
     com.vladimir.messenger.data.diagnostics.ApplicationStartupProgressTest \
     com.vladimir.messenger.data.RelayWakeYieldTest \

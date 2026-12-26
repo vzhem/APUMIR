@@ -140,19 +140,7 @@ impl QuicConnection {
         // Отправляем длину + payload
         write_length_prefixed(&mut send, payload).await?;
 
-        // Закрываем стрим (сигнал EOF)
-        // finish() отправляет FIN и данные будут доставлены пока
-        // соединение живо — за это отвечает вызывающий код.
-        send.finish()
-            .map_err(|e| QuicClientError::SendFailed(e.to_string()))?;
-
-        // Wait for receiver acknowledgment (FIN acknowledged).
-        // Without this, data is lost when endpoint is dropped in send_via_quic.
-        send.stopped()
-            .await
-            .map_err(|e| QuicClientError::SendFailed(e.to_string()))?;
-
-        Ok(())
+        finish_send(&mut send).await
     }
 
     /// Отправить бинарный кадр файла (K3): тот же формат «длина + payload»
@@ -173,16 +161,7 @@ impl QuicConnection {
 
         write_length_prefixed(&mut send, payload).await?;
 
-        send.finish()
-            .map_err(|e| QuicClientError::SendFailed(e.to_string()))?;
-
-        // FIN должен быть подтверждён, иначе данные теряются, когда
-        // endpoint сбросит соединение (то же, что в `send_message`).
-        send.stopped()
-            .await
-            .map_err(|e| QuicClientError::SendFailed(e.to_string()))?;
-
-        Ok(())
+        finish_send(&mut send).await
     }
 
     /// Принять одно сообщение (ожидает открытия входящего uni stream).
@@ -194,7 +173,11 @@ impl QuicConnection {
             .await
             .map_err(|e| QuicClientError::ReceiveFailed(e.to_string()))?;
 
-        read_length_prefixed(&mut recv).await
+        let payload = read_length_prefixed(&mut recv).await?;
+        super::quic_stream::consume_to_fin(&mut recv)
+            .await
+            .map_err(QuicClientError::ReceiveFailed)?;
+        Ok(payload)
     }
 
     /// Отправить запрос и получить ответ в том же bidirectional stream.
@@ -665,6 +648,13 @@ impl QuicClient {
 // ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 // ═══════════════════════════════════════════════════════════════════
 
+/// Finish either public send path and preserve a peer reset as a send error.
+async fn finish_send(send: &mut SendStream) -> QuicResult<()> {
+    super::quic_stream::finish_and_await_stopped(send)
+        .await
+        .map_err(QuicClientError::SendFailed)
+}
+
 /// Записать в стрим сообщение с префиксом длины.
 async fn write_length_prefixed(send: &mut SendStream, payload: &[u8]) -> QuicResult<()> {
     let len = payload.len() as u32;
@@ -924,6 +914,76 @@ mod tests {
         assert_eq!(client_addr_on_server, client.local_address());
 
         println!("✅ Два endpoint успешно установили QUIC-соединение");
+    }
+
+    #[tokio::test]
+    async fn peer_reset_fails_shared_send_confirmation() {
+        let server = Arc::new(QuicClient::new(any_port()).unwrap());
+        let server_addr = server.local_address();
+        let client = QuicClient::new(any_port()).unwrap();
+        let server_task = tokio::spawn(async move {
+            let connection = server.accept().await.unwrap();
+            let mut recv = connection.inner.accept_uni().await.unwrap();
+            assert_eq!(read_length_prefixed(&mut recv).await.unwrap(), b"reset");
+            recv.stop(7u32.into()).unwrap();
+            (connection, recv)
+        });
+
+        let connection = client.connect(server_addr, "p2p-messenger").await.unwrap();
+        let mut send = connection.inner.open_uni().await.unwrap();
+        write_length_prefixed(&mut send, b"reset").await.unwrap();
+        // Do not finish yet: None requires a local FIN, so this wait can only
+        // observe the peer's reset. Both public send methods delegate to the
+        // same finish_send confirmation below.
+        let stopped = tokio::time::timeout(Duration::from_secs(5), send.stopped())
+            .await
+            .expect("peer reset was not observed")
+            .unwrap();
+        assert_eq!(stopped, Some(7u32.into()));
+        let error = tokio::time::timeout(
+            Duration::from_secs(5),
+            finish_send(&mut send),
+        )
+        .await
+        .expect("send confirmation did not finish")
+        .unwrap_err();
+        match error {
+            QuicClientError::SendFailed(reason) => {
+                assert!(reason.contains("peer stopped stream"), "{reason}");
+                assert!(reason.contains('7'), "{reason}");
+            }
+            other => panic!("unexpected send error: {other:?}"),
+        }
+        let (_server_connection, _recv) = tokio::time::timeout(Duration::from_secs(5), server_task)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn normal_fin_is_transport_ack_not_application_or_durable_receipt() {
+        let server = Arc::new(QuicClient::new(any_port()).unwrap());
+        let server_addr = server.local_address();
+        let client = QuicClient::new(any_port()).unwrap();
+        let server_task = tokio::spawn(async move {
+            let connection = server.accept().await.unwrap();
+            // There is deliberately no application response and no durable
+            // sink: success can only mean transport acknowledgement of FIN.
+            let message = connection.receive_message().await.unwrap();
+            let file = connection.receive_message().await.unwrap();
+            (connection, message, file)
+        });
+
+        let connection = client.connect(server_addr, "p2p-messenger").await.unwrap();
+        connection.send_message(b"message").await.unwrap();
+        connection.send_file_data(b"file").await.unwrap();
+        let (_server_connection, message, file) =
+            tokio::time::timeout(Duration::from_secs(5), server_task)
+                .await
+                .unwrap()
+                .unwrap();
+        assert_eq!(message, b"message");
+        assert_eq!(file, b"file");
     }
 
     #[tokio::test]

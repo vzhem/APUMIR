@@ -12,6 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
 import com.vladimir.messenger.ui.components.PeerContactActionsViewModel
 import com.vladimir.messenger.ui.components.PeerProfileSheet
+import com.vladimir.messenger.ui.components.rememberPeerOnline
 
 @Composable
 internal fun GroupPeerProfileDialog(
@@ -31,7 +32,7 @@ internal fun GroupPeerProfileDialog(
     PeerProfileSheet(
         name = peerName,
         contactId = peerId,
-        isOnline = true,
+        isOnline = rememberPeerOnline(context, peerId),
         vip = peerId.lowercase() in state.vipNodeIds,
         heartCount = state.inspectedPeerHearts,
         heartMine = state.inspectedPeerHeartMine,
@@ -43,6 +44,10 @@ internal fun GroupPeerProfileDialog(
         onAntiRatingClick = if (!isSelf) ({ viewModel.togglePeerAntiRating(peerId) }) else null,
         onDismiss = viewModel::closePeerProfile,
         isContact = peerId in peerContactIds,
+        isSelf = isSelf,
+        // Писать можно и постороннему участнику группы — без добавления в
+        // контакты (владелец 2026-12-22: «сделай чтобы можно было написать»).
+        messageEnabled = true,
         onAddContact = if (!isSelf) ({ onAddContact(peerId, peerName) }) else null,
         onMessage = if (!isSelf) ({
             peerActions.openChat(peerId, peerName) { chat ->

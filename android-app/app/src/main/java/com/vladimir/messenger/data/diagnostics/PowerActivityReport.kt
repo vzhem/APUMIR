@@ -24,6 +24,12 @@ data class PowerActivitySnapshot(
     val mqttGossipPublishes: Long = 0,
     val mqttRelayPublishes: Long = 0,
     val mqttInboundEvents: Long = 0,
+    /** Входящие кадры с нашего моста (WSS через Cloudflare). */
+    val mqttInboundRelay: Long = 0,
+    /** Входящие кадры с публичного брокера (сторонний, не тратит лимит Cloudflare). */
+    val mqttInboundPublic: Long = 0,
+    /** Входящие кадры, отброшенные как точный дубль второго брокера. */
+    val mqttInboundDuplicates: Long = 0,
     val quicConnectsOut: Long = 0,
     val quicAcceptsIn: Long = 0,
     val quicFramesOut: Long = 0,
@@ -94,6 +100,19 @@ data class PowerActivitySnapshot(
                     "MQTT_маяк=$mqttPresencePublishes · MQTT_слухи=$mqttGossipPublishes · MQTT_пересылка_исх=$mqttRelayPublishes · " +
                     "MQTT_входящие=$mqttInboundEvents · QUIC_исх_соед=$quicConnectsOut · QUIC_вх_соед=$quicAcceptsIn · " +
                     "QUIC_исх_кадров=$quicFramesOut · QUIC_вх_кадров=$quicFramesIn · QUIC_закрыто_по_простою=$quicIdleClosed",
+            )
+            // Разбивка входящих кадров по брокерам. Владелец 2026-12-25:
+            // «сначала чтобы у нас были отчёты и данные чтобы было видно где
+            // поправлять». Пока этих чисел не было, нельзя было отличить
+            // «публичный брокер возит половину трафика» от «он молтит».
+            appendLine(
+                "входящие кадры по брокерам (с запуска движка): с нашего моста=$mqttInboundRelay · " +
+                    "с публичного брокера=$mqttInboundPublic · дублей отброшено=$mqttInboundDuplicates",
+            )
+            appendLine(
+                "Наш мост идёт через Cloudflare и тратит дневной лимит запросов; публичный брокер сторонний и лимит не тратит, " +
+                    "но тратит трафик и батарею. Пока «с публичного брокера» больше нуля, часть собеседников доступна только через него, " +
+                    "и отказываться от него нельзя.",
             )
         } else {
             appendLine("радио ядра: сводка APU_POWER ещё не попала в выборку logcat (движок только запущен или в режиме зеркала).")
@@ -181,6 +200,9 @@ data class PowerActivitySnapshot(
                     mqttGossipPublishes = num("mqtt_gossip"),
                     mqttRelayPublishes = num("mqtt_relay_out"),
                     mqttInboundEvents = num("mqtt_in"),
+                    mqttInboundRelay = num("mqtt_in_relay"),
+                    mqttInboundPublic = num("mqtt_in_public"),
+                    mqttInboundDuplicates = num("mqtt_in_dup"),
                     quicConnectsOut = num("quic_conn_out"),
                     quicAcceptsIn = num("quic_conn_in"),
                     quicFramesOut = num("quic_out"),
@@ -212,6 +234,7 @@ data class PowerActivitySnapshot(
             DiagnosticOperation.PIGGYBACK_FLUSH -> "попутное_окно_15с"
             DiagnosticOperation.PIGGYBACK_TASK -> "попутная_задача"
             DiagnosticOperation.FILE_PUMP_WAIT -> "ожидание_очереди_файлов"
+            DiagnosticOperation.HELLO_SWEEP -> "обмен_ключами_файлов"
             // Своё имя у каждой задачи: общий счётчик называет пул, а не задачу.
             DiagnosticOperation.WORKER -> "фоновые_задачи"
         }

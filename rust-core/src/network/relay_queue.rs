@@ -690,7 +690,8 @@ struct QueueEntry {
     own: bool,
     /// Категория тела: переписка, сигнал транспорта или пакет передачи.
     kind: RelayPayloadKind,
-    /// Класс важности: пробуждение и адрес → личное → тревога → прочее → чужое.
+    /// Класс важности: личное → пробуждение и адрес → тревога → прочее → чужое
+    /// (владелец 2026-12-23: «личные чаты … как самые главные»).
     ///
     /// Живёт в RAM рядом с `kind` и вычисляется заново при восстановлении: ни
     /// durable-формат, ни wire от этого не меняются.
@@ -1532,7 +1533,11 @@ impl RelayQueue {
     /// брала 16 кандидатов из ОБЩЕЙ очереди и отбрасывала чужих уже после
     /// выборки: при трёх тысячах чужих записей своё почти не попадало в окно, и
     /// старейшее своё висело в очереди десятками минут. Здесь окно — только свои
-    /// записи, и первыми идут важные классы: пробуждение, личное, тревога.
+    /// записи, и первыми идут важные классы: личное, пробуждение, тревога
+    /// (владелец 2026-12-23: «Нужно чтобы личные чаты отправлялись и
+    /// принимались как самые главные»). Внутри класса — СВЕЖИЕ вперёд: то, что
+    /// человек только что написал, уходит первой же публикацией, а давний хвост
+    /// обходит кругом по курсору и под своей лестницей повторов.
     pub fn own_pending_page(&self, cursor: usize, limit: usize) -> (Vec<RelayMessage>, usize) {
         let entries = self.entries.lock().unwrap();
         let now_ms = utc_now_ms();
@@ -1543,12 +1548,12 @@ impl RelayQueue {
         own.sort_by(|a, b| {
             (
                 a.class.rank(),
-                a.message.created_at_ms,
+                std::cmp::Reverse(a.message.created_at_ms),
                 a.message.msg_id.as_str(),
             )
                 .cmp(&(
                     b.class.rank(),
-                    b.message.created_at_ms,
+                    std::cmp::Reverse(b.message.created_at_ms),
                     b.message.msg_id.as_str(),
                 ))
         });
@@ -1581,13 +1586,26 @@ impl RelayQueue {
                 counts[entry.class.rank() as usize] += 1;
             }
         }
+        // Позиция = ранг класса: массив переупорядочивается вместе с
+        // лестницей `TrafficClass` и не полагается на её старый вид.
         [
-            (TrafficClass::WakeAddress, counts[0]),
-            (TrafficClass::Personal, counts[1]),
-            (TrafficClass::Alert, counts[2]),
-            (TrafficClass::GroupOther, counts[3]),
-            (TrafficClass::Foreign, counts[4]),
+            (TrafficClass::Personal, counts[TrafficClass::Personal.rank() as usize]),
+            (TrafficClass::WakeAddress, counts[TrafficClass::WakeAddress.rank() as usize]),
+            (TrafficClass::Alert, counts[TrafficClass::Alert.rank() as usize]),
+            (TrafficClass::GroupOther, counts[TrafficClass::GroupOther.rank() as usize]),
+            (TrafficClass::Foreign, counts[TrafficClass::Foreign.rank() as usize]),
         ]
+    }
+
+    /// Класс важности своей записи — для выбора QoS публикации.
+    ///
+    /// Личное и тревога уходят QoS1 (их доставку ждёт человек), служебный
+    /// поток и повторы — QoS0, чтобы раздача чужих копий и анонсы адресов не
+    /// закрывали окно неподтверждённых публикаций (владелец 2026-12-23:
+    /// «Нужно чтобы личные чаты отправлялись и принимались как самые главные»).
+    pub fn class_of_message(&self, msg_id: &str) -> Option<TrafficClass> {
+        let entries = self.entries.lock().unwrap();
+        entries.get(msg_id).map(|entry| entry.class)
     }
 
     pub fn stats(&self) -> RelayQueueStats {
@@ -2966,13 +2984,66 @@ mod tests {
         let (page, next) = q.own_pending_page(0, 2);
         assert_eq!(page.len(), 2, "все места окна — свои");
         assert!(page.iter().all(|message| !message.msg_id.starts_with("foreign-")));
-        // Первым идёт самое важное: пробуждение и личное, а не тревога.
-        assert_eq!(page[0].msg_id, "udp-sig-1");
-        assert_eq!(page[1].msg_id, "personal-1");
+        // Первым идёт самое важное: личное (владелец 2026-12-23: «личные
+        // чаты … как самые главные»), потом пробуждение, тревога — последней.
+        assert_eq!(page[0].msg_id, "personal-1");
+        assert_eq!(page[1].msg_id, "udp-sig-1");
 
         let (rest, _) = q.own_pending_page(next, 2);
         assert_eq!(rest.len(), 1, "осталась тревога");
         assert_eq!(rest[0].msg_id, "sos1-1");
+    }
+
+    /// Свежие свои идут вперёд внутри класса: «ок» и «мои видишь?» должны
+    /// уходить первой же публикацией, а не вставать за дневным хвостом.
+    /// (владелец 2026-12-23: личное — «как самые главные», задача про то, что
+    /// новые сообщения висят часами).
+    #[test]
+    fn own_page_puts_fresh_own_messages_first_within_the_class() {
+        let q = RelayQueue::with_all_limits(500, 10_000, 100, 1_000);
+        let now = utc_now_ms();
+        for (id, age_ms) in [("old-1", 3_600_000i64), ("mid-1", 60_000), ("fresh-1", 0)] {
+            assert!(q
+                .enqueue_own(RelayMessage::new_at_ms(
+                    now - age_ms,
+                    id.into(),
+                    "pk_b".into(),
+                    "pk_origin".into(),
+                    "chat-1".into(),
+                    vec![0xAA; 50],
+                ))
+                .unwrap());
+        }
+        let (page, _) = q.own_pending_page(0, 3);
+        let order: Vec<&str> = page.iter().map(|m| m.msg_id.as_str()).collect();
+        assert_eq!(
+            order,
+            vec!["fresh-1", "mid-1", "old-1"],
+            "внутри класса свежие свои первыми"
+        );
+    }
+
+    /// Класс записи доступен публикатору: личное и тревога — QoS1, остальной
+    /// поток — QoS0.
+    #[test]
+    fn class_of_message_answers_for_own_records() {
+        let q = RelayQueue::with_all_limits(500, 10_000, 100, 1_000);
+        assert!(q.enqueue_own(own_msg("personal-1", "pk_b")).unwrap());
+        assert!(q.enqueue_own(signal_msg("udp-sig-1", "pk_b")).unwrap());
+        assert!(q.enqueue_own(alert_msg("sos1-1", "pk_b")).unwrap());
+        assert_eq!(
+            q.class_of_message("personal-1"),
+            Some(traffic_priority::TrafficClass::Personal)
+        );
+        assert_eq!(
+            q.class_of_message("udp-sig-1"),
+            Some(traffic_priority::TrafficClass::WakeAddress)
+        );
+        assert_eq!(
+            q.class_of_message("sos1-1"),
+            Some(traffic_priority::TrafficClass::Alert)
+        );
+        assert_eq!(q.class_of_message("missing"), None);
     }
 
     /// Владелец 2026-11-18: «может есть ненужные повторы, которые должны

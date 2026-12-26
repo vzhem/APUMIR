@@ -2,7 +2,7 @@
 // Neither is wired to the application or deployed. Read REMOTE_PUSH_DESIGN.md
 // before enabling; provider or storage acceptance is not message delivery.
 import { fcmConfigured, FcmV1 } from "./fcm.mjs";
-import { rateIdentity, routeFor, shardFor, validRegistration, validWake, verifyRegistration } from "./protocol.mjs";
+import { rateIdentity, routeFor, shardFor, SHARD_COUNT, validRegistration, validWake, verifyRegistration } from "./protocol.mjs";
 import { MAX_MAILBOX_BODY_BYTES, mailboxPutId, validMailboxAccess, validMailboxPut, verifyMailboxAccess } from "./mailbox-protocol.mjs";
 import { CiphertextMailbox } from "./mailbox.mjs";
 import { WakeQueue } from "./wake-queue.mjs";
@@ -102,7 +102,39 @@ export default {
         // сервисе или новый, не читая исходников.
         buckets: { registration: REG_LIMIT_PER_ADDRESS_HOUR, wake: WAKE_LIMIT_PER_ADDRESS_HOUR },
         mailbox: env.MAILBOX_ENABLED === "true",
+        // Счётчики запросов по путям — в `/health/stats` (дорого: 64 шарда,
+        // поэтому отдельным адресом, а не в каждом опросе `/health`).
+        stats: "/health/stats",
       }, configured(env) ? 200 : 503);
+    }
+    if (path === "/health/stats" && request.method === "GET") {
+      // Сколько именно запросов к Durable Objects уходит по путям (по суткам).
+      // Помогает видеть, куда уходит дневной лимит, и подтверждать экономию.
+      // Читает все шарды одним проходом; вызывать руками или из диагностики,
+      // не на каждый опрос.
+      if (!configured(env)) return json({ error: "push unavailable" }, 503);
+      try {
+        const totals = Object.create(null);
+        const byDay = Object.create(null);
+        const shards = await Promise.all(Array.from({ length: SHARD_COUNT }, (_, shard) =>
+          env.PUSH_SHARDS.get(env.PUSH_SHARDS.idFromName("apu-push-shard-v1:" + shard))
+            .fetch(new Request("https://push-internal.invalid/internal/stats", { method: "GET" }))
+            .then((response) => response.json())
+            .catch(() => null),
+        ));
+        for (const shardStats of shards) {
+          for (const [day, counts] of Object.entries((shardStats && shardStats.byDay) || {})) {
+            const dayTotals = byDay[day] || (byDay[day] = Object.create(null));
+            for (const [pathKey, count] of Object.entries(counts)) {
+              dayTotals[pathKey] = (dayTotals[pathKey] || 0) + Number(count);
+              totals[pathKey] = (totals[pathKey] || 0) + Number(count);
+            }
+          }
+        }
+        return json({ ok: true, service: "apu-push-wake", version: BUILD_VERSION, shards: SHARD_COUNT, totals, byDay });
+      } catch (_) {
+        return json({ error: "push unavailable" }, 503);
+      }
     }
     if (!configured(env)) return json({ error: "push unavailable" }, 503);
     if (request.method !== "POST" || !PATHS.includes(path)) return json({ error: "not found" }, 404);
@@ -152,6 +184,13 @@ export class PushShard {
       bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL
     )`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS push_rate_expiry ON rate_limits(expires_at)");
+    // Счётчики запросов по суткам и путям: сколько именно запросов к Durable
+    // Objects уходит (бесплатный лимит аккаунта — 100 000 в сутки). Инкремент
+    // идёт в том же запросе, что уже обрабатывается, новых обращений не добавляет.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS request_stats (
+      day TEXT NOT NULL, path TEXT NOT NULL, count INTEGER NOT NULL,
+      PRIMARY KEY (day, path)
+    )`);
     this.wakes = new WakeQueue(this);
     this.mailbox = new CiphertextMailbox(this);
   }
@@ -165,8 +204,23 @@ export class PushShard {
   cleanup(now) {
     this.sql.exec("DELETE FROM registrations WHERE rowid IN (SELECT rowid FROM registrations WHERE expires_at <= ? LIMIT 128)", now);
     this.sql.exec("DELETE FROM rate_limits WHERE rowid IN (SELECT rowid FROM rate_limits WHERE expires_at <= ? LIMIT 128)", now);
+    // Две недели счётчиков хватает, чтобы найти день всплеска; дальше не копим.
+    this.sql.exec("DELETE FROM request_stats WHERE day < ?", new Date(now - 14 * 86_400_000).toISOString().slice(0, 10));
     this.wakes.cleanup(now);
     this.mailbox.cleanup(now);
+  }
+
+  /** Счётчик запросов: тот же вызов, что уже идёт, новых обращений не добавляет. */
+  noteRequest(path) {
+    try {
+      const day = new Date().toISOString().slice(0, 10);
+      this.sql.exec(
+        "INSERT INTO request_stats(day, path, count) VALUES (?, ?, 1) ON CONFLICT(day, path) DO UPDATE SET count = count + 1",
+        day, path,
+      );
+    } catch (_) {
+      // Счётчик не должен ломать запрос.
+    }
   }
 
   consume(bucket, limit, duration, now) {
@@ -209,8 +263,22 @@ export class PushShard {
   async fetch(request) {
     if (!serviceEnabled(this.env)) return json({ error: "push unavailable" }, 503);
     const path = new URL(request.url).pathname;
+    // Внутренний адрес: агрегирующий `/health/stats` на воркере читает
+    // счётчики по всем шардам. Снаружи недоступен — воркер не пропускает
+    // GET к шардам.
+    if (request.method === "GET" && path === "/internal/stats") {
+      const rows = this.rows("SELECT day, path, count FROM request_stats");
+      const byDay = Object.create(null);
+      for (const row of rows) {
+        const day = String(row.day);
+        const counts = byDay[day] || (byDay[day] = Object.create(null));
+        counts[String(row.path)] = Number(row.count);
+      }
+      return json({ ok: true, byDay });
+    }
     if (request.method !== "POST" || !PATHS.includes(path)) return json({ error: "not found" }, 404);
     if (MAILBOX_PATHS.includes(path) && this.env.MAILBOX_ENABLED !== "true") return json({ error: "mailbox unavailable" }, 503);
+    this.noteRequest(path);
     let body;
     try { body = await readJson(request, path === "/v1/mailbox/put" ? MAX_MAILBOX_BODY_BYTES : MAX_BODY_BYTES); }
     catch (_) { return json({ error: "bad request" }, 400); }

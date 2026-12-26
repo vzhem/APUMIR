@@ -50,7 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** Краска опасного действия: тот же тон, что у ошибок в отчёте. */
-private val ApuActionDangerInk = Color(0xFFA12D3A)
+private val ApuActionDangerInk = Color(0xFFB23B32)
 
 /**
  * Кнопка-действие в стиле APU: нейтральная (стекло с золотой кромкой) или
@@ -117,7 +117,7 @@ private fun ApuTextActionFlat(
     val fill = if (danger) {
         Brush.linearGradient(listOf(Color(0xFFFDF1F2), Color(0xFFF8E4E7)))
     } else {
-        Brush.linearGradient(listOf(Color.White, Color(0xFFF1F3F7)))
+        Brush.linearGradient(listOf(Color.White, Color(0xFFF1F1F8)))
     }
     val ink = if (danger) ApuActionDangerInk else ApuBubbleAccentColor
     Row(

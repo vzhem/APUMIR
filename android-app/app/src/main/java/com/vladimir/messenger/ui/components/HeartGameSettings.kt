@@ -1,5 +1,8 @@
 package com.vladimir.messenger.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -40,11 +43,11 @@ import java.util.Date
  */
 @Composable
 private fun heartWallpaperTextColor(): Color =
-    if (LocalAppDarkTheme.current) Color(0xFFE2E9F4) else ApuBubbleTextColor
+    if (LocalAppDarkTheme.current) Color(0xFFE6E4F8) else ApuBubbleTextColor
 
 @Composable
 private fun heartWallpaperMutedColor(): Color =
-    if (LocalAppDarkTheme.current) Color(0xFFB9C6DA) else ApuBubbleMutedColor
+    if (LocalAppDarkTheme.current) Color(0xFFB7B2D8) else ApuBubbleMutedColor
 
 @Composable
 private fun heartWallpaperAccentColor(): Color =
@@ -116,7 +119,13 @@ fun HeartGameHeaderStatus(modifier: Modifier = Modifier, onClick: (() -> Unit)? 
 }
 
 @Composable
-fun HeartGameSettings(onOpenRanks: (() -> Unit)? = null) {
+fun HeartGameSettings(
+    onOpenRanks: (() -> Unit)? = null,
+    /** Перейти в личную переписку из карточки участника таблицы лидеров. */
+    onOpenChat: ((chatId: String, contactName: String, contactId: String) -> Unit)? = null,
+    /** Добавить участника в друзья из карточки (где есть навигация). */
+    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val revision by HeartGameStore.revision.collectAsStateWithLifecycle()
     val ready by com.vladimir.messenger.service.CoreStatus.ready.collectAsStateWithLifecycle()
@@ -226,11 +235,18 @@ fun HeartGameSettings(onOpenRanks: (() -> Unit)? = null) {
         }
         ApuTextAction(label = stringResource(R.string.heart_game_leaders), onClick = { showBoard = true })
     }
-    if (showBoard) HeartGameLeaderboardDialog(id) { showBoard = false }
+    if (showBoard) HeartGameLeaderboardDialog(id, onOpenChat = onOpenChat, onAddContact = onAddContact) { showBoard = false }
 }
 
 @Composable
-fun HeartGameLeaderboardDialog(id: String?, onDismiss: () -> Unit) {
+fun HeartGameLeaderboardDialog(
+    id: String?,
+    /** Перейти в личную переписку из карточки участника (где есть навигация). */
+    onOpenChat: ((chatId: String, contactName: String, contactId: String) -> Unit)? = null,
+    /** Добавить участника в друзья из карточки (где есть навигация). */
+    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
     val revision by HeartGameStore.revision.collectAsStateWithLifecycle()
     var entries by remember(id) { mutableStateOf<List<HeartGameWire.Row>>(emptyList()) }
@@ -238,10 +254,11 @@ fun HeartGameLeaderboardDialog(id: String?, onDismiss: () -> Unit) {
     var loading by remember(id) { mutableStateOf(true) }
     var failed by remember(id) { mutableStateOf(false) }
     val you = stringResource(R.string.heart_game_you)
-    val contactNames = rememberBoardContactNames(context)
+    val boardContacts = rememberBoardContacts(context)
+    var profilePeer by remember(id) { mutableStateOf<HeartGameWire.Entry?>(null) }
     // contactNames в ключах: адресная книга приходит асинхронно, и без неё
     // первая сборка таблицы показала бы короткие обозначения узлов вместо имён.
-    LaunchedEffect(id, revision, you, contactNames) {
+    LaunchedEffect(id, revision, you, boardContacts) {
         if (id == null) { loading = false; return@LaunchedEffect }
         try {
             ownKey = HeartGameStore.ownKeyId(context) ?: "local:$id"
@@ -259,7 +276,7 @@ fun HeartGameLeaderboardDialog(id: String?, onDismiss: () -> Unit) {
                     .map { entry ->
                         entry.copy(
                             name = if (entry.keyId == ownKey) you
-                            else HeartGameWire.displayName(entry, contactNames[entry.nodeId.trim().lowercase()]),
+                            else HeartGameWire.displayName(entry, boardContacts[entry.nodeId.trim().lowercase()]?.displayName?.trim()),
                         )
                     },
                 ownKey,
@@ -297,7 +314,15 @@ fun HeartGameLeaderboardDialog(id: String?, onDismiss: () -> Unit) {
                         items(rows, key = { it.first }) { (place, row) ->
                             val entry = row.entry
                             val isMe = entry.keyId == ownKey
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                // Тап по строке — профиль участника (владелец 2026-12-22:
+                                // «из этого списка тоже можно было переходить в профиль участника»).
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { profilePeer = entry },
+                            ) {
                                 Text("$place", modifier = Modifier.width(36.dp), fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.End)
                                 if (place <= 3) Icon(Icons.Default.EmojiEvents, stringResource(R.string.heart_game_place, place),
@@ -327,22 +352,132 @@ fun HeartGameLeaderboardDialog(id: String?, onDismiss: () -> Unit) {
                 }
             }
         })
+
+    // Профиль участника поверх таблицы: тап по строке списка (владелец
+    // 2026-12-22: «из этого списка тоже можно было переходить в профиль
+    // участника»).
+    profilePeer?.let { entry ->
+        HeartGamePeerProfileCard(
+            entry = entry,
+            isMe = entry.keyId == ownKey,
+            onOpenChat = onOpenChat?.let { navigate ->
+                { chatId: String, contactName: String, contactId: String ->
+                    profilePeer = null
+                    onDismiss()
+                    navigate(chatId, contactName, contactId)
+                }
+            },
+            onAddContact = onAddContact?.let { add ->
+                { peerId: String, peerName: String ->
+                    profilePeer = null
+                    onDismiss()
+                    add(peerId, peerName)
+                }
+            },
+            onDismiss = { profilePeer = null },
+        )
+    }
 }
 
 /**
- * Имена участников из адресной книги: узел -> имя.
+ * Профиль участника таблицы лидеров — открывается тапом по строке списка.
+ * Та же карточка, что из групп и переписки: сердечко профиля, копирование
+ * узла, личная переписка. Показывает то, что телефон уже знает; сеть не
+ * опрашивается.
+ */
+@Composable
+private fun HeartGamePeerProfileCard(
+    entry: HeartGameWire.Entry,
+    isMe: Boolean,
+    onOpenChat: ((chatId: String, contactName: String, contactId: String) -> Unit)?,
+    onAddContact: ((peerId: String, peerName: String) -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val peerActions: PeerContactActionsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val contactIds by peerActions.contactIds.collectAsStateWithLifecycle()
+    val hearts = remember(context) {
+        runCatching {
+            dagger.hilt.android.EntryPointAccessors.fromApplication(
+                context.applicationContext,
+                com.vladimir.messenger.MainActivityEntryPoint::class.java,
+            ).heartRepository()
+        }.getOrNull()
+    }
+    val nodeId = entry.nodeId
+    val heartCountFlow = remember(nodeId, hearts) {
+        hearts?.observeCount(nodeId) ?: kotlinx.coroutines.flow.flowOf(0)
+    }
+    val heartCount by heartCountFlow.collectAsStateWithLifecycle(initialValue = 0)
+    var heartMine by remember(nodeId) { mutableStateOf(false) }
+    LaunchedEffect(nodeId, hearts) {
+        heartMine = runCatching { hearts?.isMine(nodeId) ?: false }.getOrDefault(false)
+    }
+    PeerProfileSheet(
+        name = entry.name,
+        contactId = nodeId,
+        // Настоящее присутствие: то, что телефон знает (владелец 2026-12-22:
+        // «показывает что он в сети хотя он не в сети»).
+        isOnline = rememberPeerOnline(context, nodeId),
+        isContact = nodeId in contactIds,
+        isSelf = isMe,
+        heartCount = heartCount,
+        heartMine = heartMine,
+        onHeartClick = if (!isMe && hearts != null) {
+            {
+                scope.launch {
+                    runCatching { hearts.toggle(nodeId) }.onSuccess { heartMine = it }
+                }
+            }
+        } else {
+            null
+        },
+        // Таблица лидеров — место знакомства: писать можно и не контакту.
+        messageEnabled = true,
+        onMessage = if (!isMe && onOpenChat != null) {
+            {
+                peerActions.openChat(nodeId, entry.name) { chat ->
+                    onOpenChat(chat.id, chat.contactName, chat.contactId)
+                }
+            }
+        } else {
+            null
+        },
+        onAddContact = if (!isMe && onAddContact != null) {
+            {
+                onAddContact(nodeId, entry.name)
+            }
+        } else {
+            null
+        },
+        onCopyId = {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.grp_node), nodeId))
+            Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
+        },
+        onDismiss = onDismiss,
+    )
+}
+
+/**
+ * Контакты адресной книги по каноничному узлу (вместо прежней карты имён:
+ * карточке участника нужны и имя, и присутствие).
  *
  * В подписанной записи счёта имя приходит от клиента и может быть пустым
  * (профиль без имени, старая версия, сброс профиля). Показывать вместо него
  * слово-заглушку нельзя: это читается как ник несуществующего человека
  * (жалоба владельца 29.10.2026). Адресная книга знает настоящее имя по узлу,
  * поэтому пустое имя подменяем им, а записи-заглушки («Contact a1b2…») не
- * используем - они не лучше пустоты.
+ * используем - они не лучше пустоты. В карту попадают только контакты с
+ * настоящими именами; показ имени - через HeartGameWire.displayName.
  *
  * Сеть и ядро не нужны: читаются только контакты этого телефона.
  */
 @Composable
-private fun rememberBoardContactNames(context: android.content.Context): Map<String, String> {
+private fun rememberBoardContacts(
+    context: android.content.Context,
+): Map<String, com.vladimir.messenger.domain.model.Contact> {
     val repository = remember(context) {
         runCatching {
             dagger.hilt.android.EntryPointAccessors.fromApplication(
@@ -361,14 +496,14 @@ private fun rememberBoardContactNames(context: android.content.Context): Map<Str
         fallback
     }
     return remember(contacts, repository) {
-        val names = mutableMapOf<String, String>()
+        val byNode = mutableMapOf<String, com.vladimir.messenger.domain.model.Contact>()
         if (repository != null) {
             for (contact in contacts) {
                 if (!repository.isRealName(contact.displayName)) continue
                 val node = com.vladimir.messenger.data.rank.RankWire.canonicalNodeId(contact.id) ?: continue
-                names[node] = contact.displayName.trim()
+                byNode[node] = contact
             }
         }
-        names
+        byNode
     }
 }

@@ -478,7 +478,8 @@ object TransferDiagnostics {
             .getOrDefault(RelayStorageDiagnostics(status = "unavailable"))
         val health = runCatching { RuntimeDiagnostics.snapshot(context.applicationContext) }
             .getOrDefault(RuntimeHealthSnapshot())
-        val details = thermalCpu + ApplicationStartupDiagnostics.report() + ServiceStartupDiagnostics.report() +
+        val details = thermalCpu + ApplicationStartupDiagnostics.report() +
+            ServiceStartupDiagnostics.report(logcat.engineStartBreakdown) +
             OperationalDiagnostics.storageTrend(storage) + OperationalDiagnostics.journalReport() +
             OperationalDiagnostics.wakeReport() + com.vladimir.messenger.service.IncomingAckDeduplicator.reportLine() + "\n" +
             powerBreakdown(context.applicationContext, createdAtMs, logcat.powerActivity, health.operations) +
@@ -757,6 +758,8 @@ object TransferDiagnostics {
         val stunLastAttemptFailed: Boolean?,
         val severities: DiagnosticsLogcatLevels,
         val helperRoutes: HelperRouteDiagnostics,
+        /** Раскладка запуска ядра; читается из ПОЛНОЙ выборки журнала, не из отобранных строк. */
+        val engineStartBreakdown: EngineStartBreakdown? = null,
     ) {
         /** Журнал процесса ещё не читали или прочитать не удалось. */
         val isEmpty: Boolean
@@ -991,6 +994,7 @@ object TransferDiagnostics {
         val evictionScan = DiagnosticsPrivacy.parseRelayQueueOwnEvictions(all)
         LogcatScan(
             relayCleanup = RelayCleanupWindow.parse(all),
+            engineStartBreakdown = EngineStartBreakdown.parse(all),
             powerActivity = PowerActivitySnapshot.parseLatest(all),
             // Свежие строки важнее старых: logcat отдаёт их по времени вперёд.
             lines = DiagnosticsPrivacy.prioritizeLogcatErrors(
@@ -1083,6 +1087,12 @@ object TransferDiagnostics {
         "Relay-очередь: своих=",
         "запас своих",
         "own_capacity_evictions=",
+        // Раскладка запуска ядра по шагам. Без этой строки она писалась в
+        // logcat и тут же отбрасывалась отбором по `relevantLogWords`, поэтому
+        // владелец её в отчёте не видел. Отчёт 2026-12-25 14:12 показал
+        // `starting_engine:5556`, более ранние — 9514 и 9502; назвать виновника
+        // можно только по этой строке.
+        "ENGINE START BREAKDOWN",
         "вытеснено-своих=",
         "СВОЁ сообщение не удержано",
         "File HELLO",

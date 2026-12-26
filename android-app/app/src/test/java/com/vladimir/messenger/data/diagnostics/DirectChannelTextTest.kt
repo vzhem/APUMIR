@@ -8,13 +8,16 @@ import org.junit.Test
 
 /**
  * Разбор строки прямого канала: карточка «Сеть сообщений» должна говорить
- * словами, по какому стеку идёт канал и нужен ли обходной путь. Тест чистый
- * (без Android), поэтому его гоняет scripts/ci/check-chat-history.sh на runner.
+ * словами, работает ли канал и нужен ли обходной путь. Тест чистый (без
+ * Android), поэтому его гоняет scripts/ci/check-chat-history.sh на runner.
+ *
+ * Владелец 2026-12-22: «везде нужно скрыть ipv6» - человек не должен видеть
+ * слов об адресных стеках; разбор полей остаётся, меняются только слова.
  */
 class DirectChannelTextTest {
 
     @Test
-    fun dualStackWithIpv6PublicPathNeedsNoRelay() {
+    fun dualStackWithPublicPathNeedsNoRelay() {
         val state = requireNotNull(
             DirectChannelText.parse("DIRECT: bind=ipv6 public=ipv6 lan_v6=yes relay=not-needed"),
         )
@@ -23,7 +26,8 @@ class DirectChannelTextTest {
         val human = DirectChannelText.humanize(
             "DIRECT: bind=ipv6 public=ipv6 lan_v6=yes relay=not-needed",
         )
-        assertTrue(human.contains("IPv6 и IPv4"))
+        assertTrue(human.contains("на связи"))
+        assertTrue(human.contains("из интернета нас видно"))
         assertTrue(human.contains("обходной путь не нужен"))
     }
 
@@ -32,19 +36,19 @@ class DirectChannelTextTest {
         val human = DirectChannelText.humanize(
             "DIRECT: bind=ipv4 public=ipv4 lan_v6=no relay=fallback",
         )
-        assertTrue(human.contains("только IPv4"))
-        assertTrue(human.contains("IPv6 нет"))
+        assertTrue(human.contains("на связи"))
         assertTrue(human.contains("обходным путём"))
     }
 
     @Test
-    fun dualStackSocketWithIpv4ReflectionExplainsMismatch() {
-        // Сокет уже dual-stack, но в интернет выходим по IPv4 (CGNAT/NAT64):
-        // человек должен видеть именно это, а не «IPv6 есть» без оговорок.
+    fun dualStackSocketWithIpv4ReflectionExplainsVisibility() {
+        // Сокет dual-stack, но в интернет выходим через NAT: человеку важно
+        // только, что его видно из интернета.
         val human = DirectChannelText.humanize(
             "DIRECT: bind=ipv6 public=ipv4 lan_v6=yes relay=not-needed",
         )
-        assertTrue(human.contains("по IPv4"))
+        assertTrue(human.contains("из интернета нас видно"))
+        assertTrue(human.contains("обходной путь не нужен"))
     }
 
     @Test
@@ -58,18 +62,31 @@ class DirectChannelTextTest {
     }
 
     @Test
-    fun disabledIpv6IsSaidAsASettingNotAsAMissingNetwork() {
-        // «В сети нет IPv6» и «IPv6 выключен человеком» — разные вещи: во
-        // втором случае совет «возьмите сеть с IPv6» бессмысленный, потому
-        // что дело в настройке. Ядро говорит это полем `ipv6=off`.
-        val human = DirectChannelText.humanize(
+    fun addressStacksAreNeverShownToThePerson() {
+        // Главное правило: ни IPv6, ни IPv4 в словах не появляются ни при
+        // каком состоянии ядра - стеки скрыты из интерфейса.
+        val states = listOf(
+            "DIRECT: bind=ipv6 public=ipv6 lan_v6=yes relay=not-needed",
+            "DIRECT: bind=ipv4 public=ipv4 lan_v6=no relay=fallback",
+            "DIRECT: bind=ipv6 public=ipv4 lan_v6=yes relay=not-needed",
+            "DIRECT: bind=down public=none lan_v6=no relay=fallback",
             "DIRECT: bind=ipv6 public=ipv4 lan_v6=yes relay=not-needed ipv6=off",
+            "DIRECT: bind=ipv6 public=none lan_v6=no relay=fallback ipv6=off",
         )
-        assertTrue(human.contains("IPv6 выключен в настройках"))
-        assertFalse(human.contains("в этой сети IPv6 нет"))
+        for (raw in states) {
+            val human = DirectChannelText.humanize(raw)
+            assertFalse("$human <- $raw", human.contains("IPv6"))
+            assertFalse("$human <- $raw", human.contains("IPv4"))
+        }
+    }
+
+    @Test
+    fun killSwitchFieldIsStillParsedThoughNotShown() {
+        // Ядро шлёт `ipv6=off`; разбор поля остаётся (настройка может вернуться),
+        // но в словах его нет.
         val state = requireNotNull(DirectChannelText.parse("DIRECT: bind=ipv4 lan_v6=no ipv6=off"))
         assertFalse(state.ipv6Enabled)
-        // Строка прежнего ядра (без поля) — IPv6 считается включённым.
+        // Строка прежнего ядра (без поля) — считается включённым.
         assertTrue(requireNotNull(DirectChannelText.parse("DIRECT: bind=ipv6 lan_v6=no")).ipv6Enabled)
     }
 
