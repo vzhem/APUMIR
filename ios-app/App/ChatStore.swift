@@ -24,13 +24,23 @@ private struct PersistedState: Codable {
     var messages: [ChatMessage]
 }
 
-@MainActor
+/// Не @MainActor: CoreDriver читает контакты с фоновой очереди при старте ядра.
+/// Мутации вызываются с главного потока (UI + диспатч из CoreDriver), чтение
+/// снапшота защищено локом.
 final class ChatStore: ObservableObject {
     @Published private(set) var contacts: [ChatContact] = []
     @Published private(set) var messages: [ChatMessage] = []
 
     private let fileURL: URL
     private let saveQueue = DispatchQueue(label: "com.vladimir.apu.ios.chatstore.save")
+    private let lock = NSLock()
+
+    /// Снапшот контактов для фоновых потоков (старт ядра).
+    func contactsSnapshot() -> [ChatContact] {
+        lock.lock()
+        defer { lock.unlock() }
+        return contacts
+    }
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -48,6 +58,8 @@ final class ChatStore: ObservableObject {
 
     @discardableResult
     func addContact(id: String, name: String? = nil) -> ChatContact {
+        lock.lock()
+        defer { lock.unlock() }
         if let existing = contact(id: id) { return existing }
         let trimmed = (name ?? "").trimmingCharacters(in: .whitespaces)
         let contact = ChatContact(
@@ -61,17 +73,22 @@ final class ChatStore: ObservableObject {
     }
 
     func markReady(peerId: String) {
+        lock.lock()
+        defer { lock.unlock() }
         guard let index = contacts.firstIndex(where: { $0.id == peerId }), !contacts[index].ready else { return }
         contacts[index].ready = true
         persist()
     }
 
     func append(message: ChatMessage) {
-        guard !messages.contains(where: { $0.id == message.id }) else { return }
+        lock.lock()
+        let isDuplicate = messages.contains(where: { $0.id == message.id })
+        if !isDuplicate { messages.append(message) }
+        lock.unlock()
+        guard !isDuplicate else { return }
         if contact(id: message.peerId) == nil {
             _ = addContact(id: message.peerId)
         }
-        messages.append(message)
         persist()
     }
 

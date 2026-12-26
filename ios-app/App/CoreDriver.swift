@@ -47,7 +47,7 @@ final class CoreDriver: ObservableObject {
         defer { lock.unlock() }
         guard case .idle = state else { return }
         state = .starting
-        let initialContacts = store.contacts
+        let initialContacts = store.contactsSnapshot()
         pollQueue.async { [weak self] in self?.startEngine(initialContacts: initialContacts) }
     }
 
