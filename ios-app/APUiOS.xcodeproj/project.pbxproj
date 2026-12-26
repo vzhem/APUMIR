@@ -15,7 +15,6 @@
 		A11CE0000000000000000035 /* Views.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000025 /* Views.swift */; };
 		A11CE0000000000000000036 /* p2p_core.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000026 /* p2p_core.swift */; };
 		A11CE0000000000000000037 /* P2PCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = A11CE0000000000000000027 /* P2PCore.xcframework */; };
-		A11CE0000000000000000038 /* APUMessageWire in Frameworks */ = {isa = PBXBuildFile; productRef = A11CE0000000000000000041 /* APUMessageWire */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -36,7 +35,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				A11CE0000000000000000037 /* P2PCore.xcframework in Frameworks */,
-				A11CE0000000000000000038 /* APUMessageWire in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -90,9 +88,6 @@
 			dependencies = (
 			);
 			name = APUiOS;
-			packageProductDependencies = (
-				A11CE0000000000000000041 /* APUMessageWire */,
-			);
 			productName = APUiOS;
 			productReference = A11CE0000000000000000028 /* APUiOS.app */;
 			productType = "com.apple.product-type.application";
@@ -119,9 +114,6 @@
 				Base,
 			);
 			mainGroup = A11CE000000000000000001F;
-			packageReferences = (
-				A11CE0000000000000000040 /* XCLocalPackageReference "." */,
-			);
 			productRefGroup = A11CE000000000000000001D /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -253,19 +245,6 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCLocalPackageReference section */
-		A11CE0000000000000000040 /* XCLocalPackageReference "." */ = {
-			isa = XCLocalPackageReference;
-			relativePath = ".";
-		};
-/* End XCLocalPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		A11CE0000000000000000041 /* APUMessageWire */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = APUMessageWire;
-		};
-/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A11CE00000000000000000FF /* Project object */;
 }
