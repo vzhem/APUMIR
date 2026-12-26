@@ -2,6 +2,7 @@ package com.vladimir.messenger.data.file
 
 import android.content.Context
 import com.vladimir.messenger.data.RustBridge
+import com.vladimir.messenger.data.security.EphemeralControl
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import uniffi.p2p_core.FileTransferManifestFfi
