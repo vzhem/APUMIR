@@ -341,6 +341,8 @@ object Counters {
     const val FILE_FAILED = "file_failed"
     /** Попытки отправить фрагмент через Rust при отсутствии прямого канала, НЕ факт enqueue. */
     const val FILE_BROKER_FALLBACK_ATTEMPTS = "file_broker_fallback_attempts"
+    /** Из попыток брокера принято в custody ядра (пакет предложит брокеру круг ядра). */
+    const val FILE_BROKER_CUSTODY_ACCEPTED = "file_broker_custody_accepted"
     /** APK не имеет broker fallback для содержимого: отсутствие прямого пути. */
     const val APK_DIRECT_UNREACHABLE = "apk_direct_unreachable"
     const val NETWORK_CHANGES = "network_changes"
@@ -1207,6 +1209,7 @@ object DiagnosticsReport {
         appendLine("ошибок=${sums.failed} (за всё время работы приложения)")
         appendLine("отменено=${sums.cancelled}")
         appendLine("file_broker_fallback_attempts=${facts.counters[Counters.FILE_BROKER_FALLBACK_ATTEMPTS] ?: 0L} (сессия; не доказательство постановки в relay)")
+        appendLine("file_broker_custody_accepted=${facts.counters[Counters.FILE_BROKER_CUSTODY_ACCEPTED] ?: 0L} (сессия; ядро удерживает копию и предложит брокеру своим кругом)")
         appendLine("apk_direct_unreachable=${facts.counters[Counters.APK_DIRECT_UNREACHABLE] ?: 0L} (сессия; APK-пакет в брокер не отправлялся)")
         facts.failureCodes.forEach { failure ->
             appendLine("ошибка.${failure.code}=${failure.count} — ${TransferErrorText.explain(failure.code)}")
@@ -1254,7 +1257,7 @@ object DiagnosticsReport {
         appendLine("отказов старта ядра=${c[Counters.CORE_FAILURES] ?: 0L}")
         val known = setOf(
             Counters.FILE_STARTED_OUT, Counters.FILE_STARTED_IN, Counters.FILE_COMPLETED,
-            Counters.FILE_FAILED, Counters.FILE_BROKER_FALLBACK_ATTEMPTS,
+            Counters.FILE_FAILED, Counters.FILE_BROKER_FALLBACK_ATTEMPTS, Counters.FILE_BROKER_CUSTODY_ACCEPTED,
             Counters.APK_DIRECT_UNREACHABLE, Counters.F4_NEGOTIATED, Counters.F4_RANGES_SENT,
             Counters.F4_RANGES_RECEIVED, Counters.F4_BYTES_SENT, Counters.F4_BYTES_RECEIVED,
             Counters.F4_RANGE_FAILURES, Counters.F4_UDP_FALLBACK, Counters.NETWORK_CHANGES,

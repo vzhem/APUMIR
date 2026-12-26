@@ -399,6 +399,7 @@ class FileTransferRouter @Inject constructor(
                         OperationalDiagnostics.tracker.routeResult(recipientId, TransferRoute.BROKER, viaBroker)
                         if (viaBroker) {
                             lastDirectMode[recipientId] = "broker"
+                            TransferDiagnostics.count(Counters.FILE_BROKER_CUSTODY_ACCEPTED)
                         }
                         viaBroker
                     }
