@@ -64,3 +64,18 @@ jobs:
             ios-app/build/bindings/p2p_core.swift
           if-no-files-found: error
           retention-days: 7
+
+  ios-app:
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    needs: ios-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-core-unsigned
+          path: ios-app/build
+      - name: Build minimal iOS app for simulator (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project ios-app/APUiOS.xcodeproj -scheme APUiOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-app-build.log"
