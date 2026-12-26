@@ -29,13 +29,13 @@ final class IdentityManager {
     /// (CoreServerService: после start() и чтения node_id).
     func install(nodeId: String) throws -> Data {
         let seed = try loadOrCreate(seedStore)
-        try installIdentitySigningSeed(formatVersion: 1, legacyRoutingNodeId: nodeId, seed: [UInt8](seed))
+        try installIdentitySigningSeed(formatVersion: 1, legacyRoutingNodeId: nodeId, seed: seed)
 
         let identityBinding: Data
         if let cached = try identityBindingStore.read(), !cached.isEmpty {
             identityBinding = cached
-            guard verifyIdentitySigningBinding(binding: [UInt8](cached)),
-                  identitySigningBindingMatchesInstalled(binding: [UInt8](cached))
+            guard verifyIdentitySigningBinding(binding: cached),
+                  identitySigningBindingMatchesInstalled(binding: cached)
             else { throw IdentityError.invalidState("cached identity binding does not match installed seed") }
         } else {
             let created = try createIdentitySigningBinding(createdAtMs: Int64(Date().timeIntervalSince1970 * 1000))
@@ -43,24 +43,24 @@ final class IdentityManager {
                   verifyIdentitySigningBinding(binding: created),
                   identitySigningBindingMatchesInstalled(binding: created)
             else { throw IdentityError.invalidState("new identity binding failed verification") }
-            identityBinding = Data(created)
+            identityBinding = created
             try identityBindingStore.save(identityBinding)
         }
 
         if let cached = try exchangeBindingStore.read(), !cached.isEmpty,
-           verifyFileExchangeBinding(binding: [UInt8](cached)),
-           (try? fileExchangeBindingNodeId(binding: [UInt8](cached))) == nodeId {
+           verifyFileExchangeBinding(binding: cached),
+           (try? fileExchangeBindingNodeId(binding: cached)) == nodeId {
             exchangeBinding = cached
             return cached
         }
         let secret = try loadOrCreate(secretStore)
         let binding = try createFileExchangeBinding(
-            identityBinding: [UInt8](identityBinding),
-            x25519Secret: [UInt8](secret),
+            identityBinding: identityBinding,
+            x25519Secret: secret,
             createdAtMs: Int64(Date().timeIntervalSince1970 * 1000)
         )
         guard !binding.isEmpty else { throw IdentityError.invalidState("empty exchange binding") }
-        let data = Data(binding)
+        let data = binding
         try exchangeBindingStore.save(data)
         exchangeBinding = data
         return data

@@ -24,7 +24,7 @@ final class CoreDriver: ObservableObject {
         verify: { binding in try CryptoBridge.verifyForPins(binding: binding) }
     )
 
-    private var handle: P2PCoreHandle?
+    private var handle: P2pCoreHandle?
     private var myNodeId: String = ""
     private let pollQueue = DispatchQueue(label: "com.vladimir.apu.ios.core.poll", qos: .userInitiated)
     private var polling = false
@@ -59,7 +59,7 @@ final class CoreDriver: ObservableObject {
             // обратно, иначе create_engine без ключей даст новый node_id при каждом старте.
             // Custody пока только в памяти (durable relay DB + at-rest ключ — следующий шаг).
             let legacyPk = identity.legacyPublicKey()
-            let engine: P2PCoreHandle
+            let engine: P2pCoreHandle
             if let legacyPk {
                 engine = createEngineWithKeys(displayName: "APU iOS", publicKey: legacyPk, privateKey: legacyPk)
             } else {
