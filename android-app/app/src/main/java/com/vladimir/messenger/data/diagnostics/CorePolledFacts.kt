@@ -292,6 +292,9 @@ internal fun StringBuilder.appendExtendedCoreFacts(facts: DiagnosticsFacts) {
     )
     val readyText = if (ext.mqttFirstReadyMs < 0L) {
         "первой готовности в этом запуске ещё не было"
+    } else if (ext.mqttFirstReadyMs < 1000L) {
+        // «через 0 с» из отчёта v11.74.632 прятало разницу между 50 и 950 мс.
+        "первая готовность сессии через ${ext.mqttFirstReadyMs} мс после запуска движка"
     } else {
         "первая готовность сессии через ${ext.mqttFirstReadyMs / 1000} с после запуска движка"
     }

@@ -174,6 +174,18 @@ class CorePolledFactsTest {
         assertEquals("", silent)
     }
 
+    @Test fun firstReadyUnderOneSecondRendersMillis() {
+        // Отчёт server7 на v11.74.632: «через 0 с» — владелец не мог отличить
+        // 50 мс от 950 мс готовности быстрой сессии.
+        val line = full + extended.replace("sess=-1,", "sess=450,")
+        val ext = CoreExtendedFacts.parse(line)!!
+        assertEquals(450L, ext.mqttFirstReadyMs)
+        val text = StringBuilder().apply {
+            appendExtendedCoreFacts(facts().withCoreExtendedFacts(ext))
+        }.toString()
+        assertTrue(text.contains("первая готовность сессии через 450 мс после запуска движка"))
+    }
+
     @Test fun stunNeverOkRendersHonestly() {
         val line = full + extended.replace("stunage=25", "stunage=-1")
         val ext = CoreExtendedFacts.parse(line)!!
