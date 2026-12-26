@@ -2449,7 +2449,7 @@ mod tests {
         // личное и потерянное пробуждение — разные беды, видны по отдельности.
         let q = RelayQueue::with_all_limits(10, 10, 10, 0);
         assert!(q.enqueue_own(own_msg("o1", "pk_b")).is_err());
-        assert!(q.enqueue_own(msg("ppres-w1", "pk_b")).is_err());
+        assert!(q.enqueue_own(msg("push1-w1", "pk_b")).is_err());
         assert_eq!(q.dropped_full_own(), 2);
         assert_eq!(q.dropped_personal(), 1);
         assert_eq!(q.dropped_wake(), 1);
