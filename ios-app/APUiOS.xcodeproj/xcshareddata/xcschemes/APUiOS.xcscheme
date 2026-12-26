@@ -39,7 +39,7 @@
       ignoresPersistentStateOnLaunch = "NO"
       debugDocumentVersioning = "YES"
       debugServiceExtension = "internal"
-      allow distant debugging = "NO">
+>
       <BuildableProductRunnable
          runnableDebuggingMode = "0">
          <BuildableReference
