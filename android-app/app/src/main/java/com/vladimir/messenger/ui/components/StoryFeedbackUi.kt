@@ -7,6 +7,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -100,6 +102,7 @@ fun StoryFeedbackBar(
     onOpenPicker: () -> Unit,
     onToggleEmoji: (String) -> Unit,
     onOpenComments: () -> Unit,
+    onOpenReactors: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -121,13 +124,23 @@ fun StoryFeedbackBar(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             summary.reactions.take(MAX_VISIBLE_REACTIONS).forEach { item ->
-                StoryReactionChip(item = item, onToggle = onToggleEmoji)
+                StoryReactionChip(
+                    item = item,
+                    onToggle = onToggleEmoji,
+                    onLongPress = { onOpenReactors(item.emoji) },
+                )
             }
             if (summary.reactions.size > MAX_VISIBLE_REACTIONS) {
+                // Длинное нажатие на значок и «+N» открывают, кто отреагировал:
+                // тап по значку по-прежнему ставит/снимает свою реакцию.
                 Text(
                     "+" + (summary.reactions.size - MAX_VISIBLE_REACTIONS),
                     color = Color.White.copy(alpha = 0.85f),
                     style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .semantics { contentDescription = reactionsDescription }
+                        .clickable { onOpenReactors(null) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                 )
             }
         }
@@ -150,10 +163,12 @@ fun StoryFeedbackBar(
 }
 
 /** Значок с публичным счётчиком: подпрыгивает при появлении и при счёте. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StoryReactionChip(
     item: StoryFeedbackLedger.ReactionCount,
     onToggle: (String) -> Unit,
+    onLongPress: () -> Unit,
 ) {
     // Animatable, а не animateFloatAsState: нужен толчок «сжался - отпружинил»,
     // как у значков в переписке, а не плавный переход между двумя значениями.
@@ -192,12 +207,15 @@ private fun StoryReactionChip(
                 shape = shape,
             )
             .apuTapHaptics()
-            .clickable {
-                if (!item.mine && spot.second > 0f) {
-                    ReactionFlight.launch(item.emoji, spot.first, spot.second)
-                }
-                onToggle(item.emoji)
-            }
+            .combinedClickable(
+                onClick = {
+                    if (!item.mine && spot.second > 0f) {
+                        ReactionFlight.launch(item.emoji, spot.first, spot.second)
+                    }
+                    onToggle(item.emoji)
+                },
+                onLongClick = onLongPress,
+            )
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -371,5 +389,113 @@ private fun StoryCommentRow(comment: StoryFeedbackWire.Comment) {
                 maxLines = 1,
             )
         }
+    }
+}
+
+/**
+ * Кто отреагировал на историю: значки группами, под каждым — люди.
+ * Данные книга откликов хранит с самого начала (`Summary.actors` — «список
+ * для автора»); здесь они впервые показаны. Тап по значку в баре по-прежнему
+ * ставит/снимает реакцию, список открывается длинным нажатием на значок
+ * (только его группа) или тапом «+N» (все группы).
+ */
+@Composable
+fun StoryReactorsDialog(
+    summary: StoryFeedbackLedger.Summary,
+    focusEmoji: String?,
+    onDismiss: () -> Unit,
+) {
+    val groups = remember(summary.actors, focusEmoji) {
+        summary.reactions.mapNotNull { count ->
+            if (focusEmoji != null && count.emoji != focusEmoji) {
+                null
+            } else {
+                val rows = summary.actors.filter { it.emoji == count.emoji }
+                if (rows.isEmpty()) null else count.emoji to rows
+            }
+        }
+    }
+    ApuSettingsDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.story_reactions_who)) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (groups.isEmpty()) {
+                    Text(
+                        stringResource(R.string.story_reactions_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ApuBubbleMutedColor,
+                    )
+                } else {
+                    groups.forEach { (emoji, rows) ->
+                        Row(
+                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(emoji, fontSize = 18.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                rows.size.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ApuBubbleMutedColor,
+                            )
+                        }
+                        rows.forEach { reaction -> StoryReactorRow(reaction = reaction) }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.story_feedback_public),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ApuBubbleMutedColor,
+                )
+            }
+        },
+        confirmButton = {
+            ApuTextAction(label = stringResource(R.string.action_close), onClick = onDismiss)
+        },
+    )
+}
+
+/** Строка отреагировавшего: аватар, имя и когда поставил. */
+@Composable
+private fun StoryReactorRow(reaction: StoryFeedbackWire.Reaction) {
+    val ownId by StoryFeedbackStore.ownId.collectAsStateWithLifecycle()
+    val avatars by AvatarStore.avatars.collectAsStateWithLifecycle()
+    val mine = ownId.isNotBlank() && reaction.actorId == ownId
+    val name = when {
+        mine -> stringResource(R.string.story_you)
+        reaction.actorName.isNotBlank() -> reaction.actorName
+        else -> stringResource(R.string.story_feedback_unnamed)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (mine) {
+            MyAvatar(displayName = name, modifier = Modifier.size(32.dp), size = 32)
+        } else {
+            PeerAvatar(name, avatars[reaction.actorId], 32.dp, peerId = reaction.actorId)
+        }
+        Text(
+            name,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (mine) ApuBubbleAccentColor else ApuBubbleTextColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 10.dp),
+        )
+        Text(
+            DateUtils.getRelativeTimeSpanString(
+                reaction.atMs,
+                System.currentTimeMillis(),
+                DateUtils.MINUTE_IN_MILLIS,
+            ).toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = ApuBubbleMutedColor,
+            maxLines = 1,
+        )
     }
 }

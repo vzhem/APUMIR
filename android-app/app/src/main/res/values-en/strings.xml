@@ -2089,6 +2089,7 @@ The file is not on this phone</string>
     <string name="story_reaction_add">React to story</string>
     <string name="story_reactions_empty">No reactions yet</string>
     <string name="story_reactions_count">Reactions: %1$d</string>
+    <string name="story_reactions_who">Who reacted</string>
     <string name="story_comments">Story comments</string>
     <string name="story_comments_open">Comments</string>
     <string name="story_comments_count">Comments: %1$d</string>
