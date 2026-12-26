@@ -2830,6 +2830,7 @@ impl P2PCore {
                         &node_id,
                         now_ms,
                         &missing,
+                        false,
                     ) {
                         let _ = transport.send_blocking(&peer_id, Some(peer_addr), payload);
                     }
@@ -8690,7 +8691,7 @@ mod tests {
             (id(4), "1.1.1.1:7777".parse::<SocketAddr>().unwrap()),
         ])));
         let frames = P2PCore::plan_address_queries(&scope, &lookup, &addrs, &directory,
-            &id(1), 1_000_000, &[id(8), id(9)]);
+            &id(1), 1_000_000, &[id(8), id(9)], false);
         assert_eq!(frames.len(), 3, "not six requests for two missing targets");
         assert!(is_public_endpoint(frames[0].1));
         assert!(is_public_endpoint(frames[1].1));
