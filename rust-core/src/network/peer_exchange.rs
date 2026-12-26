@@ -836,9 +836,9 @@ impl PeerExchange {
         }
         let a = s.attempts.entry((c.from.clone(), remote)).or_default();
         a.verified_at_ms = now; a.failures = 0; a.failed_at_ms = 0;
-        s.verified += 1;
         a.retry_at_ms = now.saturating_add(if urgent { 60_000 } else { HEALTHY_REFRESH_MS });
         a.remote_bloom = c.known.clone();
+        s.verified += 1;
         if let Some(record) = s.records.get_mut(&(c.from.clone(), remote)) {
             record.locally_checked_at_ms = now;
         }

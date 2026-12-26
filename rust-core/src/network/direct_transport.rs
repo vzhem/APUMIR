@@ -884,6 +884,7 @@ async fn send_one(
     kind: JobKind,
 ) -> SendOutcome {
     let key = peer_id.as_bytes().to_vec();
+    let mut last_timed_out = false;
     for attempt in 1..=2u8 {
         let Some(acquired) = acquire(shared, &key, addr).await else {
             return SendOutcome::ConnectFailed;
@@ -900,7 +901,6 @@ async fn send_one(
             }
         };
         let mut timed_out = false;
-        let mut last_timed_out = false;
         let write = async {
             match kind {
                 JobKind::Interactive => conn.send_message(&bytes).await,
