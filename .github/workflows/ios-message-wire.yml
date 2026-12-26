@@ -80,22 +80,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Open project and list targets/schemes
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          xcodebuild -project ios-app/APUiOS.xcodeproj -list 2>&1 | tee "$RUNNER_TEMP/ios-project-list.log"
-          esc() { sed 's/%/%25/g; s/\r//g' | tr '\n' ' ' | cut -c1-4000; }
-          RUN_ID="$(gh run list --workflow 'iOS core and message wire tests' --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
-          echo "::warning title=ffi-run::$RUN_ID"
-          gh run download "$RUN_ID" -n ios-core-unsigned -D ios-app/build
-          SWIFT="ios-app/build/bindings/p2p_core.swift"
-          echo "::warning title=ffi-header::$(head -n 25 "$SWIFT" | esc)"
-          echo "::warning title=ffi-handle-type::$(grep -nE '(public )?(final )?(class|protocol) [A-Za-z]*Handle' "$SWIFT" | head -n 8 | esc)"
-          echo "::warning title=ffi-events::$(grep -nE '(struct|class) CoreEventFfi' "$SWIFT" | head -n 3 | esc)"
-          echo "::warning title=ffi-create::$(grep -n 'func createEngine' "$SWIFT" | head -n 5 | esc)"
-          echo "::warning title=ffi-methods::$(grep -nE 'func (sendMessage|pollEvent|nodeId|start|publicKey)' "$SWIFT" | head -n 14 | esc)"
-          echo "::warning title=ffi-globals::$(grep -nE 'func (initializeCore|installIdentitySigningSeed|createIdentitySigningBinding|verifyIdentitySigningBinding|identitySigningBindingMatchesInstalled|createFileExchangeBinding|verifyFileExchangeBinding|fileExchangeBindingNodeId|createFileKeyEnvelope|openFileKeyEnvelope)' "$SWIFT" | head -n 20 | esc)"
+          xcodebuild -project ios-app/APUiOS.xcodeproj -list
 
   ios-app:
     runs-on: macos-15-intel

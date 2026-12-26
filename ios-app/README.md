@@ -8,8 +8,9 @@
 `senderBinding` сам по себе не аутентифицирует отправителя. Нельзя передавать
 незашифрованные сообщения в ядро или доверять ему без проверки.
 
-В GitHub Actions есть workflow `iOS core and message wire tests`: он проверяет Swift и
-собирает неподписанный XCFramework Rust-ядра для iPhone и ARM-симулятора.
+В GitHub Actions есть workflow `iOS core and message wire tests`: он проверяет Swift,
+собирает неподписанный XCFramework Rust-ядра для iPhone и ARM-симулятора и компилирует
+приложение `APUiOS` под device SDK без подписи (линковка с ядром и `APUMessageWire`).
 Локально на Mac с Xcode 16+ запустить `cd ios-app && swift test`, затем
 `ios-app/scripts/build-core.sh` из корня репозитория (нужны Rust и iOS targets). Далее открыть `APUiOS.xcodeproj`: проект берёт `build/P2PCore.xcframework` и `build/bindings/p2p_core.swift` от скрипта (или артефакт `ios-core-unsigned` из workflow), Swift-пакет `APUMessageWire` подключается по локальной пакетной ссылке на`.`.
 XCFramework — библиотека, не устанавливаемое приложение. Проверка на устройстве,
