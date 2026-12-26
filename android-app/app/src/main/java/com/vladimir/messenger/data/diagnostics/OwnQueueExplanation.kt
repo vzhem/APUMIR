@@ -77,7 +77,7 @@ internal fun StringBuilder.appendOwnQueueWaiting(facts: DiagnosticsFacts) {
             // секундами: «86400с» владельцу ничего не говорит.
             (facts.relayQueueOwnOldestSecs?.let { " · старейшее-своё=${DiagnosticsReport.formatDuration(it * 1000L)}" } ?: "") +
             byClassReportSuffix(facts.relayQueueByClass) +
-            (if (facts.relayQueueOwn != null) " (последняя сводка logcat)" else ""),
+            (if (facts.relayQueueOwn != null) if (facts.relayQueuePolled) " (снимок ядра при снятии отчёта)" else " (последняя сводка logcat)" else ""),
     )
     ownQueueWithoutBreakdownNote(facts.relayQueueOwn, facts.relayQueueByClass)?.let { appendLine(it) }
     ownAddressOnlyNote(facts.relayQueueOwn, facts.relayQueueByClass)?.let { appendLine(it) }

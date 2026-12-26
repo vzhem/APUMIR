@@ -144,4 +144,30 @@ class OperationalHealthTest {
         // Метрики печатаются в нижнем регистре: router_failed=2
         assertTrue(tracker.snapshot().render().contains("router_failed=2"))
     }
+
+    @Test fun goodputListenerReceivesComputedBpsOnly() {
+        val seen = mutableListOf<Pair<Boolean, Long>>()
+        val tracker = OperationalHealthTracker({ 0L }) { incoming, bps -> seen += incoming to bps }
+        tracker.fileComplete(true, 10_000, 2_000)
+        tracker.fileComplete(false, 10_000, 0)
+        assertEquals(listOf(true to 5_000L), seen)
+    }
+
+    @Test fun previousProcessGoodputIsLabeledAndNeverOverridesCurrent() {
+        val tracker = OperationalHealthTracker { 0L }
+        val empty = tracker.snapshot().withPreviousGoodput(
+            incoming = 123L to 1_000L,
+            outgoing = 456L to 1_000L,
+            nowEpochMs = 61_000L,
+        )
+        val rendered = empty.render()
+        assertTrue(rendered.contains("goodput прошлого процесса (входящие): 123 bps"))
+        assertTrue(rendered.contains("goodput прошлого процесса (исходящие): 456 bps"))
+        assertTrue(rendered.contains("file_last_confirmed_goodput_in_bps=-1"))
+
+        tracker.fileComplete(true, 10_000, 2_000)
+        val current = tracker.snapshot().withPreviousGoodput(123L to 1_000L, null, 61_000L)
+        assertEquals(5_000L, current.lastFileGoodputInBps)
+        assertFalse(current.render().contains("goodput прошлого процесса (входящие)"))
+    }
 }

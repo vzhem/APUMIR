@@ -164,10 +164,7 @@ data class DiagnosticsFacts(
      * потеря происходит у нас, а не в сети.
      */
     val coreMessageSignals: Long = 0L,
-    /**
-     * Сколько раз пересылка отбросила пакет: очередь получателя переполнена.
-     * Это пакеты для ДРУГИХ узлов — телефон-хранитель не успевает их раздать.
-     */
+    /** Отбросы пересылки по полной очереди: пакеты для ДРУГИХ узлов. Источник — `relayQueueFullCumulative`. */
     val relayQueueFull: Long = 0L,
     /**
      * Сколько СВОИХ сообщений ждёт получателя в очереди ядра (null — ядро
@@ -178,10 +175,8 @@ data class DiagnosticsFacts(
     /** Сколько ЧУЖИХ сообщений (пересылка для других узлов) лежит в очереди. */
     val relayQueueForeign: Long? = null,
     /**
-     * Отдельный счётчик собственных служебных сигналов и файловых пакетов.
-     * В актуальном ядре они не входят в «своё» и не занимают его резерв;
-     * число в отчёте берётся из последней доступной сводки logcat и может
-     * устареть, когда очередь опустела.
+     * Свои служебные сигналы и пакеты передачи (в «своё» не входят).
+     * Источник — сводка ядра: опрос при снятии отчёта или последняя logcat.
      */
     val relayQueueOwnSignals: Long? = null,
     /** Сколько получателей занято в последней сводке очереди ядра. */
@@ -200,6 +195,12 @@ data class DiagnosticsFacts(
     val relayQueueOwnEvictions: Long = 0L,
     val relayQueueOwnDrained: Long? = null,
     val relayQueueOwnEvictionsAreCumulative: Boolean = false,
+    /** Факты очереди сняты опросом ядра сейчас, а не из выборки logcat. */
+    val relayQueuePolled: Boolean = false,
+    /** relayQueueFull — кумулятивный счётчик ядра с запуска, не счёт по logcat. */
+    val relayQueueFullCumulative: Boolean = false,
+    /** СВОИ пакеты, отклонённые из-за полного резерва (кумулятивно, опрос ядра). */
+    val relayQueueDroppedOwnFull: Long = 0L,
     /** Расхождений ключа обмена поймано на HELLO; null — таких не было. */
     val helloKeyMismatch: Long? = null,
     /** Расхождений поймано на ключе из вскрытого сообщения; null — не было. */
@@ -912,7 +913,7 @@ object DiagnosticsReport {
                     "само по себе не доказывает потерю; отдельная durable/outbox-копия остаётся, если запись прошла")
             }
             if (facts.relayQueueFull > 0L) {
-                append(" · в выборке logcat было отказов чужой пересылки из-за лимита: ${facts.relayQueueFull}")
+                append(if (facts.relayQueueFullCumulative) " · отказов чужой пересылки из-за лимита за запуск движка: ${facts.relayQueueFull}" else " · в выборке logcat было отказов чужой пересылки из-за лимита: ${facts.relayQueueFull}")
             }
         }
         val notes = buildString {
@@ -1129,18 +1130,18 @@ object DiagnosticsReport {
             "ядро передало сигналов=${facts.coreMessageSignals} " +
                 "(по журналу процесса; включает и служебные)",
         )
-        appendLine("пересылка: отброшено из-за полной очереди=${facts.relayQueueFull} (в ограниченной выборке logcat)")
+        appendLine("пересылка: отброшено из-за полной очереди=${facts.relayQueueFull} " + if (facts.relayQueueFullCumulative) "(кумулятивно с запуска движка, счётчик ядра; своих отброшено=${facts.relayQueueDroppedOwnFull})" else "(в ограниченной выборке logcat)")
         appendOwnQueueWaiting(facts)
         appendOwnQueueDrain(facts)
         appendLine(
             "очередь ядра: чужая пересылка=" +
                 (facts.relayQueueForeign?.toString() ?: "нет данных") +
-                (if (facts.relayQueueForeign != null) " (последняя сводка logcat)" else ""),
+                (if (facts.relayQueueForeign != null) if (facts.relayQueuePolled) " (снимок ядра при снятии отчёта)" else " (последняя сводка logcat)" else ""),
         )
         appendLine(
             "очередь ядра: получателей=" +
                 (facts.relayQueueRecipients?.toString() ?: "нет данных") +
-                (if (facts.relayQueueRecipients != null) " (последняя сводка logcat)" else ""),
+                (if (facts.relayQueueRecipients != null) if (facts.relayQueuePolled) " (снимок ядра при снятии отчёта)" else " (последняя сводка logcat)" else ""),
         )
         val ownEvictionsSource = if (facts.relayQueueOwnEvictionsAreCumulative) {
             "с запуска ядра"

@@ -2717,6 +2717,17 @@ impl P2PCore {
                 };
                 let now_ms = crate::storage::models::now_ms();
 
+                // Таймерный сброс APU_POWER (диаг 2026-12-26, п. D): раз в
+                // минуту, чтобы сводка была в журнале и в коротких сессиях,
+                // даже если MQTT-цикл не дошёл до своей минутной сводки.
+                if ticks % 12 == 0 {
+                    tracing::info!(
+                        "{}",
+                        super::outgoing_activity::POWER_COUNTERS
+                            .summary_line(outgoing_activity.is_active(now_ms))
+                    );
+                }
+
                 // K4-2: ответы на чужие вопросы «где узел …?» уходят всегда,
                 // в том числе в маленькой сети: адрес находится без брокера.
                 // Кладёт их в очередь приёмник кадров, отправляет - этот поток.
@@ -4984,7 +4995,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                             .join(", ");
                         match stats.own_oldest_age_ms {
                             Some(age_ms) => tracing::info!(
-                                "Relay-очередь: своих={} сигналов={} чужих={} всего={} получателей={} снято-по-ACK={} склеено={} вытеснено-своих={} предел-своих={} старейшее-своё={} по-важности=[{}]",
+                                "Relay-очередь: своих={} сигналов={} чужих={} всего={} получателей={} снято-по-ACK={} склеено={} вытеснено-своих={} предел-своих={} старейшее-своё={} по-важности=[{}] отброшено-своих={} отброшено-чужих={}",
                                 stats.own,
                                 stats.own_transients,
                                 stats.foreign,
@@ -4995,10 +5006,12 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 stats.own_capacity_evictions,
                                 stats.own_limit,
                                 age_ms / 1000,
-                                class_text
+                                class_text,
+                                stats.dropped_full_own,
+                                stats.dropped_full_foreign
                             ),
                             None => tracing::info!(
-                                "Relay-очередь: своих={} сигналов={} чужих={} всего={} получателей={} снято-по-ACK={} склеено={} вытеснено-своих={} предел-своих={} старейшее-своё=нет по-важности=[{}]",
+                                "Relay-очередь: своих={} сигналов={} чужих={} всего={} получателей={} снято-по-ACK={} склеено={} вытеснено-своих={} предел-своих={} старейшее-своё=нет по-важности=[{}] отброшено-своих={} отброшено-чужих={}",
                                 stats.own,
                                 stats.own_transients,
                                 stats.foreign,
@@ -5008,7 +5021,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                 q.own_coalesced(),
                                 stats.own_capacity_evictions,
                                 stats.own_limit,
-                                class_text
+                                class_text,
+                                stats.dropped_full_own,
+                                stats.dropped_full_foreign
                             ),
                         }
                     }
@@ -5822,13 +5837,66 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
         // Kill-switch IPv6: без этого поля карточка не отличит «в сети нет
         // IPv6» от «IPv6 выключен в настройках» — а это разные советы человеку.
         let ipv6_switch = if crate::network::dual_stack::ipv6_enabled() { "on" } else { "off" };
+        // Диагностический хвост для отчёта «Логи» (аудит логов 2026-12-26,
+        // пп. A/B/D): глубина relay-очереди, кумулятивные отбросы по лимитам,
+        // разбивка своих по классам и счётчики радио. Карточка лишние токены
+        // игнорирует; очередь читает только диагностика. Очереди нет (движок
+        // не поднят) — токенов нет, и Kotlin честно падает обратно на logcat.
+        // relayq=свои,сигналы,чужие,всего,получатели,вытеснения,предел,старейшее-с;
+        // clsp/clsw/clsa/clsg — личное/пробуждение/тревога/прочее;
+        // pwr — счётчики APU_POWER в том же порядке, что summary_line.
+        let queue_facts = self.relay_queue.as_ref().map(|q| {
+            let s = q.stats();
+            let by_class = q.counts_by_class();
+            format!(
+                " relayq={},{},{},{},{},{},{},{} dropf={} dropo={} clsp={} clsw={} clsa={} clsg={}",
+                s.own,
+                s.own_transients,
+                s.foreign,
+                s.total,
+                s.recipients,
+                s.own_capacity_evictions,
+                s.own_limit,
+                s.own_oldest_age_ms.map_or(-1, |ms| ms / 1000),
+                s.dropped_full_foreign,
+                s.dropped_full_own,
+                by_class[0].1,
+                by_class[1].1,
+                by_class[2].1,
+                by_class[3].1,
+            )
+        }).unwrap_or_default();
+        let p = &super::outgoing_activity::POWER_COUNTERS;
+        let power_facts = format!(
+            " pwr={},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            p.piggyback_windows.load(std::sync::atomic::Ordering::Relaxed),
+            p.stun_probes.load(std::sync::atomic::Ordering::Relaxed),
+            p.mdns_scans.load(std::sync::atomic::Ordering::Relaxed),
+            p.mdns_publishes.load(std::sync::atomic::Ordering::Relaxed),
+            p.pex_rounds.load(std::sync::atomic::Ordering::Relaxed),
+            p.direct_presence_rounds.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_presence_publishes.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_gossip_publishes.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_relay_publishes.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_inbound_events.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_inbound_relay.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_inbound_public.load(std::sync::atomic::Ordering::Relaxed),
+            p.mqtt_inbound_duplicates.load(std::sync::atomic::Ordering::Relaxed),
+            p.quic_connects_out.load(std::sync::atomic::Ordering::Relaxed),
+            p.quic_accepts_in.load(std::sync::atomic::Ordering::Relaxed),
+            p.quic_frames_out.load(std::sync::atomic::Ordering::Relaxed),
+            p.quic_frames_in.load(std::sync::atomic::Ordering::Relaxed),
+            p.quic_idle_closed.load(std::sync::atomic::Ordering::Relaxed),
+        );
         format!(
-            "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}",
+            "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}{}{}",
             bind_stack,
             public_stack,
             if local_has_ipv6 { "yes" } else { "no" },
             relay,
-            ipv6_switch
+            ipv6_switch,
+            queue_facts,
+            power_facts,
         )
     }
 
