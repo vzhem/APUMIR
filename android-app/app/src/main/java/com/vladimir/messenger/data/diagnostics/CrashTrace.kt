@@ -69,7 +69,11 @@ object CrashTrace {
     fun report(context: Context): String {
         val file = File(context.applicationContext.filesDir, FILE_NAME)
         val text = runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull()
-        if (text.isNullOrBlank()) return ""
+        // Причина завершения прошлого процесса — даже без падения: на
+        // агрессивных оболочках (CUBOT/DuraSpeed) процесс убивают пачками,
+        // и без этой строки непонятно, краш это, ANR или внешнее убийство.
+        val exitLine = lastExitLine(context)
+        if (text.isNullOrBlank()) return if (exitLine.isEmpty()) "" else "$exitLine\n"
         val body = text.lineSequence()
             .map { DiagnosticsPrivacy.clipLogcatLine(DiagnosticsPrivacy.redact(it)) }
             .take(REPORT_LINES)
@@ -79,7 +83,36 @@ object CrashTrace {
                 .format(java.util.Date(file.lastModified()))
         }.getOrNull()
         val header = if (stamp.isNullOrBlank()) REPORT_HEADER else "$REPORT_HEADER (след от $stamp)"
-        return header + "\n" + body + "\n"
+        return header + "\n" + body + (if (exitLine.isEmpty()) "" else "\n$exitLine") + "\n"
+    }
+
+    /** Последняя запись истории выходов Android: категория причины и давность, без деталей. */
+    private fun lastExitLine(context: Context): String {
+        if (Build.VERSION.SDK_INT < 30) return ""
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return ""
+        val exit = runCatching {
+            manager.getHistoricalProcessExitReasons(context.packageName, 0, 8)
+                .maxByOrNull { it.timestamp }
+        }.getOrNull() ?: return ""
+        val label = when (exit.reason) {
+            ApplicationExitInfo.REASON_EXIT_SELF -> "завершён самим приложением"
+            ApplicationExitInfo.REASON_SIGNALED -> "убит системой (сигнал)"
+            ApplicationExitInfo.REASON_LOW_MEMORY -> "нехватка памяти"
+            ApplicationExitInfo.REASON_CRASH -> "падение (crash)"
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "падение native-кода"
+            ApplicationExitInfo.REASON_ANR -> "ANR (не отвечал)"
+            ApplicationExitInfo.REASON_USER_REQUESTED -> "остановлен пользователем"
+            ApplicationExitInfo.REASON_USER_STOPPED -> "остановлен пользователем"
+            ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "умер зависимый процесс"
+            else -> "причина ${exit.reason}"
+        }
+        val agoMs = (System.currentTimeMillis() - exit.timestamp).coerceAtLeast(0L)
+        val agoText = when {
+            agoMs < 60_000L -> "${agoMs / 1000} с назад"
+            agoMs < 3_600_000L -> "${agoMs / 60_000} мин назад"
+            else -> "${agoMs / 3_600_000} ч назад"
+        }
+        return "прошлый выход процесса: $label ($agoText)"
     }
 
     private fun write(context: Context, text: String) {

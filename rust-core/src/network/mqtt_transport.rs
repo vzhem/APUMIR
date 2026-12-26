@@ -1833,6 +1833,9 @@ impl MqttTransport {
                             }
                         }
                         Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                            crate::engine::outgoing_activity::POWER_COUNTERS
+                                .mqtt_connacks
+                                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             reconnect_backoff_secs = 1;
                             has_connected_once = true;
                             let connection_token = secondary_connection.connected();
@@ -2107,6 +2110,9 @@ impl MqttTransport {
                         }
                     }
                     Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .mqtt_connacks
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         reconnect_backoff_secs = 1;
                         MQTT_POLL_ERROR_STREAK.store(0, Ordering::Relaxed);
                         if MQTT_WSS_ACTIVE.load(Ordering::Relaxed) {

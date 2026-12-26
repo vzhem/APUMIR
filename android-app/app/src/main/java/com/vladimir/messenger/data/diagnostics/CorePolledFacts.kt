@@ -182,6 +182,17 @@ data class CoreExtendedFacts(
     /** Секунды с последнего успеха STUN; -1 — успеха ещё не было. */
     val stunAgeSecs: Long,
     val stunDueSecs: Long,
+    /** Мс от старта цикла сессии до первой готовой сессии; -1 — ещё не была готова. */
+    val mqttFirstReadyMs: Long,
+    /** Всего ConnAck обоих брокеров с запуска движка (флап без рестартов виден здесь). */
+    val mqttConnacks: Long,
+    /** Остаток swarm-окна в секундах на момент снимка (0 — окно закрыто). */
+    val swarmWindowRemainingSecs: Long,
+    /** Раундов PEX с подавленными публичными пробами при мёртвом UDP. */
+    val pexSuppressedRounds: Long,
+    /** Записей relay-очереди восстановлено при старте и время восстановления, мс. */
+    val queueRestoreCount: Long,
+    val queueRestoreMs: Long,
 ) {
     companion object {
         private fun nums(status: String, token: String, count: Int): List<Long>? {
@@ -206,6 +217,7 @@ data class CoreExtendedFacts(
             val pubchg = one(directStatus, "pubchg") ?: return null
             val stunAge = one(directStatus, "stunage") ?: return null
             val stunDue = one(directStatus, "stundue") ?: return null
+            val sess = nums(directStatus, "sess", 6) ?: return null
             return CoreExtendedFacts(
                 quicFailQueue = qfail[0],
                 quicFailConnect = qfail[1],
@@ -232,6 +244,12 @@ data class CoreExtendedFacts(
                 publicAddrChanges = pubchg,
                 stunAgeSecs = stunAge,
                 stunDueSecs = stunDue,
+                mqttFirstReadyMs = sess[0],
+                mqttConnacks = sess[1],
+                swarmWindowRemainingSecs = sess[2],
+                pexSuppressedRounds = sess[3],
+                queueRestoreCount = sess[4],
+                queueRestoreMs = sess[5],
             )
         }
     }
@@ -271,6 +289,21 @@ internal fun StringBuilder.appendExtendedCoreFacts(facts: DiagnosticsFacts) {
     appendLine(
         "presence по версиям (события с запуска): текущая=${ext.presenceCurrentVersion} старая-в-допуске=${ext.presenceOldVersion} " +
             "отброшено как слишком старые=${ext.presenceRejectedVersion}",
+    )
+    val readyText = if (ext.mqttFirstReadyMs < 0L) {
+        "первой готовности в этом запуске ещё не было"
+    } else {
+        "первая готовность сессии через ${ext.mqttFirstReadyMs / 1000} с после запуска движка"
+    }
+    val windowText = if (ext.swarmWindowRemainingSecs > 0L) {
+        "осталось ${ext.swarmWindowRemainingSecs} с"
+    } else {
+        "закрыто (трафик через брокер разрешён)"
+    }
+    appendLine("MQTT старт: $readyText; ConnAck всего=${ext.mqttConnacks}; окно прямого поиска: $windowText")
+    appendLine(
+        "стартовая уборка: PEX по публичным адресам подавлено раундов=${ext.pexSuppressedRounds} " +
+            "(признак мёртвого UDP); очередь восстановлена при старте: записей=${ext.queueRestoreCount} за ${ext.queueRestoreMs} мс",
     )
     val stunText = if (ext.stunAgeSecs < 0L) {
         "успешного STUN ещё не было"

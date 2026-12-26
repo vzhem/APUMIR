@@ -66,6 +66,21 @@ pub struct NativePowerCounters {
     pub mqtt_restart_probe_stopped: AtomicU64,
     /// Осознанные пересоздания: смена брокера в настройках / rebuild пути.
     pub mqtt_restart_planned: AtomicU64,
+    /// Сколько мс прошло от старта цикла сессии до ПЕРВОЙ готовой сессии
+    /// (-1 — ещё не была готова). Это длительность жёлтой плашки
+    /// «Подключение...» при входе — мерится, а не гадается (диаг 2026-12-26).
+    pub mqtt_first_ready_ms: AtomicI64,
+    /// Всего ConnAck обоих брокеров с запуска движка: каждое внутреннее
+    /// переподключение rumqttc даёт ConnAck без рестарта сессии — флап
+    /// связи виден только здесь.
+    pub mqtt_connacks: AtomicU64,
+    /// Раундов PEX, в которых пробы по публичным адресам были подавлены
+    /// из-за признаков мёртвого UDP (нет STUN и нет ни одного подключения).
+    pub pex_public_suppressed_rounds: AtomicU64,
+    /// Сколько записей relay-очереди восстановлено из durable при старте
+    /// и сколько это заняло (опросный снимок `sess=`).
+    pub queue_restore_count: AtomicU64,
+    pub queue_restore_ms: AtomicU64,
 }
 
 impl NativePowerCounters {
@@ -103,6 +118,11 @@ impl NativePowerCounters {
             mqtt_restart_task_finished: AtomicU64::new(0),
             mqtt_restart_probe_stopped: AtomicU64::new(0),
             mqtt_restart_planned: AtomicU64::new(0),
+            mqtt_first_ready_ms: AtomicI64::new(-1),
+            mqtt_connacks: AtomicU64::new(0),
+            pex_public_suppressed_rounds: AtomicU64::new(0),
+            queue_restore_count: AtomicU64::new(0),
+            queue_restore_ms: AtomicU64::new(0),
         }
     }
 

@@ -253,6 +253,7 @@ fn restore_relay_custody(
     };
 
     let now_ms = crate::network::relay_queue::utc_now_ms();
+    let restore_started = std::time::Instant::now();
 
     match custody.store.purge_expired_encrypted(now_ms) {
         Ok((0, 0)) => {}
@@ -375,6 +376,14 @@ fn restore_relay_custody(
                 restored - own_restored,
                 queue.stats().own_capacity_evictions
             );
+            {
+                let counters = &super::outgoing_activity::POWER_COUNTERS;
+                counters.queue_restore_count.store(restored as u64, std::sync::atomic::Ordering::Relaxed);
+                counters.queue_restore_ms.store(
+                    restore_started.elapsed().as_millis() as u64,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+            }
             if transient_dropped > 0 {
                 // Отдельной строкой: это не «потеря», а уборка служебного хлама,
                 // накопленного прошлыми сборками (сигналы и пакеты передачи
@@ -2541,6 +2550,7 @@ impl P2PCore {
         // Let ordinary fresh-address discovery run first. This does not wake the
         // phone solely to scan: the task exists only while the engine is active.
         let mut history_at = started_ms.saturating_add(60_000);
+        let mut public_suppressed_until_ms: i64 = 0;
         loop {
             let now = crate::storage::models::now_ms();
             // Sample reachability even on a quiet tick: a directory entry or
@@ -2579,6 +2589,33 @@ impl P2PCore {
                     .map(|(_, at)| *at).unwrap_or(0);
                 directory.needs_lookup(id, addr, learned, now)
             }).collect();
+            // Мёртвый UDP (VPN/строгий NAT): STUN ни разу не ответил и ни
+            // одно исходящее соединение не открылось, а PEX всё равно долбит
+            // публичные адреса таймаутами по 4 с (server7 2026-12-26: 117
+            // отказов подключения за 2 мин 45 с). Публичные пробы подавляем
+            // на 10 минут; LAN/private не трогаем. По истечении срока — один
+            // тестовый раунд, потом подавление продлевается, пока мёртво.
+            let counters = &super::outgoing_activity::POWER_COUNTERS;
+            let udp_dead = outgoing_activity.last_stun_ok_ms() <= 0
+                && counters.quic_connects_out.load(std::sync::atomic::Ordering::Relaxed) == 0
+                && counters.quic_fail_connect.load(std::sync::atomic::Ordering::Relaxed) >= 12;
+            let suppress_public = if !udp_dead {
+                public_suppressed_until_ms = 0;
+                false
+            } else if now < public_suppressed_until_ms {
+                true
+            } else if public_suppressed_until_ms != 0 {
+                public_suppressed_until_ms = now.saturating_add(600_000);
+                tracing::info!("PEX: public-endpoint retest round after suppression window");
+                false
+            } else {
+                public_suppressed_until_ms = now.saturating_add(600_000);
+                tracing::info!("PEX: public endpoints unreachable (no STUN success, no connects); suppressing public probes for 10 min");
+                true
+            };
+            if suppress_public {
+                counters.pex_public_suppressed_rounds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             if directory.due(now) {
                 let mut candidates: Vec<DiscoveryCandidate> = addresses.iter().filter_map(|(key, addr)| {
                     let id = key.strip_suffix("_public").unwrap_or(key);
@@ -2587,6 +2624,9 @@ impl P2PCore {
                         learned_at_ms: observations.get(key).map(|(_, at)| *at).unwrap_or(0), live_connection: false })
                 }).collect();
                 candidates.sort_by_key(|c| directory.priority(c, now));
+                if suppress_public {
+                    candidates.retain(|c| !is_public_endpoint(c.endpoint));
+                }
                 // Pooled connections cost no network request to check. Limit the local checks too.
                 for candidate in candidates.iter_mut().take(32) {
                     candidate.live_connection = transport.has_connection(&candidate.node_id).await;
@@ -2617,7 +2657,8 @@ impl P2PCore {
                         let pins: HashMap<String, [u8; 32]> = own.iter().filter_map(|id|
                             directory.pinned_key(id).map(|key| (id.clone(), key))).collect();
                         if let Some((id, endpoint)) = Self::idle_history_candidate(&book, &pins, &addresses, now) {
-                            if book.claim_history_probe(&id, endpoint, now) {
+                            if !(suppress_public && is_public_endpoint(endpoint))
+                                && book.claim_history_probe(&id, endpoint, now) {
                                 history_at = now.saturating_add(crate::resilience::address_book::HISTORY_PROBE_INTERVAL_MS);
                                 let own_addr = *public_addr.lock().unwrap();
                                 if let Some(request) = directory.probe(&identity, own_addr, &id, endpoint, now) {
@@ -2643,7 +2684,7 @@ impl P2PCore {
             if now >= legacy_at {
                 legacy_at = now.saturating_add(60_000);
                 for (peer, addr, bytes) in Self::plan_address_queries(
-                    &scope, &lookup, &addrs, &directory, &our_id, now, &wanted,
+                    &scope, &lookup, &addrs, &directory, &our_id, now, &wanted, suppress_public,
                 ) {
                     let transport = transport.clone();
                     tokio::spawn(async move { let _ = transport.send(&peer, Some(addr), bytes).await; });
@@ -2658,7 +2699,7 @@ impl P2PCore {
     fn plan_address_queries(
         _scope: &Arc<PresenceScope>, lookup: &Arc<AddressLookup>,
         peer_addrs: &Arc<Mutex<HashMap<String, SocketAddr>>>, directory: &Arc<PeerExchange>,
-        our_id: &str, now_ms: i64, missing: &[String],
+        our_id: &str, now_ms: i64, missing: &[String], suppress_public: bool,
     ) -> Vec<(String, SocketAddr, Vec<u8>)> {
         if missing.is_empty() { return Vec::new(); }
         let mut ask_peers: Vec<DiscoveryCandidate> = peer_addrs.lock().unwrap().iter()
@@ -2666,6 +2707,9 @@ impl P2PCore {
             .map(|(id, addr)| DiscoveryCandidate { node_id: id.clone(), endpoint: *addr,
                 learned_at_ms: 0, live_connection: false }).collect();
         ask_peers.sort_by_key(|candidate| directory.priority(candidate, now_ms));
+        if suppress_public {
+            ask_peers.retain(|c| !is_public_endpoint(c.endpoint));
+        }
         ask_peers.truncate(MAX_ASK_PEERS);
         if ask_peers.is_empty() { return Vec::new(); }
         let Some(target_id) = missing.iter().find(|id| lookup.should_ask(id, now_ms)) else { return Vec::new(); };
@@ -3139,10 +3183,15 @@ impl P2PCore {
             MQTT_LOSS_INTOLERANT_INBOX_CAPACITY,
         ));
 
-        // Give saved addresses, mDNS and signed PEX their first bounded turn.
-        // This check precedes *all* MQTT probes, including WSS/own broker.
-        if !Self::await_transport_fallback(&policy, &outbound_rx).await { return; }
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        // Быстрая сессия при входе (2026-12-26, server7: «долго висит
+        // табличка Подключение...»): сессия брокера поднимается сразу, и
+        // жёлтая плашка гаснет за секунды. Swarm-окно по-прежнему гейтит
+        // ТРАФИК (presence-публикации, STUN, исходящие через брокер), но не
+        // само подключение: раньше телефон честно показывал «Подключение...»
+        // минимум 23 с на каждый вход — хотя после окна сессия всё равно
+        // поднималась, и экономии в этом не было.
+        if outbound_rx.is_closed() { return; }
+        let session_loop_started_ms = crate::storage::models::now_ms();
 
         let addr_str = {
             let pa = public_addr.lock().unwrap();
@@ -3161,7 +3210,7 @@ impl P2PCore {
         let mut session_start_attempt = 1u64;
 
         let mut transport = loop {
-            if !Self::await_transport_fallback(&policy, &outbound_rx).await { return; }
+            if outbound_rx.is_closed() { return; }
             match Self::connect_ready_mqtt_session(
                 &node_id,
                 &display_name,
@@ -3175,6 +3224,19 @@ impl P2PCore {
                         session_generation,
                         session_start_attempt
                     );
+                    {
+                        // Длительность жёлтой плашки при входе — факт ядра
+                        // (опросный токен sess=), а не догадка по logcat.
+                        let counters = &super::outgoing_activity::POWER_COUNTERS;
+                        let ready_after = crate::storage::models::now_ms()
+                            .saturating_sub(session_loop_started_ms)
+                            .max(0);
+                        let _ = counters.mqtt_first_ready_ms.compare_exchange(
+                            -1, ready_after,
+                            std::sync::atomic::Ordering::Relaxed,
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
+                    }
                     // Честное состояние связи для интерфейса. До этой правки
                     // «подключено» ставил только прямой подписанный сосед или
                     // чужой presence - и телефон, который прекрасно принимал
@@ -3224,10 +3286,15 @@ impl P2PCore {
         };
 
         session_restart_backoff_secs = 1;
+        // Сессия поднялась быстро и могла не дождаться конца swarm-окна:
+        // анонс в этом поколении ещё не выполнен — голова цикла сделает его
+        // ровно один раз, когда окно закроется.
+        let mut announced_in_generation = false;
         if policy.transport_fallback_allowed(crate::storage::models::now_ms()) {
             Self::announce_mqtt_session(
                 &transport, &display_name, addr_str.as_deref(), is_relay, session_generation,
             ).await;
+            announced_in_generation = true;
         }
 
         // Message and command bursts must not accelerate public presence or
@@ -3378,11 +3445,28 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     ),
                 }
             }
-            if !policy.transport_fallback_allowed(crate::storage::models::now_ms()) {
+            if !announced_in_generation
+                && policy.transport_fallback_allowed(crate::storage::models::now_ms())
+            {
+                let addr_now = {
+                    let pa = public_addr.lock().unwrap();
+                    pa.map(|a| a.to_string())
+                };
+                Self::announce_mqtt_session(
+                    &transport, &display_name, addr_now.as_deref(), addr_now.is_some(), session_generation,
+                ).await;
+                announced_in_generation = true;
+            }
+            if announced_in_generation
+                && !policy.transport_fallback_allowed(crate::storage::models::now_ms())
+            {
                 // A network reset or the bounded direct-search window is active.
                 // Dropping MqttTransport aborts both broker eventloops and
                 // closes the subscriptions, not just publishes; it is resumed
                 // after the bounded window, regardless of live direct peers.
+                // Начальное окно до первого анонса свежую сессию НЕ сбрасывает
+                // (быстрая сессия 2026-12-26): иначе поднятая за секунды сессия
+                // тут же рвалась бы из-за того же окна, от которого ушли.
                 drop(transport);
                 tracing::info!("MQTT: direct-search window active; external session paused briefly");
                 session_generation = session_generation.saturating_add(1);
@@ -3417,6 +3501,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     Self::announce_mqtt_session(
                         &transport, &display_name, addr.as_deref(), addr.is_some(), session_generation,
                     ).await;
+                    announced_in_generation = true;
                 }
                 continue;
             }
@@ -3760,7 +3845,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                             retry_delay_secs
                         );
                         tokio::time::sleep(std::time::Duration::from_secs(retry_delay_secs)).await;
-                        if !Self::await_transport_fallback(&policy, &outbound_rx).await { return; }
+                        if outbound_rx.is_closed() { return; }
 
                         match Self::connect_ready_mqtt_session(
                             &node_id,
@@ -3796,19 +3881,9 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                     last_own_reoffer_at = std::time::Instant::now()
                         .checked_sub(std::time::Duration::from_secs(60))
                         .unwrap_or_else(std::time::Instant::now);
-                    // Адрес перечитываем: при восстановлении сессии (часто как раз
-                    // после смены сети) стартовое значение уже устарело.
-                    let recovered_addr = {
-                        let pa = public_addr.lock().unwrap();
-                        pa.map(|a| a.to_string())
-                    };
-                    let recovered_is_relay = recovered_addr.is_some();
-                    if policy.transport_fallback_allowed(crate::storage::models::now_ms()) {
-                        Self::announce_mqtt_session(
-                            &transport, &display_name, recovered_addr.as_deref(),
-                            recovered_is_relay, session_generation,
-                        ).await;
-                    }
+                    // Анонс сделает голова цикла, когда swarm-окно закрыто:
+                    // восстановление сессии окно больше не ждёт (2026-12-26).
+                    announced_in_generation = false;
                     tracing::info!(
                         "MQTT SESSION RECOVERED: generation={} ConnAck=true subscription_request=true",
                         session_generation
@@ -5978,8 +6053,21 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
             stun_age_secs,
             stun_due_secs,
         );
+        // Сессия/старт (диаг 2026-12-26): время до первой готовности сессии
+        // (длительность плашки «Подключение...»), всего ConnAck обоих
+        // брокеров (флап без рестартов), остаток swarm-окна, подавленные
+        // раунды PEX по публичным адресам, восстановление очереди при старте.
+        let sess_facts = format!(
+            " sess={},{},{},{},{},{}",
+            p.mqtt_first_ready_ms.load(std::sync::atomic::Ordering::Relaxed),
+            load(&p.mqtt_connacks),
+            self.swarm_first.fallback_remaining_ms(now) / 1000,
+            load(&p.pex_public_suppressed_rounds),
+            load(&p.queue_restore_count),
+            load(&p.queue_restore_ms),
+        );
         format!(
-            "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}{}{}{}",
+            "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}{}{}{}{}",
             bind_stack,
             public_stack,
             if local_has_ipv6 { "yes" } else { "no" },
@@ -5988,6 +6076,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
             queue_facts,
             power_facts,
             extended_facts,
+            sess_facts,
         )
     }
 
