@@ -48,7 +48,19 @@ object CallLogMarker {
         /** Длительность разговора в секундах; 0 — разговора не было. */
         val durationSec: Long,
         val video: Boolean,
-    )
+    ) {
+        /** Человеческая подпись для списков чатов и уведомлений (без контекста). */
+        fun previewLabel(): String {
+            val title = when (kind) {
+                Kind.OUT -> "📞 Исходящий звонок"
+                Kind.IN -> "📞 Входящий звонок"
+                Kind.MISSED -> "📵 Пропущенный звонок"
+                Kind.DECLINED -> "📞 Входящий звонок отклонён"
+                Kind.FAILED -> "📞 Звонок не состоялся"
+            }
+            return if (durationSec > 0L) title + " · " + formatDuration(durationSec) else title
+        }
+    }
 
     fun build(kind: Kind, durationSec: Long, video: Boolean): String =
         PREFIX + kind.wire + "|" + durationSec.coerceAtLeast(0L) + "|" + if (video) "1" else "0"
