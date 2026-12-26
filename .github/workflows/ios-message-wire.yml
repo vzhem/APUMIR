@@ -78,4 +78,34 @@ jobs:
       - name: Build minimal iOS app for simulator (unsigned)
         run: |
           set -o pipefail
-          xcodebuild -project ios-app/APUiOS.xcodeproj -scheme APUiOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-app-build.log"
+          echo "--- downloaded core layout ---"
+          find ios-app/build -maxdepth 3 \( -name 'p2p_core.swift' -o -name 'P2PCore.xcframework' \) -print
+          # Normalize artifact layout to the paths the project references.
+          mkdir -p ios-app/build/bindings
+          found_swift="$(find ios-app/build -name p2p_core.swift | head -n 1)"
+          if [ -n "$found_swift" ] && [ "$found_swift" != "ios-app/build/bindings/p2p_core.swift" ]; then
+            cp "$found_swift" ios-app/build/bindings/p2p_core.swift
+          fi
+          found_fw="$(find ios-app/build -name P2PCore.xcframework -type d | head -n 1)"
+          if [ -n "$found_fw" ] && [ "$found_fw" != "ios-app/build/P2PCore.xcframework" ]; then
+            cp -R "$found_fw" ios-app/build/P2PCore.xcframework
+          fi
+          if xcodebuild -project ios-app/APUiOS.xcodeproj -scheme APUiOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-app-build.log"; then
+            echo "iOS app build completed"
+          else
+            python3 - "$RUNNER_TEMP/ios-app-build.log" <<'PYLOG'
+          import pathlib, re, sys
+          text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+          text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+          lines = text.splitlines()
+          hits = [i for i, line in enumerate(lines) if re.search(r"(^error(?:\[|:)|error:|fatal error:|BUILD FAILED|Unable to|not found|No such file)", line, re.I)]
+          selected = []
+          for i in hits[:14]:
+              selected.extend(lines[max(0, i - 1):min(len(lines), i + 3)])
+          message = "\n".join(selected or lines[-40:])[-7000:]
+          message = re.sub(r"https?://[^\s]+", "<redacted-url>", message)
+          message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print(f"::error title=iOS app build failed::{message}")
+          PYLOG
+            exit 1
+          fi
