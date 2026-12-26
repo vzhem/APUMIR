@@ -13,6 +13,8 @@ use tokio::sync::{mpsc, oneshot, Mutex, OwnedSemaphorePermit};
 mod mqtt_connection;
 #[path = "mqtt_initial.rs"]
 mod mqtt_initial;
+#[path = "mqtt_live.rs"]
+mod mqtt_live;
 #[path = "mqtt_reconnect.rs"]
 mod mqtt_reconnect;
 use mqtt_connection::BrokerConnection;

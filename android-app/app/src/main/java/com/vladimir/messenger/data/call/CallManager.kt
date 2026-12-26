@@ -1102,14 +1102,11 @@ class CallManager @Inject constructor(
         }
     }
 
-    /**
-     * Прямой QUIC с рубильником: пока он мёртв, каждая попытка стоит до 5 с
-     * блокировки потока (приёмка 2026-09-01 22:23: весь вечер QUIC не поднялся,
-     * сигналы плелись 8-25 с). После 2 промахов подряд — 45 с шлём только по
-     * брокерному крюку, затем пробуем QUIC снова.
-     */
+    /** Рубильники медиа: QUIC (попытка = до 5 с блока) и MQTT-фолбэк голоса
+     *  (новая сессия на пачку). После 2 промахов — пауза 45 с / 5 с. */
     private var quicFailStreak = 0
     @Volatile private var quicOpenUntilMs = 0L
+    private val mqttAudioBreaker = CallMqttAudioBreaker()
 
     private fun sendQuic(peerId: String, payload: String): Boolean {
         if (nowMs() < quicOpenUntilMs) return false
@@ -1385,18 +1382,17 @@ class CallManager @Inject constructor(
                 }
                 val text = runCatching { CallWire.buildAudioBatch(current.callId, batch, codec) }
                     .getOrNull() ?: continue
-                // Через sendMessageMqtt строка уходит КАК ЕСТЬ, а приёмник ядра
-                // режет её на четыре поля sender|messageId|chatId|text. Голый
-                // APUCALL1|ab|… у собеседника разбирался как сообщение от узла
-                // «APUCALL1» с обрывком пакета вместо текста - так рождался
-                // контакт-призрак «Contact APUCALL1» (владелец, 2026-09-13), а
-                // голос по этому пути не доходил вовсе. Конверт - как у прямого
-                // QUIC (send_direct_payload): свой узел, детерминированный id,
-                // область «direct». Кадры уже под медиа-ключом, доп. печать не нужна.
+                // Конверт обязателен (голый APUCALL1|… рождал контакт-призрака,
+                // 2026-09-13): приёмник ядра режет sender|messageId|chatId|text.
+                // Свои узел, детерминированный id, область «direct»; печать не
+                // нужна — кадры уже под медиа-ключом.
                 val myId = RustBridge.nodeId()?.takeIf { it.startsWith("pk_") } ?: continue
                 val wire = myId + "|" + CallWire.audioBatchMessageId(current.callId, batch.first().seq) +
                     "|" + TEXT_FALLBACK_SCOPE + "|" + text
-                runCatching { RustBridge.sendMessageMqtt(current.peerId, wire) }
+                if (mqttAudioBreaker.allows(nowMs())) {
+                    val ok = runCatching { RustBridge.sendMessageMqtt(current.peerId, wire) }.getOrDefault(false)
+                    mqttAudioBreaker.onResult(ok, nowMs())
+                }
             }
         }
     }

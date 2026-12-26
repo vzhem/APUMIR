@@ -94,6 +94,12 @@ mod foreground_recovery;
 
 const MQTT_OUTBOUND_COMMAND_CAPACITY: usize = 256;
 
+/// Idle slice of the discovery worker: `swarm_first.report()` refreshes the
+/// live-peer sample (TTL `DIRECT_SAMPLE_TTL_MS`) at the top of every loop, so
+/// the sleep must stay well under the TTL — otherwise an idle phone reports
+/// zero live swarm peers to Android backup/seeder/mirror fanout (audit 2026-12-26).
+const DISCOVERY_IDLE_REPORT_SECS: u64 = 5;
+
 /// Give a newly discovered *own* public endpoint to directly authenticated
 /// neighbours. No third-party/MQTT address hint is ever promoted into this path.
 struct OwnAddressGossip {
@@ -2539,8 +2545,14 @@ impl P2PCore {
             let active_window = now < startup_bootstrap_until || outgoing_activity.is_active(now);
             if !active_window {
                 // Quiet idle: do not probe contacts or dial PEX until a real
-                // outgoing send or network reset wakes the gate.
-                outgoing_activity.sleep_or_wake(std::time::Duration::from_secs(60)).await;
+                // outgoing send wakes the gate. Sleep in short slices anyway:
+                // swarm_first.report() above refreshes the live-peer sample
+                // (TTL 15 s) that Android reads via liveSwarmPeerIds() for
+                // backup/seeder/mirror fanout — a 60 s sleep starved it and
+                // idle phones reported zero live peers (network audit 2026-12-26).
+                outgoing_activity
+                    .sleep_or_wake(std::time::Duration::from_secs(DISCOVERY_IDLE_REPORT_SECS))
+                    .await;
                 continue;
             }
             if !directory.due(now) && now < legacy_at && now < history_at {
@@ -4011,7 +4023,12 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
                                         );
                                         last_mesh_summary_sent.insert(peer_id.to_string(), now);
                                     } else {
-                                        match transport.send_message(peer_id, &summary).await {
+                                        // Live-only: сводка — эфемерная подсказка
+                                        // синхронизации. Retained-вариант хранил её
+                                        // на теме получателя на обоих брокерах и
+                                        // отдавал устаревшей при позднем подключении
+                                        // (аудит сети 2026-12-26).
+                                        match transport.send_message_live(peer_id, &summary).await {
                                             Ok(_) => {
                                                 mesh_summaries_sent_in_window += 1;
                                                 last_mesh_summary_sent
@@ -7480,6 +7497,19 @@ mod tests {
             other => panic!("expected TCP message, got {other:?}"),
         }
         server.abort();
+    }
+
+    #[test]
+    fn discovery_idle_sleep_stays_under_live_sample_ttl() {
+        // Idle slices must refresh swarm_first.report() faster than the live
+        // sample expires, or liveSwarmPeerIds() reads empty in idle and
+        // Android backup/seeder/mirror fanout loses its direct targets
+        // (network audit 2026-12-26: sleep was 60 s vs TTL 15 s).
+        assert!(
+            DISCOVERY_IDLE_REPORT_SECS * 1_000
+                < crate::network::swarm_first::DIRECT_SAMPLE_TTL_MS as u64,
+            "idle discovery sleep must stay under the live-sample TTL"
+        );
     }
 
     #[test]
