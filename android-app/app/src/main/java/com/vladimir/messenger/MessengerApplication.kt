@@ -33,6 +33,9 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
     /** Привязка профиля к физическому устройству и автоотзыв дублей после переустановки. */
     @javax.inject.Inject lateinit var deviceIdentities:
         com.vladimir.messenger.data.security.DeviceIdentityCoordinator
+    /** Записи о завершённых звонках в личных чатах (кто звонил, длительность, пропущенные). */
+    @javax.inject.Inject lateinit var callHistory:
+        com.vladimir.messenger.data.call.CallHistoryRecorder
 
     /**
      * Задачи WorkManager идут через обёртку, которая называет каждый запуск.
@@ -115,6 +118,8 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         avatarVideos.start()
         // Якорь физического устройства и синхронизация подсказки профиля в APU_VAULT.
         deviceIdentities.start()
+        // История звонков: наблюдатель завершённых звонков пишет записи в личные чаты.
+        callHistory.start()
         // Отклики на истории (значки и комментарии) живут своим снимком и
         // поднимаются вместе с лентой: до attach книга откликов пуста.
         com.vladimir.messenger.data.story.StoryFeedbackStore.attach(this)

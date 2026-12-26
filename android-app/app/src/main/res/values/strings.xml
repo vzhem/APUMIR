@@ -997,6 +997,11 @@
     <string name="call_mic_on">Включить микрофон</string>
     <string name="call_mic_off">Выключить микрофон</string>
     <string name="call_end">Завершить</string>
+    <string name="call_log_outgoing">Исходящий звонок</string>
+    <string name="call_log_incoming">Входящий звонок</string>
+    <string name="call_log_missed">Пропущенный звонок</string>
+    <string name="call_log_declined">Входящий звонок отклонён</string>
+    <string name="call_log_failed">Звонок не состоялся</string>
     <string name="call_speaker_off">Громкая связь выкл</string>
     <string name="call_speaker">Громкая связь</string>
     <string name="call_cancel">Отменить</string>

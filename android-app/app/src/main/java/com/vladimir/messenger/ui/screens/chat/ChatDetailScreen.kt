@@ -755,6 +755,7 @@ fun ChatDetailScreen(
                                 val fwdLocal = remember(message.id, fwdFile?.sha256) {
                                     fwdFile?.let { viewModel.localSwarmFile(it.sha256) }
                                 }
+                                val callLog = remember(message.id, message.content) { com.vladimir.messenger.data.call.CallLogMarker.parse(message.content) }
                                 when {
                                     fwdFile != null -> {
                                         CardForwardHeader()
@@ -811,6 +812,7 @@ fun ChatDetailScreen(
                                         },
                                     )
                                     }
+                                    callLog != null -> com.vladimir.messenger.ui.components.CallLogEntryBubble(entry = callLog, timestampMs = message.timestamp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 2.dp))
                                     else -> MessageBubble(
                                     message = message, bubbleModifier = deleteEffect.bubbleModifier(message.id, if (message.isFromMe) com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOwn else com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOther),
                                     isSelected = activeMessage?.id == message.id,
@@ -887,6 +889,7 @@ fun ChatDetailScreen(
                     val previewText = remember(message.id) {
                         val stripped = com.vladimir.messenger.util.ForwardMarker.stripHeader(com.vladimir.messenger.util.QuietMessage.strip(message.content))
                         when {
+                            com.vladimir.messenger.data.call.CallLogMarker.parse(stripped) != null -> com.vladimir.messenger.util.ChatPreviews.human(stripped) ?: stripped
                             com.vladimir.messenger.data.gif.GifLibrary.isGifRef(stripped) -> context.getString(R.string.cd_gif)
                             else -> com.vladimir.messenger.util.GroupFileMarker.parse(stripped)
                                 ?.let { com.vladimir.messenger.util.GroupFileMarker.caption(it) }
