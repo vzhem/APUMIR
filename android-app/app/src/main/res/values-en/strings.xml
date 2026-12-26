@@ -907,7 +907,7 @@
     <string name="call_log_incoming">Incoming call</string>
     <string name="call_log_missed">Missed call</string>
     <string name="call_log_declined">Incoming call declined</string>
-    <string name="call_log_failed">Call didn't go through</string>
+    <string name="call_log_failed">Call didn\'t go through</string>
     <string name="call_speaker_off">Speaker off</string>
     <string name="call_speaker">Speaker</string>
     <string name="call_cancel">Cancel call</string>
