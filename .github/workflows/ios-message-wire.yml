@@ -74,6 +74,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  ios-project-open:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open project and list targets/schemes
+        run: |
+          set -o pipefail
+          xcodebuild -project ios-app/APUiOS.xcodeproj -list 2>&1 | tee "$RUNNER_TEMP/ios-project-list.log"
+
   ios-app:
     runs-on: macos-15-intel
     timeout-minutes: 120
