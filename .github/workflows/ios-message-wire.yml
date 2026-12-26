@@ -109,7 +109,7 @@ jobs:
           if [ -n "$found_fw" ] && [ "$found_fw" != "ios-app/build/P2PCore.xcframework" ]; then
             cp -R "$found_fw" ios-app/build/P2PCore.xcframework
           fi
-          if xcodebuild -project ios-app/APUiOS.xcodeproj -scheme APUiOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-app-build.log"; then
+          if xcodebuild -project ios-app/APUiOS.xcodeproj -scheme APUiOS -configuration Debug -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/ios-app-build.log"; then
             echo "iOS app build completed"
           else
             python3 - "$RUNNER_TEMP/ios-app-build.log" <<'PYLOG'
