@@ -286,9 +286,10 @@ EXPECTED = {"com.vladimir.messenger.data.referral.ReferralAttributionInstrumente
     "eachPassIsBoundedAndUnprocessedRoutesRemainPending",
 }, PUSH_WORK_CLASS: {
     "disabledPushCleanupCancelsLegacyClassTaggedWorkOnly",
-    "independentSuccessorRunsBeforeOlderWorkerReturnsAndSurvivesItsFailure",
+    "appendedSuccessorWaitsBehindRunningWorkerThenRuns",
+    "workerFailureBehindWhichSignalArrivedDoesNotLoseIt",
     "enqueueFailuresReleaseTheGateAndPreserveThePersistedSignal",
-    "concurrentWorkersRetryWithoutOverlappingSyncAndPeriodicRecoveryRedrives",
+    "retryWithoutOverlappingSyncAndPeriodicRecoveryRedrives",
     "retryResultKeepsTheSignalUntilIndependentPeriodicRecovery",
     "periodicRecoveryDirectlyDrainsPersistentInboxDespiteStaleTicket",
 }, FIREBASE_CLASS: {
