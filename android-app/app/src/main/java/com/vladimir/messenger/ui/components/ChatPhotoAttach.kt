@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -397,6 +398,9 @@ private fun preparedOutgoingUri(context: Context, pick: ChatMediaPick): Uri? {
         val bytes = ChatPhotoEncoder.encode(bitmap)
         ChatPhotoEncoder.writeOutgoing(context, bytes, PhotoCaption.newFileName(null))
     } catch (e: Exception) {
+        // Не теряем причину молча: контракт silent-catch запрещает голый catch;
+        // исходник при этом всё равно уйдёт как есть (см. вызов выше).
+        Log.w("ChatPhotoAttach", "gallery re-encode failed, sending original", e)
         null
     } finally {
         bitmap.recycle()
