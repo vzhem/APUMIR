@@ -45,6 +45,8 @@ internal class GroupBackfill(
     private val toManifest: (row: PostManifestEntity) -> PostManifest?,
     private val seedRate: RateWindow,
     private val limits: BackfillLimits,
+    /** Настройка владельца: грузить ли старую историю при вступлении (по умолчанию — да). */
+    private val historyEnabled: () -> Boolean = { true },
 ) {
 
     /** Числа досылки: одни на всю досылку, приходят из репозитория. */
@@ -77,6 +79,7 @@ internal class GroupBackfill(
      * один маленький пакет. Не чаще раза в полминуты на канал.
      */
     suspend fun requestPosts(groupId: String) {
+        if (!historyEnabled()) return
         val me = myNodeId() ?: return
         val group = groupDao.getGroupById(groupId) ?: return
         if (!localMemberActive(group, me) || !group.isChannel || group.ownerId == me) return
@@ -260,6 +263,7 @@ internal class GroupBackfill(
      * верит только подписи, так что просить можно кого угодно.
      */
     suspend fun requestGroupMessages(groupId: String, topicId: String) {
+        if (!historyEnabled()) return
         val me = myNodeId() ?: return
         val dao = signerDao ?: return
         val group = groupDao.getGroupById(groupId) ?: return

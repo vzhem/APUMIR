@@ -107,6 +107,21 @@ class GroupFileStore(private val root: File) {
         return removed
     }
 
+    /**
+     * Убрать копии групп, которых на телефоне больше нет (вышел/удалил —
+     * действие владельца). Копии живых групп не трогает: в вечном режиме
+     * возраст копии не приговор.
+     */
+    fun sweepUnknownGroups(knownGroupIds: Set<String>): Int {
+        val groups = root.listFiles() ?: return 0
+        var removed = 0
+        for (group in groups) {
+            if (!group.isDirectory || group.name in knownGroupIds) continue
+            if (group.deleteRecursively()) removed++
+        }
+        return removed
+    }
+
     /** Убрать все копии группы (вышел из группы или её удалили). */
     fun deleteGroup(groupId: String): Boolean {
         val group = checkedChild(root, groupKey(groupId))

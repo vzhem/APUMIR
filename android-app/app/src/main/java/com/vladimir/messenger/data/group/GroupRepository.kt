@@ -263,6 +263,7 @@ class GroupRepository(
             swarmGroup = { group -> groupSwarm(group) },
             toManifest = { row -> toManifest(row) },
             seedRate = seedRate,
+            historyEnabled = { appContext?.let { GroupHistorySettings.enabled(it) } ?: true },
             limits = GroupBackfill.BackfillLimits(
                 postsRequestGapMs = POSTS_REQUEST_GAP_MS,
                 postsRequestSlackMs = POSTS_REQUEST_SLACK_MS,

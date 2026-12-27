@@ -32,6 +32,10 @@ class GroupFilePreviewStore(private val root: File) {
     fun file(sha256: String): File? =
         if (isSha256(sha256)) File(root, "$sha256.jpg").takeIf { it.isFile } else null
 
+    /** Ручное удаление из медиатеки владельца. */
+    fun delete(sha256: String): Boolean =
+        isSha256(sha256) && File(root, "$sha256.jpg").delete()
+
     /**
      * Готовая миниатюра — сразу; нет — запланировать генерацию из [source]
      * (один раз на хэш, фоном). Возвращает null, пока миниатюры нет:

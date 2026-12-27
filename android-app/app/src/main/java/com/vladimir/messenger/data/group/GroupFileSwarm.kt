@@ -96,8 +96,8 @@ class GroupFileSwarm @Inject constructor(
     private val directory: SwarmPeerDirectory,
 ) {
     private val appContext: Context = context.applicationContext
-    private val store = GroupFileStore(File(appContext.noBackupFilesDir, "group_files/v1"))
-    private val previewStore = GroupFilePreviewStore(File(appContext.noBackupFilesDir, "group_file_preview/v1"))
+    internal val store = GroupFileStore(File(appContext.noBackupFilesDir, "group_files/v1"))
+    internal val previewStore = GroupFilePreviewStore(File(appContext.noBackupFilesDir, "group_file_preview/v1"))
     private val requestStore = GroupFileRequestStore(File(appContext.noBackupFilesDir, "group_files/requests.v1"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -228,6 +228,7 @@ class GroupFileSwarm @Inject constructor(
     /** Авторская копия файла (для превью картинки в карточке автора). */
     fun authorCopy(groupId: String, sha256: String): File? =
         runCatching { store.file(groupId, sha256) }.getOrNull()
+
 
     /**
      * Миниатюра фото для карточки: готовая — сразу; нет — запланировать
@@ -929,16 +930,21 @@ class GroupFileSwarm @Inject constructor(
         // «неудобным» id ключ — его хэш): иначе копия удалялась бы по ошибке.
         val known = runCatching { groupDao.getGroups().mapTo(HashSet<String>()) { it.id } }
             .getOrDefault(emptySet())
+        // Вечный режим: копия живёт, пока жива её строка передачи ИЛИ группа
+        // на телефоне (данные владельца не удаляются по сроку — только вручную
+        // или вместе с группой). Выключен — прежняя проверка по сроку строки.
+        val keepForever = com.vladimir.messenger.data.file.FileRetentionSettings.keepCompletedForever(appContext)
         var removed = 0
         for (entry in store.entries()) {
             if (entry.groupId !in known) continue
-            val alive = transferDao.getForFile(entry.groupId, entry.sha256)
-                .any { it.expiresAtMs > now }
+            val rows = transferDao.getForFile(entry.groupId, entry.sha256)
+            val alive = if (keepForever) rows.isNotEmpty() else rows.any { it.expiresAtMs > now }
             if (!alive && store.delete(entry.groupId, entry.sha256)) removed++
         }
         // Возрастная страховка (неделя, как было): уходят копии групп, которых
-        // на телефоне уже нет, и копии без строки передачи.
-        val byAge = store.sweep(now)
+        // на телефоне уже нет, и копии без строки передачи. В вечном режиме
+        // возраст не аргумент — убираем только группы, которых больше нет.
+        val byAge = if (keepForever) store.sweepUnknownGroups(known) else store.sweep(now)
         if (removed > 0 || byAge > 0) {
             Log.i(TAG, "group copies swept: expired=$removed byAge=$byAge")
         }

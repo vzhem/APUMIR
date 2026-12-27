@@ -232,6 +232,21 @@ interface FileTransferDao {
     )
     suspend fun getExpiredIncomplete(nowMs: Long, limit: Int): List<FileTransferEntity>
 
+    /**
+     * То же, но без SEEDING: строки авторской раздачи роя в вечном режиме
+     * ([FileRetentionSettings]) не потеряшки — телефон отдаёт файл новичкам,
+     * пока живёт копия, и уборка их не трогает.
+     */
+    @Query(
+        """
+        SELECT * FROM file_transfers
+        WHERE expiresAtMs < :nowMs AND state != 'COMPLETE' AND state != 'SEEDING'
+        ORDER BY expiresAtMs ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getExpiredIncompleteExcludingSeeding(nowMs: Long, limit: Int): List<FileTransferEntity>
+
     @Query("SELECT DISTINCT messageId FROM file_transfers WHERE chatId = :chatId AND displayName NOT LIKE 'apu-story-video-%' AND displayName NOT LIKE 'apu-avatar-video-%' LIMIT :limit")
     suspend fun chatTransferMessageIdsForClear(chatId: String, limit: Int): List<String>
 

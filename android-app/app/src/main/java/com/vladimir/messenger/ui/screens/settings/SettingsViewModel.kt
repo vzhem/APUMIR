@@ -1,5 +1,8 @@
 package com.vladimir.messenger.ui.screens.settings
 
+import com.vladimir.messenger.data.file.cancelStalledOutgoing
+import com.vladimir.messenger.data.file.purgeCompletedTransfers
+
 import android.util.Log
 import com.vladimir.messenger.R
 import androidx.lifecycle.ViewModel
