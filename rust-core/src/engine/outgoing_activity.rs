@@ -87,6 +87,16 @@ pub struct NativePowerCounters {
     /// Сколько раз ConnAck НЕ сбросил лестницу реконнекта из-за короткой
     /// предыдущей сессии (флап-демпфирование сработало, диаг J).
     pub mqtt_flap_damps: AtomicU64,
+    // Причины провала STUN-кругов (2026-12-27, @server7: STUN ни разу не
+    // ответил, а почему — из отчёта видно не было). Различают «нет DNS»,
+    // «UDP наружу мёртв» (таймауты), «ответ пришёл, но битый» и отказ send.
+    pub stun_fail_resolve: AtomicU64,
+    pub stun_fail_timeout: AtomicU64,
+    pub stun_fail_bad_response: AtomicU64,
+    pub stun_fail_send: AtomicU64,
+    /// QUIC-подключений, умерших именно таймаутом CONNECT_TIMEOUT (из них
+    /// цели молчали: нет маршрута/неверный порт/NAT) — часть `quic_fail_connect`.
+    pub quic_fail_connect_timeout: AtomicU64,
 }
 
 impl NativePowerCounters {

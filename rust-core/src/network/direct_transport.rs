@@ -1185,12 +1185,20 @@ async fn stun_via_side_channel_ordered(
             targets.sort_by_key(SocketAddr::is_ipv6);
         }
         if targets.is_empty() {
+            // Причина провала видна в диагностике (2026-12-27): DNS мёртв —
+            // это не «UDP мёртв», и лечится иначе.
+            crate::engine::outgoing_activity::POWER_COUNTERS
+                .stun_fail_resolve
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             tracing::warn!("STUN(7777): cannot resolve {} for the requested stack", server);
             continue;
         }
         for target in targets {
             side.drain();
             if let Err(e) = side.send_to(target, &request).await {
+                crate::engine::outgoing_activity::POWER_COUNTERS
+                    .stun_fail_send
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 tracing::warn!("STUN(7777): send to {} failed: {}", target, e);
                 continue;
             }
@@ -1198,6 +1206,9 @@ async fn stun_via_side_channel_ordered(
             loop {
                 let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
                 if remaining.is_zero() {
+                    crate::engine::outgoing_activity::POWER_COUNTERS
+                        .stun_fail_timeout
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     tracing::warn!("STUN(7777): {} timed out", target);
                     break;
                 }
@@ -1218,6 +1229,9 @@ async fn stun_via_side_channel_ordered(
                                 return Some(addr);
                             }
                             Err(e) => {
+                                crate::engine::outgoing_activity::POWER_COUNTERS
+                                    .stun_fail_bad_response
+                                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                                 tracing::warn!("STUN(7777): bad response from {}: {}", target, e);
                                 break;
                             }
@@ -1225,6 +1239,9 @@ async fn stun_via_side_channel_ordered(
                     }
                     Ok(None) => return None, // сокет закрыт
                     Err(_) => {
+                        crate::engine::outgoing_activity::POWER_COUNTERS
+                            .stun_fail_timeout
+                            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         tracing::warn!("STUN(7777): {} timed out", target);
                         break;
                     }

@@ -197,6 +197,18 @@ data class CoreExtendedFacts(
     val queueRestorePurgeMs: Long,
     /** Сколько раз ConnAck не сбросил лестницу реконнекта (флап-демпфирование). */
     val mqttFlapDamps: Long,
+    /**
+     * Отказы STUN по причинам с запуска движка (2026-12-27, @server7: «STUN
+     * не ответил ни разу» без причины в отчёте не чинилось). Значения по
+     * умолчанию 0: строки старого ядра этих токенов не знают, и отсутствие
+     * токенов НЕ должно обнулять весь снимок (parse ниже).
+     */
+    val stunFailResolve: Long = 0,
+    val stunFailTimeout: Long = 0,
+    val stunFailBadResponse: Long = 0,
+    val stunFailSend: Long = 0,
+    /** Часть quicFailConnect: именно таймауты CONNECT_TIMEOUT (цели молчали). */
+    val quicFailConnectTimeout: Long = 0,
 ) {
     companion object {
         private fun nums(status: String, token: String, count: Int): List<Long>? {
@@ -222,6 +234,10 @@ data class CoreExtendedFacts(
             val stunAge = one(directStatus, "stunage") ?: return null
             val stunDue = one(directStatus, "stundue") ?: return null
             val sess = nums(directStatus, "sess", 8) ?: return null
+            // Новые токены (2026-12-27) НЕОБЯЗАТЕЛЬНЫ: их отсутствие — старое
+            // ядро в той же строке, а не повод терять весь снимок.
+            val stunf = nums(directStatus, "stunf", 4) ?: listOf(0L, 0L, 0L, 0L)
+            val qcto = one(directStatus, "qcto") ?: 0L
             return CoreExtendedFacts(
                 quicFailQueue = qfail[0],
                 quicFailConnect = qfail[1],
@@ -256,6 +272,11 @@ data class CoreExtendedFacts(
                 queueRestoreMs = sess[5],
                 queueRestorePurgeMs = sess[6],
                 mqttFlapDamps = sess[7],
+                stunFailResolve = stunf[0],
+                stunFailTimeout = stunf[1],
+                stunFailBadResponse = stunf[2],
+                stunFailSend = stunf[3],
+                quicFailConnectTimeout = qcto,
             )
         }
     }
