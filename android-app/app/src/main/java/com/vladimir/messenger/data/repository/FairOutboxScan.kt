@@ -38,7 +38,19 @@ internal data class OutboxProgress(val sent: Int, val attempted: Int, val moreTo
  * rows are visited, and anything missed will be considered on the next scan.
  * The cursor need not survive a process restart: the messages themselves do.
  */
-internal class FairOutboxScan<T>(private val maxAttemptsPerCycle: Int = 4) {
+internal class FairOutboxScan<T>(
+    private val maxAttemptsPerCycle: Int = 4,
+    /**
+     * Настенный потолок цикла, мс (0 — без потолка). Попытка отправки может
+     * ждать окно/транспорт секундами: без потолка цикл из 4 попыток на
+     * @server7 (v11.74.642) занимал `op=outbox_pump` до 8140 мс одним заходом.
+     * Проверка стоит МЕЖДУ попытками: начатая отправка не прерывается (JNI-вызов
+     * корутиной не остановить), но следующая не стартует после бюджета, а
+     * курсор остаётся на непосещённой строке — следующий цикл продолжит с неё.
+     */
+    private val wallBudgetMs: Long = 0,
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+) {
     private val lock = Mutex()
     private var position: OutboxPosition? = null
     private var remaining: Int? = null
@@ -70,6 +82,7 @@ internal class FairOutboxScan<T>(private val maxAttemptsPerCycle: Int = 4) {
         var processed = 0
         var attempted = 0
         var sent = 0
+        val startedAtMs = nowMs()
         for (candidate in page) {
             if (!eligible(candidate.value)) {
                 // Visit, but do not spend a network-attempt budget on an
@@ -83,6 +96,10 @@ internal class FairOutboxScan<T>(private val maxAttemptsPerCycle: Int = 4) {
                 // a later scan if all later rows disappear or also fail.
             } else {
                 if (attempted >= maxAttemptsPerCycle) break
+                // Настенный бюджет цикла: дальше не стартуем. Кандидат остаётся
+                // непосещённым (позиция не двигается), цикл честно говорит
+                // moreToScan через processed < page.size ниже.
+                if (wallBudgetMs > 0 && nowMs() - startedAtMs >= wallBudgetMs) break
                 when (attempt(candidate.value)) {
                     true -> { attempted++; sent++ }
                     false -> { attempted++; failed[candidate.destination] = candidate.position }

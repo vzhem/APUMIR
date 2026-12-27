@@ -118,7 +118,12 @@ object MessageTranslator {
         }
         val result = try {
             doTranslate(text, targetCode)
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Throwable, а не Exception: getClient() ML Kit при отсутствующей
+            // нативной библиотеке бросает UnsatisfiedLinkError (Error) —
+            // перевод обязан отказать тихо (null), а не ронять экран чата.
             android.util.Log.w("MessageTranslator", "Перевод не выполнен: " + e.javaClass.simpleName)
             null
         }

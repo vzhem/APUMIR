@@ -111,6 +111,18 @@ pub fn is_unique_local_v6(ip: IpAddr) -> bool {
     }
 }
 
+/// Глобальный unicast IPv6: достижим из интернета, есть смысл как цель и как
+/// источник STUN-отражения. ULA (`fc00::/7`) сюда НЕ входит сознательно:
+/// роутер, раздающий только ULA, маршрута в интернет не даёт, и каждая попытка
+/// на глобальную v6-цель с таким адресом умирает таймаутом — именно тот
+/// «дёргающийся» режим, которого владелец просил не допускать при включении
+/// IPv6 (2026-12-27). ULA как LAN-цель при этом не запрещён: он проходит через
+/// `rank` (2), просто сам по себе не открывает дорогу к глобальным v6-целям.
+pub fn is_global_ipv6(ip: IpAddr) -> bool {
+    let ip = canonical_ip(ip);
+    ip.is_ipv6() && !is_special(ip) && !is_link_local(ip) && !is_unique_local_v6(ip)
+}
+
 fn is_special(ip: IpAddr) -> bool {
     ip.is_unspecified() || ip.is_loopback() || ip.is_multicast()
 }
@@ -263,9 +275,12 @@ pub fn local_ipv6_available() -> bool {
         .map(|list| {
             list.iter().any(|iface| {
                 let ip = canonical_ip(iface.ip());
-                // Link-local (`fe80::/10`) IPv6-маршрута в интернет не даёт:
-                // пакет на глобальный IPv6-адрес с ним всё равно не уйдёт.
-                ip.is_ipv6() && !ip.is_unspecified() && !is_link_local(ip)
+                // Нужен именно ГЛОБАЛЬНЫЙ IPv6: link-local (`fe80::/10`) и ULA
+                // (`fc00::/7`) маршрута в интернет не дают — пакет на глобальную
+                // v6-цель с ними не уйдёт, и каждая такая попытка (STUN, диалы)
+                // будет жечь полный таймаут. Сеть без глобального v6 работает
+                // по IPv4, как раньше, без лишних попыток.
+                is_global_ipv6(ip)
             })
         })
         .unwrap_or(false);
@@ -443,6 +458,25 @@ mod tests {
             routable_targets([v6], false).is_empty(),
             "единственная IPv6-цель без маршрута — повод не пытаться вовсе"
         );
+    }
+
+    #[test]
+    fn only_global_ipv6_opens_the_road_to_global_v6_targets() {
+        // Условие включения IPv6 без «дёргания» (2026-12-27): своим считается
+        // только глобальный unicast. ULA-only сеть (роутер раздаёт fd00::/8,
+        // выхода в v6-интернет нет) обязана вести себя как IPv4-only, иначе
+        // каждый STUN/диал жжёт таймауты на недостижимых v6-целях.
+        assert!(is_global_ipv6(ip("2a00:1450:4001::1")), "глобальный — да");
+        assert!(is_global_ipv6(ip("2001:4860:4860::8888")), "глобальный — да");
+        assert!(!is_global_ipv6(ip("::ffff:203.0.113.7")), "v4-mapped — не v6");
+        assert!(!is_global_ipv6(ip("fd00::1")), "ULA не открывает глобальный v6");
+        assert!(!is_global_ipv6(ip("fc00::1")), "ULA не открывает глобальный v6");
+        assert!(!is_global_ipv6(ip("fe80::1")), "link-local не открывает глобальный v6");
+        assert!(!is_global_ipv6(ip("::1")), "loopback — не глобальный");
+        assert!(!is_global_ipv6(ip("203.0.113.7")), "IPv4 — не IPv6");
+        // А вот как LAN-цель ULA по-прежнему годится (rank 2) — запрет только
+        // на роль «пропуск» к глобальным целям.
+        assert_eq!(rank_with(ip("fd00::1"), true), Some(2));
     }
 
     #[test]

@@ -86,7 +86,14 @@ object PersonSegmenter {
                 8, TimeUnit.SECONDS,
             )
             extractMask(result)
-        } catch (e: Exception) {
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            lastFailure = "сегментация: прервано"
+            return null
+        } catch (e: Throwable) {
+            // Throwable, а не Exception: отказ нативной загрузки ML Kit —
+            // UnsatisfiedLinkError (Error), и он не обязан ронять звонок
+            // (та же причина, что у StoryFaceTracker с runCatching).
             lastFailure = "сегментация: ${e.javaClass.simpleName}: ${e.message?.take(110) ?: "без текста"}"
             return null
         } ?: run {
