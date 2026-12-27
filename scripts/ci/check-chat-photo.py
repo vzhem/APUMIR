@@ -122,7 +122,9 @@ class ChatPhotoContractTest(unittest.TestCase):
         # Владелец 2026-12-24: «Нужно сделать и в группах и в каналах».
         group = read(MAIN / "ui/screens/groups/GroupChatScreen.kt")
         self.assertIn("rememberChatPhotoAttach(viewModel::onFileSelected)", group)
-        self.assertIn("photoAttach.openEditorIfImage(picked)", group)
+        # Скрепка в группе открывает галерею в духе Telegram (п. S 2026-12-26),
+        # выбранная картинка по-прежнему идёт через редактор (handleMediaPicks).
+        self.assertIn("photoAttach.openMediaPicker()", group)
         self.assertIn("onCameraClick = if (photoAttach.allowed)", group)
         # Кнопка камеры в группе и канале живёт в поле ввода — одна на обоих.
         field = read(MAIN / "ui/components/ApuBubbleField.kt")
