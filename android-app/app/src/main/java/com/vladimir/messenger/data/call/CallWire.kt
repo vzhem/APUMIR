@@ -87,6 +87,13 @@ object CallWire {
     /** Идёт демонстрация экрана вместо камеры (видео включено). Старые сборки флаг не поймут и отбросят пакет. */
     const val MEDIA_SCREEN = "s"
 
+    /**
+     * Обратная связь о потерях видео: `fbk|<callId>|<permille>`. Приёмник шлёт
+     * долю потерянных кадров собеседника отправителю, отправитель убавляет
+     * частоту и качество. Старые сборки kind не знают и отбрасывают пакет.
+     */
+    const val KIND_FEEDBACK = "fbk"
+
     /** Версия голосового канала: v1 — выделенный TCP-сокет 42109 (udp1 добавится позже). */
     const val PROTO_TCP1 = "tcp1"
 
@@ -179,6 +186,9 @@ object CallWire {
 
         /** Звонок с видео (v) или только голос (a). */
         data class MediaFlag(val callId: String, val video: Boolean, val screen: Boolean = false) : Packet()
+
+        /** Доля потерянных кадров видео у отправителя этого пакета, промилле (0..1000). */
+        data class Feedback(val callId: String, val lossPermille: Int) : Packet()
     }
 
     fun isCallPacket(text: String?): Boolean =
@@ -319,6 +329,12 @@ object CallWire {
         return "$PREFIX|$KIND_MEDIA_FLAG|$callId|${if (sharing) MEDIA_SCREEN else MEDIA_VIDEO}"
     }
 
+    fun buildFeedback(callId: String, lossPermille: Int): String {
+        requireValidCallId(callId)
+        require(lossPermille in 0..1000) { "Loss permille out of bounds" }
+        return "$PREFIX|$KIND_FEEDBACK|$callId|$lossPermille"
+    }
+
     fun mediaFlagMessageId(callId: String): String = "c${callId}m"
     fun screenFlagMessageId(callId: String, atMs: Long): String = "c${callId}s$atMs"
 
@@ -455,6 +471,14 @@ object CallWire {
                     MEDIA_AUDIO -> Packet.MediaFlag(callId, false)
                     else -> null
                 }
+            } else {
+                null
+            }
+
+            KIND_FEEDBACK -> if (parts.size == 4) {
+                val callId = parts[2].takeIf { isValidCallId(it) } ?: return null
+                val permille = parts[3].toIntOrNull()?.takeIf { it in 0..1000 } ?: return null
+                Packet.Feedback(callId, permille)
             } else {
                 null
             }

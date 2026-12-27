@@ -56,4 +56,7 @@ class CallViewModel @Inject constructor(
 
     /** Строки живого текста звонка. */
     val captionLines = callManager.captionLines
+
+    /** Режим отправителя видео по потерям у собеседника (интервал/качество JPEG). */
+    val videoAdaptationState = callManager.videoAdaptation.state
 }

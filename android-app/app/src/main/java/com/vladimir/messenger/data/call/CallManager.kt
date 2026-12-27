@@ -151,6 +151,8 @@ class CallManager @Inject constructor(
     private val ringPlayer = CallRingPlayer(appContext)
     @Volatile private var videoWanted = false
     private var videoSeqIndex = 0L
+    /** Адаптация нашего видео по потерям у собеседника (п. V): он шлёт fbk, мы убавляем кадры/качество. */
+    val videoAdaptation = CallVideoAdaptation { permille -> machine?.callId?.let { id -> sendLinkControl(CallWire.buildFeedback(id, permille)) } }
     private var sendVideoCrypto: CallMediaCrypto? = null
     private var recvVideoCrypto: CallMediaCrypto? = null
     private var tickJob: Job? = null
@@ -229,6 +231,7 @@ class CallManager @Inject constructor(
             }
             // Пробы ходят только по UDP; с durable-пути — мусор.
             is CallWire.Packet.Probe -> Unit
+            is CallWire.Packet.Feedback -> if (matchesCall(packet.callId)) videoAdaptation.onRemoteFeedback(packet.lossPermille)
             is CallWire.Packet.MediaFlag -> synchronized(this) {
                 if (matchesCall(packet.callId)) {
                     applyVideoFlag(packet.video, packet.screen)
@@ -482,13 +485,10 @@ class CallManager @Inject constructor(
     private fun sendLinkControl(text: String): Boolean {
         val link = brokerLink
         val udp = udpChannel
-        val viaLink = link != null && link.isOpen()
-        val viaUdp = udp != null && udp.isOpen()
+        val viaLink = link != null && link.isOpen(); val viaUdp = udp != null && udp.isOpen()
         if (!viaLink && !viaUdp) return false
         val packet = buildLinkControl(text) ?: return false
-        var sent = false
-        if (viaUdp) sent = udp!!.send(packet)
-        if (viaLink) sent = link!!.send(packet) || sent
+        var sent = false; if (viaUdp) sent = udp!!.send(packet); if (viaLink) sent = link!!.send(packet) || sent
         return sent
     }
 
@@ -537,6 +537,7 @@ class CallManager @Inject constructor(
                     is CallWire.Packet.Reject -> feedMachine { it.onReject(signal.reason, nowMs()) }
                     is CallWire.Packet.Bye -> feedMachine { it.onBye(signal.reason, nowMs()) }
                     is CallWire.Packet.MediaFlag -> applyVideoFlag(signal.video, signal.screen)
+                    is CallWire.Packet.Feedback -> videoAdaptation.onRemoteFeedback(signal.lossPermille)
                     else -> Unit
                 }
             }
@@ -574,6 +575,7 @@ class CallManager @Inject constructor(
         is CallWire.Packet.Candidates -> signal.callId
         is CallWire.Packet.Probe -> signal.callId
         is CallWire.Packet.MediaFlag -> signal.callId
+        is CallWire.Packet.Feedback -> signal.callId
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -1809,6 +1811,7 @@ class CallManager @Inject constructor(
         if (!isFreshCallMediaSequence(seq, lastVideoSeq + 1, emptySet())) return false
         val crypto = recvVideoCrypto ?: return false
         val plain = crypto.decrypt(seq, cipher) ?: return false
+        videoAdaptation.onRemoteVideoSeq(seq, nowMs())
         lastVideoSeq = seq
         _remoteVideo.value = plain
         return true

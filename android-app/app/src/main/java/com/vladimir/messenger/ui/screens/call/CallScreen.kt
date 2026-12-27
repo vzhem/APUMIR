@@ -90,6 +90,7 @@ fun CallScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val remoteVideo by viewModel.remoteVideo.collectAsStateWithLifecycle()
     val captionLines by viewModel.captionLines.collectAsStateWithLifecycle()
+    val videoAdaptation by viewModel.videoAdaptationState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Микрофон: запрос со входом на экран; «Принять» без разрешения — сначала запрос.
@@ -182,6 +183,7 @@ fun CallScreen(
     val screenCapturer = remember {
         ScreenShareCapturer(context.applicationContext) { viewModel.sendVideoFrame(it) }
     }
+    LaunchedEffect(videoAdaptation) { screenCapturer.adaptation = videoAdaptation }
     val shareLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
@@ -461,6 +463,7 @@ fun CallScreen(
                         send = mediaLive,
                         front = frontCamera,
                         background = callBackground,
+                        adaptation = videoAdaptation,
                         onJpeg = { viewModel.sendVideoFrame(it) },
                         modifier = Modifier.fillMaxSize(),
                     )

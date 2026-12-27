@@ -40,6 +40,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.call.CallVideo
+import com.vladimir.messenger.data.call.VideoAdaptation
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -65,9 +66,10 @@ fun CallLocalPreview(
     modifier: Modifier = Modifier,
     background: com.vladimir.messenger.data.background.VideoBackground =
         com.vladimir.messenger.data.background.VideoBackground.NONE,
+    adaptation: VideoAdaptation = VideoAdaptation.DEFAULT,
 ) {
     if (background.isActive) {
-        CallBackgroundPreview(send = send, front = front, onJpeg = onJpeg, background = background, modifier = modifier)
+        CallBackgroundPreview(send = send, front = front, onJpeg = onJpeg, background = background, modifier = modifier, adaptation = adaptation)
         return
     }
     val context = LocalContext.current
@@ -80,6 +82,7 @@ fun CallLocalPreview(
     sendFlag.set(send)
     val lastSent = remember { AtomicLong(0L) }
     val jpegSink = rememberUpdatedState(onJpeg)
+    val adaptState = rememberUpdatedState(adaptation)
 
     DisposableEffect(front, owner) {
         val lease = callCameraLease.newOwner()
@@ -101,8 +104,8 @@ fun CallLocalPreview(
                 try {
                     if (!sendFlag.get()) return@setAnalyzer
                     val now = System.currentTimeMillis()
-                    if (now - lastSent.get() < 120L) return@setAnalyzer
-                    val packed = image.packJpeg() ?: return@setAnalyzer
+                    if (now - lastSent.get() < adaptState.value.intervalMs) return@setAnalyzer
+                    val packed = image.packJpeg(adaptState.value) ?: return@setAnalyzer
                     lastSent.set(now)
                     jpegSink.value(packed)
                 } finally {
@@ -150,11 +153,11 @@ private fun decodeRemoteJpeg(packed: ByteArray): Bitmap? {
     )
 }
 
-private fun ImageProxy.packJpeg(): ByteArray? {
+private fun ImageProxy.packJpeg(adaptation: VideoAdaptation): ByteArray? {
     val rotation = imageInfo.rotationDegrees
-    var quality = 42
+    var quality = adaptation.qualityStart
     var jpeg = toJpeg(quality) ?: return null
-    while (jpeg.size > CallVideo.MAX_JPEG_BYTES && quality > 22) {
+    while (jpeg.size > CallVideo.MAX_JPEG_BYTES && quality > adaptation.qualityMin) {
         quality -= 10
         jpeg = toJpeg(quality) ?: return null
     }
@@ -212,6 +215,7 @@ private fun CallBackgroundPreview(
     onJpeg: (ByteArray) -> Unit,
     background: com.vladimir.messenger.data.background.VideoBackground,
     modifier: Modifier = Modifier,
+    adaptation: VideoAdaptation = VideoAdaptation.DEFAULT,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -220,6 +224,7 @@ private fun CallBackgroundPreview(
     sendFlag.set(send)
     val lastSent = remember { AtomicLong(0L) }
     val jpegSink = rememberUpdatedState(onJpeg)
+    val adaptState = rememberUpdatedState(adaptation)
     var frame by remember { mutableStateOf<Bitmap?>(null) }
     var backgroundPending by remember { mutableStateOf(true) }
     var backgroundStatus by remember { mutableStateOf<String?>(null) }
@@ -242,7 +247,7 @@ private fun CallBackgroundPreview(
             analysis.setAnalyzer(executor) { image ->
                 try {
                     val now = System.currentTimeMillis()
-                    if (now - lastSent.get() < 150L) return@setAnalyzer
+                    if (now - lastSent.get() < adaptState.value.intervalMs) return@setAnalyzer
                     val rawSource = runCatching { image.toBitmap() }.getOrNull() ?: return@setAnalyzer
                     // toBitmap() кадр не поворачивает: приводим в обычное положение
                     // сами, иначе на части телефонов фон ложился на боковой кадр.
@@ -272,9 +277,9 @@ private fun CallBackgroundPreview(
                     if (sendFlag.get()) {
                         // Кадр уже повёрнут выше, второй поворот не нужен.
                         val rotation = 0
-                        var quality = 42
+                        var quality = adaptState.value.qualityStart
                         var jpeg: ByteArray? = null
-                        while (quality >= 18) {
+                        while (quality >= adaptState.value.qualityMin) {
                             val out = ByteArrayOutputStream()
                             composited.compress(Bitmap.CompressFormat.JPEG, quality, out)
                             jpeg = out.toByteArray()
