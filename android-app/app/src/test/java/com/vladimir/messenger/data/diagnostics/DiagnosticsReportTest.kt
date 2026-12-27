@@ -1327,7 +1327,12 @@ class DiagnosticsReportTest {
             journal = emptyList(),
             logcat = emptyList(),
         )
-        assertTrue(quiet.contains("срок хранения новых файловых передач: 24 ч"))
+        // Задача 35: по умолчанию отчёт говорит про вечное хранение завершённого.
+        assertTrue(
+            quiet.contains(
+                "новые передачи: окно приёма 24 ч; завершённые хранятся всегда, пока владелец сам не удалит",
+            ),
+        )
         assertTrue(quiet.contains("убрано просроченного=0 (копий на диске освобождено=0)"))
 
         val swept = DiagnosticsReport.render(
