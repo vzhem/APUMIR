@@ -1288,8 +1288,9 @@ mod tests {
 
         fn binding_response(request: &[u8], mapped: SocketAddr) -> Vec<u8> {
             let mut out = Vec::with_capacity(32);
-            // Success Response, длина тела 8, magic cookie, тот же transaction id.
-            out.extend_from_slice(&[0x01, 0x01, 0x00, 0x08]);
+            // Success Response, длина тела 12 (заголовок атрибута 4 + значение 8),
+            // magic cookie, тот же transaction id.
+            out.extend_from_slice(&[0x01, 0x01, 0x00, 0x0C]);
             out.extend_from_slice(&[0x21, 0x12, 0xA4, 0x42]);
             out.extend_from_slice(&request[8..20]);
             // XOR-MAPPED-ADDRESS: reserved=0, family=IPv4, порт/адрес XOR cookie.
