@@ -106,73 +106,106 @@ private data class MediaRow(
     val isVideo: Boolean,
     val durationMs: Long,
     val sizeBytes: Long,
+    val dateAddedSec: Long = 0L,
 )
 
 private fun mediaPermissions(): Array<String> =
-    if (Build.VERSION.SDK_INT >= 33) {
+    if (Build.VERSION.SDK_INT >= 34) {
+        // «Выбранные фото» (Android 14): без этого литерала система не предложит
+        // частичный доступ, а запрос двух полных разрешений вернёт отказ.
+        arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+        )
+    } else if (Build.VERSION.SDK_INT >= 33) {
         arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
     } else {
         arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
-private fun hasMediaPermissions(context: Context): Boolean =
-    mediaPermissions().all {
-        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+private fun hasMediaPermissions(context: Context): Boolean {
+    fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    if (Build.VERSION.SDK_INT >= 33) {
+        // Полный доступ или частичный («выбранные фото»): галерея в обоих
+        // случаях отдаёт то, что доступно, пустого тупика быть не должно.
+        return (granted(Manifest.permission.READ_MEDIA_IMAGES) &&
+            granted(Manifest.permission.READ_MEDIA_VIDEO)) ||
+            (Build.VERSION.SDK_INT >= 34 &&
+                granted("android.permission.READ_MEDIA_VISUAL_USER_SELECTED"))
     }
+    return granted(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
 
-/** Последние фото и видео устройства, новые первыми. Вызывать не с главного потока. */
+/**
+ * Последние фото и видео устройства, новые первыми. Вызывать не с главного потока.
+ *
+ * Задача 37 (жалоба владельца на CUBOT/Android 14): прежний единый запрос
+ * к `Files.getContentUri("external")` через Bundle-аргументы на ряде
+ * прошивок молча возвращал пусто. Теперь — типизированные коллекции
+ * Images/Video классическим запросом, сначала основной том, при пустом
+ * результате — внешний; сбои пишутся в лог, а не глотаются в «пусто».
+ */
 private fun loadRecentMedia(context: Context, limit: Int = 300): List<MediaRow> {
-    val base = MediaStore.Files.getContentUri("external")
-    val projection = arrayOf(
-        MediaStore.Files.FileColumns._ID,
-        MediaStore.Files.FileColumns.MEDIA_TYPE,
-        MediaStore.Files.FileColumns.DURATION,
-        MediaStore.Files.FileColumns.SIZE,
-        MediaStore.Files.FileColumns.DATE_ADDED,
-    )
-    val selection =
-        "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (?,?)"
-    val selectionArgs = arrayOf(
-        MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
-        MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString(),
-    )
-    val cursor = if (Build.VERSION.SDK_INT >= 30) {
-        val queryArgs = Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
-            putStringArray(
-                ContentResolver.QUERY_ARG_SORT_COLUMNS,
-                arrayOf(MediaStore.Files.FileColumns.DATE_ADDED),
+    val rows = ArrayList<MediaRow>()
+    fun collect(base: Uri, isVideo: Boolean) {
+        val projection = if (isVideo) {
+            arrayOf(
+                MediaStore.Video.Media._ID,
+                MediaStore.Video.Media.SIZE,
+                MediaStore.Video.Media.DATE_ADDED,
+                MediaStore.Video.Media.DURATION,
             )
-            putInt(
-                ContentResolver.QUERY_ARG_SORT_DIRECTION,
-                ContentResolver.QUERY_SORT_DIRECTION_DESCENDING,
+        } else {
+            arrayOf(
+                MediaStore.Images.Media._ID,
+                MediaStore.Images.Media.SIZE,
+                MediaStore.Images.Media.DATE_ADDED,
             )
-            putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
         }
-        context.contentResolver.query(base, projection, queryArgs, null)
-    } else {
-        @Suppress("DEPRECATION")
-        context.contentResolver.query(
-            base, projection, selection, selectionArgs,
-            "${MediaStore.Files.FileColumns.DATE_ADDED} DESC LIMIT $limit",
+        val cursor = context.contentResolver.query(
+            base,
+            projection,
+            null,
+            null,
+            "${MediaStore.MediaColumns.DATE_ADDED} DESC LIMIT $limit",
         )
-    }
-    val rows = mutableListOf<MediaRow>()
-    cursor?.use {
-        val idColumn = it.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
-        val typeColumn = it.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
-        val durationColumn = it.getColumnIndex(MediaStore.Files.FileColumns.DURATION)
-        val sizeColumn = it.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
-        while (it.moveToNext()) {
-            val id = it.getLong(idColumn)
-            val isVideo = it.getInt(typeColumn) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
-            val duration = if (durationColumn >= 0 && !it.isNull(durationColumn)) it.getLong(durationColumn) else 0L
-            val size = if (sizeColumn >= 0 && !it.isNull(sizeColumn)) it.getLong(sizeColumn) else 0L
-            rows += MediaRow(ContentUris.withAppendedId(base, id), isVideo, duration, size)
+        cursor?.use {
+            val idColumn = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+            val sizeColumn = it.getColumnIndex(MediaStore.MediaColumns.SIZE)
+            val dateColumn = it.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+            val durationColumn = if (isVideo) it.getColumnIndex(MediaStore.MediaColumns.DURATION) else -1
+            while (it.moveToNext()) {
+                val id = it.getLong(idColumn)
+                val size = if (sizeColumn >= 0 && !it.isNull(sizeColumn)) it.getLong(sizeColumn) else 0L
+                val duration = if (durationColumn >= 0 && !it.isNull(durationColumn)) {
+                    it.getLong(durationColumn)
+                } else {
+                    0L
+                }
+                rows += MediaRow(
+                    uri = ContentUris.withAppendedId(base, id),
+                    isVideo = isVideo,
+                    durationMs = duration,
+                    sizeBytes = size,
+                    dateAddedSec = it.getLong(dateColumn),
+                )
+            }
         }
     }
-    return rows
+    val volumes = listOf(MediaStore.VOLUME_EXTERNAL_PRIMARY, MediaStore.VOLUME_EXTERNAL)
+    for (volume in volumes) {
+        runCatching {
+            collect(MediaStore.Images.Media.getContentUri(volume), isVideo = false)
+            collect(MediaStore.Video.Media.getContentUri(volume), isVideo = true)
+        }.onFailure { error ->
+            Log.w("ChatMediaPicker", "media query failed for volume=$volume: ${error.message}", error)
+        }
+        if (rows.isNotEmpty()) break
+    }
+    rows.sortByDescending { it.dateAddedSec }
+    return rows.take(limit)
 }
 
 private fun formatDuration(ms: Long): String {
@@ -332,18 +365,32 @@ fun ChatMediaPickerSheet(
                     when {
                         !granted -> MediaPermissionContent(
                             onAllow = { permissionLauncher.launch(mediaPermissions()) },
+                            onCamera = onCamera,
                             onFile = onFile,
                         )
                         loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
                         }
-                        media.isEmpty() -> Box(
+                        media.isEmpty() -> Column(
                             Modifier.fillMaxSize().padding(24.dp),
-                            contentAlignment = Alignment.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
                         ) {
                             Text(
                                 stringResource(R.string.chat_media_picker_empty),
                                 textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(20.dp))
+                            ApuPremiumButton(
+                                label = stringResource(R.string.chat_media_picker_camera),
+                                icon = Icons.Filled.PhotoCamera,
+                                onClick = onCamera,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            ApuPremiumButton(
+                                label = stringResource(R.string.chat_media_picker_system),
+                                onClick = onFile,
+                                style = DiagnosticsActionStyle.QUIET,
                             )
                         }
                         else -> LazyVerticalStaggeredGrid(
@@ -602,7 +649,11 @@ private fun VideoQualityRow(
 }
 
 @Composable
-private fun MediaPermissionContent(onAllow: () -> Unit, onFile: () -> Unit) {
+private fun MediaPermissionContent(
+    onAllow: () -> Unit,
+    onCamera: () -> Unit,
+    onFile: () -> Unit,
+) {
     Column(
         Modifier.fillMaxWidth().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -622,6 +673,13 @@ private fun MediaPermissionContent(onAllow: () -> Unit, onFile: () -> Unit) {
         ApuPremiumButton(
             label = stringResource(R.string.chat_media_picker_allow),
             onClick = onAllow,
+        )
+        Spacer(Modifier.height(8.dp))
+        ApuPremiumButton(
+            label = stringResource(R.string.chat_media_picker_camera),
+            icon = Icons.Filled.PhotoCamera,
+            onClick = onCamera,
+            style = DiagnosticsActionStyle.QUIET,
         )
         Spacer(Modifier.height(8.dp))
         ApuPremiumButton(

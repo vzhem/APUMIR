@@ -2867,4 +2867,6 @@ The file is not on this phone</string>
     <string name="ga_tab_media">Media</string>
     <string name="ga_tab_files">Files</string>
     <string name="library_empty_media">No media yet</string>
+    <string name="chat_media_picker_camera">Camera</string>
+    <string name="library_download_started">Asking members for the file — it will appear here once downloaded.</string>
 </resources>

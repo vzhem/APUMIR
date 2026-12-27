@@ -14,7 +14,10 @@ import com.vladimir.messenger.data.group.copies
 import com.vladimir.messenger.data.group.deleteAuthorCopy
 import com.vladimir.messenger.data.group.previewThumb
 import com.vladimir.messenger.data.local.dao.FileTransferDao
+import com.vladimir.messenger.data.local.dao.MessageDao
 import com.vladimir.messenger.data.local.entity.FileTransferEntity
+import com.vladimir.messenger.data.local.entity.MessageEntity
+import com.vladimir.messenger.util.GroupFileMarker
 import com.vladimir.messenger.data.story.StoryVideoWire
 import com.vladimir.messenger.data.update.ApkUpdate
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -53,6 +56,11 @@ data class LibraryItem(
     /** Группа и хэш авторской копии (для групповых файлов). */
     val groupId: String?,
     val groupSha256: String?,
+    /**
+     * Файл известен по визитке сообщения группы, но байтов на телефоне ещё
+     * нет: открытие сначала просит файл у участников роя (задача 37).
+     */
+    val downloadable: Boolean = false,
 )
 
 data class MediaLibraryState(
@@ -72,6 +80,7 @@ data class MediaLibraryState(
 class MediaLibraryViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val transferDao: FileTransferDao,
+    private val messageDao: MessageDao,
     private val router: FileTransferRouter,
     private val groupFiles: GroupFileSwarm,
 ) : ViewModel() {
@@ -79,11 +88,31 @@ class MediaLibraryViewModel @Inject constructor(
     /** Группа из маршрута; null — медиатека всего приложения. */
     val groupId: String? = savedStateHandle.get<String>("groupId")?.takeIf { it.isNotBlank() }
 
+    /** Визитки по хэшу — для просьбы «скачать» из медиатеки группы. */
+    private val markerRequests =
+        java.util.concurrent.ConcurrentHashMap<String, Pair<MessageEntity, GroupFileMarker.Info>>()
+
     private val _state = MutableStateFlow(MediaLibraryState())
     val state = _state.asStateFlow()
 
     init {
         reload()
+    }
+
+    /**
+     * Попросить файл группы у автора/соседей (тап по плитке без байтов):
+     * рой докачает в фоне; по возвращении на экран медиатека перезагрузится
+     * и файл откроется как обычный локальный.
+     */
+    fun requestGroupDownload(item: LibraryItem) {
+        val sha = item.groupSha256 ?: return
+        val (message, info) = markerRequests[sha] ?: return
+        val gid = item.groupId ?: groupId ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                groupFiles.request(gid, message.id, info, message.senderId, manual = true)
+            }
+        }
     }
 
     fun reload() {
@@ -187,6 +216,48 @@ class MediaLibraryViewModel @Inject constructor(
                 groupSha256 = entry.sha256,
             )
         }
+        // Визитки сообщений группы (задача 37): файлы, которые в группе
+        // опубликовали, но целиком сюда не скачивали (или скачали давно, до
+        // вечного хранения). Показываем все — с миниатюрой, если есть, или
+        // значком; открытие без байтов попросит файл у участников роя.
+        val gid = groupId
+        if (gid != null) {
+            // Строки без байтов (файл убрали до вечного хранения) заменяем
+            // маркерными записями: они несут просьбу о скачивании из роя.
+            items.removeAll { it.groupId == gid && it.groupSha256 != null && it.openFile == null }
+            val coveredShas = items.mapNotNull { it.groupSha256 }.toHashSet()
+            val markerMessages = runCatching {
+                messageDao.getGroupFileMarkerMessages(gid, MARKER_MESSAGE_LIMIT)
+            }.getOrDefault(emptyList())
+            for (message in markerMessages) {
+                val info = GroupFileMarker.parse(message.text) ?: continue
+                if (!coveredShas.add(info.sha256)) continue
+                markerRequests[info.sha256] = message to info
+                val author = runCatching {
+                    groupFiles.authorCopy(gid, info.sha256)
+                }.getOrNull()
+                val receivedRow = runCatching {
+                    transferDao.getForFile(gid, info.sha256)
+                }.getOrDefault(emptyList()).firstOrNull { it.state == "COMPLETE" }
+                val received = receivedRow?.let { router.presentReceivedFile(it) }
+                val open = received ?: author
+                val thumb = open ?: groupFiles.previewThumb(info.sha256)
+                items += LibraryItem(
+                    key = "grpmsg:" + gid + ":" + info.sha256,
+                    title = info.displayName,
+                    kind = kindOf(info.mediaType, info.displayName),
+                    sizeBytes = info.sizeBytes,
+                    atMs = message.timestamp,
+                    mediaType = info.mediaType,
+                    openFile = open,
+                    thumbFile = thumb,
+                    transferId = receivedRow?.transferId,
+                    groupId = gid,
+                    groupSha256 = info.sha256,
+                    downloadable = open == null,
+                )
+            }
+        }
         items.sortedByDescending { it.atMs }
     }
 
@@ -212,5 +283,6 @@ class MediaLibraryViewModel @Inject constructor(
 
     private companion object {
         const val LIBRARY_ROW_LIMIT = 1000
+        const val MARKER_MESSAGE_LIMIT = 500
     }
 }

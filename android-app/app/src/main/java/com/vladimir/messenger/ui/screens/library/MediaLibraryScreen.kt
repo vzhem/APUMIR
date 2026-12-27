@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.swarm.StoragePolicy
@@ -178,7 +179,18 @@ fun MediaLibraryBody(
         when (item.kind) {
             LibraryKind.PHOTO -> {
                 val index = viewerItems.indexOf(item)
-                if (index >= 0) viewerIndex = index else noFullFileFor = item
+                when {
+                    index >= 0 -> viewerIndex = index
+                    item.downloadable -> {
+                        viewModel.requestGroupDownload(item)
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.library_download_started),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                    else -> noFullFileFor = item
+                }
             }
             else -> {
                 if (item.openFile != null) {
@@ -189,6 +201,13 @@ fun MediaLibraryBody(
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
+                } else if (item.downloadable) {
+                    viewModel.requestGroupDownload(item)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.library_download_started),
+                        Toast.LENGTH_LONG,
+                    ).show()
                 } else {
                     noFullFileFor = item
                 }
@@ -198,6 +217,14 @@ fun MediaLibraryBody(
 
     fun onLongPress(item: LibraryItem) {
         if (selected.isEmpty()) selected = setOf(item.key) else toggle(item)
+    }
+
+    // Вернулись на экран (например, файл докачался в фоне) — перечитаем список.
+    var resumedOnce by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        if (resumedOnce) viewModel.reload()
+        resumedOnce = true
+        onPauseOrDispose { }
     }
 
     Box(modifier = modifier.fillMaxSize()) {

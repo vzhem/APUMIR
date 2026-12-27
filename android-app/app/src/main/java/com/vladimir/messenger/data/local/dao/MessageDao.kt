@@ -55,6 +55,17 @@ interface MessageDao {
             "(timestamp < :beforeTimestamp OR (timestamp = :beforeTimestamp AND id < :beforeId)) " +
             "ORDER BY timestamp DESC, id DESC LIMIT :limit"
     )
+    /**
+     * Сообщения группы с визитками файлов (APUFILE1) — медиатека группы
+     * показывает и то, что ещё не скачано целиком: сначала по визитке
+     * видно, что файл вообще есть (задача 37).
+     */
+    @Query(
+        "SELECT * FROM messages WHERE chatId = :chatId AND text LIKE '%APUFILE1:%' " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit"
+    )
+    suspend fun getGroupFileMarkerMessages(chatId: String, limit: Int): List<MessageEntity>
+
     suspend fun getOlderMessages(
         chatId: String,
         beforeTimestamp: Long,
