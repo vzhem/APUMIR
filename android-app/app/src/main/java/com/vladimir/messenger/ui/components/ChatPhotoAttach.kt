@@ -304,8 +304,27 @@ private fun ChatPhotoAttachHost(
     val scope = rememberCoroutineScope()
 
     // Запасной путь пикера без разрешения на медиа: обычный системный выбор.
+    // Картинка — как раньше в редактор, видео пережимаем в высоком качестве
+    // тем же путём, что галерею; документы уходят как есть (это и есть файл).
     val fileFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { picked -> if (!state.openEditorIfImage(picked)) onReady(picked) }
+        if (uri != null && !state.openEditorIfImage(uri)) {
+            val isVideo = context.contentResolver.getType(uri).orEmpty().startsWith("video/")
+            if (isVideo) {
+                state.preparing = true
+                scope.launch {
+                    try {
+                        val prepared = withContext(Dispatchers.IO) {
+                            preparedOutgoingUri(context, ChatMediaPick(uri, true, VideoQuality.HIGH))
+                        }
+                        onReady(prepared ?: uri)
+                    } finally {
+                        state.preparing = false
+                    }
+                }
+            } else {
+                onReady(uri)
+            }
+        }
     }
 
     if (state.showMediaPicker) {

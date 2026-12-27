@@ -931,8 +931,17 @@ class ChatDetailViewModel @Inject constructor(
                 check(chatRepository.markOutgoingFileRequeued(messageId)) {
                     appContext.getString(R.string.cdv_status_changed)
                 }
+                // Повтор с системным выбором: видео пережимаем в высоком качестве,
+                // как обычную отправку из галереи, — иначе тяжёлый оригинал уходит сырым.
+                val sourceUri = runCatching {
+                    if (appContext.contentResolver.getType(uri).orEmpty().startsWith("video/")) {
+                        com.vladimir.messenger.data.video.VideoTranscoder.transcodeToCache(appContext, uri, com.vladimir.messenger.data.video.VideoQuality.HIGH)
+                    } else {
+                        null
+                    }
+                }.getOrNull() ?: uri
                 fileTransferRouter.retryOutgoingFile(
-                    source = uri,
+                    source = sourceUri,
                     messageId = messageId,
                     chatId = message.chatId,
                     recipientNodeId = recipientId,
