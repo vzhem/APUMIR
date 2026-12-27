@@ -1,6 +1,7 @@
 package com.vladimir.messenger.data.push
 
 import android.content.Context
+import android.util.Log
 import java.util.concurrent.CancellationException
 import java.util.logging.Logger
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,70 @@ internal object PushEpochPublish {
      */
     private val unansweredRequests = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
+    // Ограничители переживают перезапуск процесса. OEM-киллеры на слабых телефонах
+    // сносят процесс десятки раз в день; чисто RAM-карты каждый старт начинали
+    // окна просьб и объявлений заново (отчёт server7, v11.74.635: просьб_об_эпохе
+    // 2900 при живых ограничителях внутри одного процесса). Пишем три карты,
+    // которые держат сетевые окна; чтение — один раз в процессе.
+    private const val GATES_PREFS = "push_epoch_gates_v1"
+    private val gatesLock = Any()
+    @Volatile private var gatesLoaded = false
+    @Volatile private var gateContext: Context? = null
+
+    private fun loadGatesOnce(context: Context) {
+        if (gatesLoaded) return
+        synchronized(gatesLock) {
+            if (gatesLoaded) return
+            val app = context.applicationContext
+            gateContext = app
+            gatesLoaded = true
+            try {
+                val prefs = app.getSharedPreferences(GATES_PREFS, Context.MODE_PRIVATE)
+                parseLongEntries(prefs.getString("lastOffer", null)).forEach { (id, at) -> lastOfferAtMs.putIfAbsent(id, at) }
+                parseLongEntries(prefs.getString("lastRequest", null)).forEach { (id, at) -> lastRequestAtMs.putIfAbsent(id, at) }
+                parseIntEntries(prefs.getString("unanswered", null)).forEach { (id, n) -> unansweredRequests.putIfAbsent(id, n) }
+            } catch (e: Exception) {
+                Log.w("PushEpochPublish", "epoch gates load failed", e)
+            }
+        }
+    }
+
+    private fun saveGates() {
+        val app = gateContext ?: return
+        try {
+            app.getSharedPreferences(GATES_PREFS, Context.MODE_PRIVATE).edit()
+                .putString("lastOffer", formatEntries(lastOfferAtMs))
+                .putString("lastRequest", formatEntries(lastRequestAtMs))
+                .putString("unanswered", formatIntEntries(unansweredRequests))
+                .apply()
+        } catch (e: Exception) {
+            Log.w("PushEpochPublish", "epoch gates save failed", e)
+        }
+    }
+
+    private fun formatEntries(map: Map<String, Long>): String =
+        map.entries.take(512).joinToString(";") { "${it.key}|${it.value}" }
+
+
+    private fun formatIntEntries(map: Map<String, Int>): String =
+        map.entries.take(512).joinToString(";") { "${it.key}|${it.value}" }
+
+    private fun parseLongEntries(raw: String?): List<Pair<String, Long>> =
+        splitEntries(raw).mapNotNull { (id, value) -> value.toLongOrNull()?.let { id to it } }
+
+    private fun parseIntEntries(raw: String?): List<Pair<String, Int>> =
+        splitEntries(raw).mapNotNull { (id, value) -> value.toIntOrNull()?.let { id to it } }
+
+    private fun splitEntries(raw: String?): List<Pair<String, String>> {
+        if (raw.isNullOrBlank()) return emptyList()
+        // Node id — pk_ + base64url без '+'/'/'/'|'/'', поэтому последний '|' — разделитель.
+        return raw.split(';').mapNotNull { segment ->
+            val cut = segment.lastIndexOf('|')
+            if (cut <= 0 || cut == segment.lastIndex) null
+            else segment.substring(0, cut) to segment.substring(cut + 1)
+        }
+    }
+
     /** Bounded per-pass quotas so large channels never flood the durable relay queue. */
     private const val MAX_UNANNOUNCED_OFFERS_PER_PASS = 48
     private const val MAX_REFRESH_OFFERS_PER_PASS = 8
@@ -117,17 +182,24 @@ internal object PushEpochPublish {
      * `эпоха_чужая: повтор=7860`: каждое повторение сбрасывало backoff, анонс
      * уходил заново, собеседник отвечал тем же кадром — обмен замыкался в
      * кольцо, а кадры копились в очередях (300 своих ждали получателя,
-     * 31 254 попытки пробуждения). Окно ПРОСЬБЫ снимается всегда: повтор
-     * доказывает, что эпоха у собеседника есть.
+     * 31 254 попытки пробуждения). Окно ПРОСЬБЫ снимает только НОВАЯ эпоха:
+     * повтор старой
+     * сборки приходит в каждом её сообщении и не должен открывать заново
+     * просьбу, на которую собеседник уже ответил однажды.
      */
     internal fun notePeerEpochArrived(peerId: String, fresh: Boolean = true) {
         if (peerId.isBlank()) return
-        lastRequestAtMs.remove(peerId)
         PushWakePublish.noteEpochArrivedForWake(peerId)
-        unansweredRequests.remove(peerId)
+        // Повтор уже известной эпохи окно просьбы НЕ открывает: отчёт server7 —
+        // 13 722 повтора от старых сборок (эпоха едет в каждом их сообщении), и
+        // каждый сбрасывал счётчик неотвеченных, снова разрешая просьбу.
+        // Снимает окно только НОВАЯ эпоха — она и есть доказательство ответа.
         if (fresh) {
+            lastRequestAtMs.remove(peerId)
+            unansweredRequests.remove(peerId)
             failures.remove(peerId)
             lastAttemptAtMs.remove(peerId)
+            saveGates()
         }
     }
 
@@ -148,6 +220,7 @@ internal object PushEpochPublish {
         lastOfferAtMs.remove(peerId)
         lastAttemptAtMs.remove(peerId)
         failures.remove(peerId)
+        saveGates()
     }
 
     /**
@@ -181,6 +254,7 @@ internal object PushEpochPublish {
      */
     suspend fun noteCorrespondent(context: Context, peerId: String, passive: Boolean = false) {
         if (peerId.isBlank()) return
+        loadGatesOnce(context)
         val app = context.applicationContext
         if (!PushServiceLocator.enabled(app)) return
         val now = System.currentTimeMillis()
@@ -232,6 +306,7 @@ internal object PushEpochPublish {
                     // generation until the next registration rotates it.
                     failures.remove(peerId)
                     lastOfferAtMs[peerId] = now
+                    saveGates()
                     shared.journals.registrations.announced(
                         PushRegistrationStore.Participants(
                             pass.localId, pass.peerId, pass.localBinding, pass.pinnedPeerBinding,
@@ -493,6 +568,7 @@ internal object PushEpochPublish {
      */
     suspend fun requestEpoch(context: Context, peerId: String) {
         if (peerId.isBlank()) return
+        loadGatesOnce(context)
         val now = System.currentTimeMillis()
         val previous = lastRequestAtMs[peerId] ?: 0L
         val unanswered = unansweredRequests[peerId] ?: 0
@@ -509,6 +585,7 @@ internal object PushEpochPublish {
                 // Часы ушли назад (смена пояса, первая синхронизация): не просим
                 // и сдвигаем отсчёт, чтобы скачок не открывал окно настежь.
                 lastRequestAtMs[peerId] = now
+                saveGates()
                 PushDiagnostics.noteEpochRequestThrottled()
                 return
             }
@@ -525,9 +602,11 @@ internal object PushEpochPublish {
         if (!EpochRequestGate.shouldAsk(attempts)) {
             failures[peerId] = (failures[peerId] ?: 0).coerceAtLeast(attempts)
             lastAttemptAtMs[peerId] = now
+            saveGates()
             PushDiagnostics.noteEpochRequestThrottled()
             return
         }
+        saveGates()
         // Просьба и есть объявление, поэтому кадр уходит немедленно; отметку
         // попытки поставит сам `noteCorrespondent` (иначе проверка `due`
         // увидела бы «только что пробовали» и не отправила бы ничего).

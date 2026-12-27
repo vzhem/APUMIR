@@ -284,6 +284,16 @@ fn restore_relay_custody(
                 );
             }
             let total = outcome.records.len();
+            // Свои записи — первыми (стабильная сортировка сохраняет порядок
+            // загрузки внутри каждой группы). Лимит загрузки берёт записи по
+            // возрастанию срока, и при переполнении хранилища чужие записи,
+            // истекающие раньше, вытесняли нашу переписку из восстановления:
+            // рамка RAM конечна, а своя переписка дороже чужой транзитной.
+            let mut records = outcome.records;
+            if !own_origin.is_empty() {
+                let own = own_origin.to_string();
+                records.sort_by_key(|r| r.origin_sender != own);
+            }
             let mut restored = 0usize;
             let mut own_restored = 0usize;
             let mut recipient_full = 0usize;
@@ -291,7 +301,7 @@ fn restore_relay_custody(
             let mut own_full = 0usize;
             let mut transient_dropped = 0usize;
             let mut stale_own_skipped = 0usize;
-            for record in outcome.records {
+            for record in records {
                 // Старые служебные записи, в том числе запечатанные файловые
                 // фрагменты с `frag-` ID и scope `direct`, переживали неделю.
                 // При восстановлении убираем только распознанные служебные
@@ -2605,16 +2615,26 @@ impl P2PCore {
                     .map(|(_, at)| *at).unwrap_or(0);
                 directory.needs_lookup(id, addr, learned, now)
             }).collect();
-            // Мёртвый UDP (VPN/строгий NAT): STUN ни разу не ответил и ни
-            // одно исходящее соединение не открылось, а PEX всё равно долбит
-            // публичные адреса таймаутами по 4 с (server7 2026-12-26: 117
-            // отказов подключения за 2 мин 45 с). Публичные пробы подавляем
-            // на 10 минут; LAN/private не трогаем. По истечении срока — один
-            // тестовый раунд, потом подавление продлевается, пока мёртво.
+            // Мёртвый UDP (VPN/строгий NAT): STUN ни разу не ответил, а PEX всё
+            // равно долбит публичные адреса таймаутами по 4 с (server7
+            // 2026-12-26, v11.74.635: отказов подключения 266, STUN не ответил
+            // ни разу, подавлено раундов 0). Раньше критерием было «ни одного
+            // успешного соединения за запуск» — но несколько случайных успехов
+            // (17 при 266 отказах) навсегда отключали подавление. Критерий
+            // теперь по доле: отказов не меньше четырёх на каждое успешное
+            // соединение плюс запас 12. Публичные пробы подавляем на 10 минут;
+            // LAN/private не трогаем. По истечении срока — один тестовый раунд,
+            // потом подавление продлевается, пока мёртво.
             let counters = &super::outgoing_activity::POWER_COUNTERS;
+            let quic_connects = counters
+                .quic_connects_out
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let quic_fails = counters
+                .quic_fail_connect
+                .load(std::sync::atomic::Ordering::Relaxed);
             let udp_dead = outgoing_activity.last_stun_ok_ms() <= 0
-                && counters.quic_connects_out.load(std::sync::atomic::Ordering::Relaxed) == 0
-                && counters.quic_fail_connect.load(std::sync::atomic::Ordering::Relaxed) >= 12;
+                && quic_fails >= 12
+                && quic_fails >= quic_connects.saturating_mul(4).saturating_add(12);
             let suppress_public = if !udp_dead {
                 public_suppressed_until_ms = 0;
                 false
