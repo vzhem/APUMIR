@@ -230,7 +230,7 @@ class MediaLibraryViewModel @Inject constructor(
                 messageDao.getGroupFileMarkerMessages(gid, MARKER_MESSAGE_LIMIT)
             }.getOrDefault(emptyList())
             for (message in markerMessages) {
-                val info = GroupFileMarker.parse(message.text) ?: continue
+                val info = GroupFileMarker.parse(message.content) ?: continue
                 if (!coveredShas.add(info.sha256)) continue
                 markerRequests[info.sha256] = message to info
                 val author = runCatching {
