@@ -44,6 +44,13 @@ class EmergencyKeepAliveReceiver : BroadcastReceiver() {
             Log.w(TAG, "emergency receiver ignored unexpected action=" + (action ?: "null"))
             return
         }
+        // Выживание после перезагрузки/обновления — долговечный факт отчёта:
+        // без него «доставка молчала после перезагрузки» неотличима от
+        // «приёмник вообще не сработал» (пункт X диагноста).
+        when (action) {
+            ACTION_BOOT -> OperationalDiagnostics.noteBootReceived(replaced = false)
+            ACTION_PACKAGE_REPLACED -> OperationalDiagnostics.noteBootReceived(replaced = true)
+        }
         OperationalDiagnostics.tracker.count(OperationalCounter.DELIVERY_WAKE_ALARM)
         if (!com.vladimir.messenger.data.swarm.ServerMode.isEnabled(context) &&
             ClientPushReceiveAvailability.isReady(context)
@@ -166,6 +173,11 @@ object EmergencyKeepAlive {
         if (!DeliveryAssurance.serviceStopped(owner)) {
             Log.i(TAG, "ignoring stop from a superseded service")
             return
+        }
+        if (intentional) {
+            // Сон push-клиента и осознанные стопы — не «смерть»: следующему
+            // процессу эта метка запретит считать сон мёртвым провалом.
+            DeliveryAssurance.notePlannedStop(context, System.currentTimeMillis())
         }
         if (!DeliveryAssurance.isEnabled(context)) {
             cancel(context)

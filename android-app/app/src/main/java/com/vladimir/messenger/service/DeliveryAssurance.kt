@@ -31,6 +31,7 @@ object DeliveryAssurance {
     private const val PREFS = "apu_delivery_assurance"
     private const val KEY_WAKE_ENABLED = "wake_enabled"
     private const val KEY_LAST_ALIVE_MS = "last_alive_ms"
+    private const val KEY_PLANNED_STOP_MS = "planned_stop_ms"
     private const val KEY_LAST_WAKE_MS = "last_wake_ms"
     private const val KEY_WAKES = "wakes_count"
 
@@ -139,8 +140,23 @@ object DeliveryAssurance {
     internal fun serviceCreated(owner: Any) = heartbeat.created(owner)
 
     /** A real service start forces a new local heartbeat and updates UI history. */
-    internal fun serviceStarted(context: Context, owner: Any, nowMs: Long = System.currentTimeMillis()): Boolean =
-        heartbeat.started(owner, nowMs) { prefs(context).edit().putLong(KEY_LAST_ALIVE_MS, it).apply() }
+    internal fun serviceStarted(context: Context, owner: Any, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val started = heartbeat.started(owner, nowMs) { prefs(context).edit().putLong(KEY_LAST_ALIVE_MS, it).apply() }
+        // Живая служба: прошлая плановая остановка больше не объяснение.
+        if (started) prefs(context).edit().putLong(KEY_PLANNED_STOP_MS, 0L).apply()
+        return started
+    }
+
+    /**
+     * Служба остановилась сама (сон push-клиента, осознанный стоп): метка
+     * переживает процесс, чтобы следующий запуск не посчитал время сна
+     * «мёртвым провалом» (см. OperationalDiagnostics.noteSurvivalCheck).
+     */
+    fun notePlannedStop(context: Context, atMs: Long) {
+        prefs(context).edit().putLong(KEY_PLANNED_STOP_MS, atMs).apply()
+    }
+
+    fun plannedStopMs(context: Context): Long = prefs(context).getLong(KEY_PLANNED_STOP_MS, 0L)
 
     /** Only the current service's pulse may extend its heartbeat. */
     fun markAlive(context: Context, owner: Any, nowMs: Long = System.currentTimeMillis()) {

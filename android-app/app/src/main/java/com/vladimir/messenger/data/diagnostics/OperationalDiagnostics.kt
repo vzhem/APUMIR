@@ -44,10 +44,23 @@ object OperationalDiagnostics {
     private var baselineExpiredRows: Long? = null
     // Последний посчитанный goodput файлов (диаг 2026-12-26, п. C): без него
     // короткий процесс показывал -1 при живых накопительных счётчиках.
+    // Выживание после убийства/перезагрузки (диаг пункт X): счётчики живут
+    // в том же журнале, потому что счётчики трекера умирают вместе с процессом.
+    private var processStarts = 0L
+    private var bootCount = 0L
+    private var bootLastAtMs = 0L
+    private var replacedCount = 0L
+    private var replacedLastAtMs = 0L
+    private var deadGapCount = 0L
+    private var deadGapLastMs = 0L
+    private var deadGapMaxMs = 0L
+    private var deadGapLastAtMs = 0L
     private var goodputInBps: Long? = null
     private var goodputInAtMs: Long? = null
     private var goodputOutBps: Long? = null
     private var goodputOutAtMs: Long? = null
+    /** Дольше этого без пульса службы (и без плановой остановки) — провал. */
+    private const val DEAD_GAP_THRESHOLD_MS = 15L * 60_000L
     private val latestWrite = AtomicReference<String?>()
     private val writing = AtomicBoolean()
     private val writer by lazy { Executors.newSingleThreadExecutor { Thread(it, "apu-health-journal").apply { isDaemon = true } } }
@@ -83,12 +96,27 @@ object OperationalDiagnostics {
                     goodputOutBps = json.optLong("goodputOut", -1L).takeIf { it >= 0L }
                     goodputOutAtMs = json.optLong("goodputOutAt", 0L).takeIf { it > 0L }
                 }
+                if (json.has("survivalStarts")) {
+                    processStarts = json.optLong("survivalStarts", 0L)
+                    bootCount = json.optLong("bootCount", 0L)
+                    bootLastAtMs = json.optLong("bootAt", 0L)
+                    replacedCount = json.optLong("replacedCount", 0L)
+                    replacedLastAtMs = json.optLong("replacedAt", 0L)
+                    deadGapCount = json.optLong("deadGapCount", 0L)
+                    deadGapLastMs = json.optLong("deadGapLast", 0L)
+                    deadGapMaxMs = json.optLong("deadGapMax", 0L)
+                    deadGapLastAtMs = json.optLong("deadGapAt", 0L)
+                }
             }.onFailure {
                 val target = file!!.baseFile
                 if (target.exists() || File(target.path + ".bak").exists()) {
                     phases.clear(); baselineAt = null; baselineBytes = null; persistence = "read_failed"
                 }
             }
+            // install() доходит сюда один раз на процесс (guard выше): это и
+            // есть долговечный счётчик запусков процесса.
+            processStarts += 1
+            if (file != null) queueWriteLocked()
         }
         phase(DiagnosticPhase.PROCESS_START)
     }
@@ -102,6 +130,51 @@ object OperationalDiagnostics {
                 goodputOutBps = bps; goodputOutAtMs = now
             }
             if (file != null) queueWriteLocked()
+        }
+    }
+
+    /**
+     * Приёмник получил BOOT_COMPLETED ([replaced] = false) или
+     * MY_PACKAGE_REPLACED (true). Долговечный факт: после перезагрузки из
+     * отчёта видно, сработал ли подъём вообще, а не только «писем нет».
+     */
+    fun noteBootReceived(replaced: Boolean) {
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            if (replaced) {
+                replacedCount += 1; replacedLastAtMs = now
+            } else {
+                bootCount += 1; bootLastAtMs = now
+            }
+            if (file != null) queueWriteLocked()
+        }
+    }
+
+    /**
+     * Старт процесса: если прошлый процесс в последний раз пульсировал
+     * ([lastAliveMs] из DeliveryAssurance) больше порога назад и его конец
+     * не был плановой остановкой ([plannedStopAtMs] позже пульса), значит,
+     * приложение было мёртвым дольше, чем сторожу нужно на подъём, — считаем
+     * «мёртвым провалом». Чистый push-режим без постоянной службы сюда не
+     * попадает: там остановок без пульсов нет, а сон помечается плановым.
+     */
+    fun noteSurvivalCheck(lastAliveMs: Long, plannedStopAtMs: Long, nowMs: Long) {
+        if (lastAliveMs <= 0L) return
+        if (plannedStopAtMs > lastAliveMs) return
+        val gapMs = nowMs - lastAliveMs
+        if (gapMs <= DEAD_GAP_THRESHOLD_MS) return
+        synchronized(lock) {
+            deadGapCount += 1
+            deadGapLastMs = gapMs
+            if (gapMs > deadGapMaxMs) deadGapMaxMs = gapMs
+            deadGapLastAtMs = nowMs
+            if (file != null) queueWriteLocked()
+        }
+        runCatching {
+            TransferDiagnostics.record(
+                "delivery",
+                "обнаружен мёртвый провал: приложение не работало ${gapMs / 60_000L} мин, сторож не поднял",
+            )
         }
     }
 
@@ -158,6 +231,13 @@ object OperationalDiagnostics {
             appendLine("[устойчивый журнал фаз]")
             appendLine("phase_journal=$persistence · max_entries=64 · max_read_bytes=32768 · local_only=true")
             for ((phase, at) in phases) appendLine("phase=${phase.name.lowercase()} · ago_ms=${(now - at).coerceAtLeast(0)}")
+            if (processStarts > 0L || bootCount > 0L || replacedCount > 0L || deadGapCount > 0L) {
+                appendLine("survival: запусков_процесса=$processStarts · загрузок_телефона(boot_completed)=$bootCount · обновлений_приложения(package_replaced)=$replacedCount")
+                if (bootLastAtMs > 0L) appendLine("последняя_загрузка_телефона: ${DiagnosticsReport.formatDuration((now - bootLastAtMs).coerceAtLeast(0L))} назад")
+                if (replacedLastAtMs > 0L) appendLine("последнее_обновление_приложения: ${DiagnosticsReport.formatDuration((now - replacedLastAtMs).coerceAtLeast(0L))} назад")
+                appendLine("мёртвые_провалы(>15 мин без службы и без плановой остановки)=$deadGapCount · последний=${DiagnosticsReport.formatDuration(deadGapLastMs)} · максимум=${DiagnosticsReport.formatDuration(deadGapMaxMs)}")
+                appendLine("Провал = процесс убили, телефон выключили или приложение остановили вручную, и подъём по будильнику/загрузке не сработал за 15 минут. Плановая остановка в push-режиме провалом не считается; до первой разблокировки после перезагрузки приложение молчит по ограничению Android (данные закрыты).")
+            }
             appendLine("AtomicFile + coalesced writer; последнее событие перед убийством может не сохраниться. Нет трасс, текстов и идентификаторов.")
         }
     }
@@ -170,6 +250,10 @@ object OperationalDiagnostics {
             .put("baselineLive", baselineLiveRows ?: -1).put("baselineExpired", baselineExpiredRows ?: -1)
         goodputInBps?.let { json.put("goodputIn", it).put("goodputInAt", goodputInAtMs ?: 0L) }
         goodputOutBps?.let { json.put("goodputOut", it).put("goodputOutAt", goodputOutAtMs ?: 0L) }
+        if (processStarts > 0L) json.put("survivalStarts", processStarts)
+        if (bootCount > 0L) json.put("bootCount", bootCount).put("bootAt", bootLastAtMs)
+        if (replacedCount > 0L) json.put("replacedCount", replacedCount).put("replacedAt", replacedLastAtMs)
+        if (deadGapCount > 0L) json.put("deadGapCount", deadGapCount).put("deadGapLast", deadGapLastMs).put("deadGapMax", deadGapMaxMs).put("deadGapAt", deadGapLastAtMs)
         latestWrite.set(json.toString())
         scheduleWrite()
     }

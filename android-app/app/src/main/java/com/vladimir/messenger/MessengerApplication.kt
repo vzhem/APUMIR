@@ -167,6 +167,13 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         }.onFailure { Log.w("MessengerApp", "same-device identity cleanup skipped", it) }
         ApplicationStartupDiagnostics.progress.advance(ApplicationStartupProgress.Phase.AFTER_CLEANUP)
         com.vladimir.messenger.data.diagnostics.OperationalDiagnostics.install(this)
+        // Мёртвый провал прошлого процесса (убили/выключили/остановили, а
+        // сторож не поднял): долговечный счётчик для отчёта «Логи».
+        com.vladimir.messenger.data.diagnostics.OperationalDiagnostics.noteSurvivalCheck(
+            com.vladimir.messenger.service.DeliveryAssurance.lastAliveMs(this),
+            com.vladimir.messenger.service.DeliveryAssurance.plannedStopMs(this),
+            System.currentTimeMillis(),
+        )
         com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.install(this)
         // След последнего падения: рано, чтобы поймать падение любого экрана.
         com.vladimir.messenger.data.diagnostics.CrashTrace.install(this)
