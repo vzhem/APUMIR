@@ -366,14 +366,14 @@ fun ChatMediaPickerSheet(
                                             },
                                             onDrag = { change, _ ->
                                                 change.consume()
-                                                val anchor = dragAnchor ?: return@onDrag
+                                                val anchor = dragAnchor
                                                 val idx = mediaIndexAt(
                                                     Offset(
                                                         gridRootPos.x + change.position.x,
                                                         gridRootPos.y + change.position.y,
                                                     ),
-                                                ) ?: return@onDrag
-                                                applyDragRange(anchor, idx)
+                                                )
+                                                if (anchor != null && idx != null) applyDragRange(anchor, idx)
                                             },
                                             onDragEnd = { dragAnchor = null },
                                             onDragCancel = { dragAnchor = null },
