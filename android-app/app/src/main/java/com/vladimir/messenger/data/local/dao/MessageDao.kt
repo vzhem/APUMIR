@@ -68,7 +68,7 @@ interface MessageDao {
      * видно, что файл вообще есть (задача 37).
      */
     @Query(
-        "SELECT * FROM messages WHERE chatId = :chatId AND text LIKE '%APUFILE1:%' " +
+        "SELECT * FROM messages WHERE chatId = :chatId AND content LIKE '%APUFILE1:%' " +
             "ORDER BY timestamp DESC, id DESC LIMIT :limit"
     )
     suspend fun getGroupFileMarkerMessages(chatId: String, limit: Int): List<MessageEntity>
