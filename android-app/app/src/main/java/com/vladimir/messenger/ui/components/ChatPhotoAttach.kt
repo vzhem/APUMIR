@@ -182,7 +182,7 @@ fun rememberChatPhotoAttach(onReady: (Uri) -> Unit): ChatPhotoAttachState =
 @Composable
 fun rememberChatPhotoAttach(
     onReady: (Uri) -> Unit,
-    onComposed: ((ComposedPhoto) -> Unit)?,
+    onComposed: ((ComposedPhoto) -> Unit)? = null,
     onReadyBatch: ((List<Uri>) -> Unit)? = null,
 ): ChatPhotoAttachState {
     val context = LocalContext.current

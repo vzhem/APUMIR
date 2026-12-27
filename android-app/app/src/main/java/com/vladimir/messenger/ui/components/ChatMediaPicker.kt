@@ -114,7 +114,7 @@ private fun loadRecentMedia(context: Context, limit: Int = 300): List<MediaRow> 
             )
             putInt(
                 ContentResolver.QUERY_ARG_SORT_DIRECTION,
-                ContentResolver.QUERY_ARG_SORT_DIRECTION_DESCENDING,
+                ContentResolver.QUERY_SORT_DIRECTION_DESCENDING,
             )
             putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
         }
