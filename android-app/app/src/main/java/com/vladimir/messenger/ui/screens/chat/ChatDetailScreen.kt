@@ -563,38 +563,20 @@ fun ChatDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    val filteredRows = rememberFilteredChatRows(chatId, chatRows, searchQuery, textColorRevision); val shownRows = filteredRows.rows
-                    val visiblePinned = remember(uiState.pinned, textColorRevision) {
-                        uiState.pinned.filter {
-                            com.vladimir.messenger.data.textcolor.TextColorSettingsStore
-                                .allowsMessage(storeContext, it.textColor)
-                        }
-                    }
+                    val filteredRows = rememberFilteredChatRows(chatId, chatRows, searchQuery, textColorRevision); val shownRows = filteredRows.rows; val albumPlan = remember(shownRows, uiState.reactions, selectedMessageIds.isNotEmpty()) { chatAlbumPlan(shownRows, uiState.reactions.filterValues { it.isNotEmpty() }.keys, allow = selectedMessageIds.isEmpty()) }
+                    val visiblePinned = remember(uiState.pinned, textColorRevision) { uiState.pinned.filter { com.vladimir.messenger.data.textcolor.TextColorSettingsStore.allowsMessage(storeContext, it.textColor) } }
                     if (visiblePinned.isNotEmpty()) {
                         val feedScope = androidx.compose.runtime.rememberCoroutineScope()
                         ApuBubbleCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Icon(
-                                        androidx.compose.material.icons.Icons.Filled.PushPin,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                    Icon(androidx.compose.material.icons.Icons.Filled.PushPin, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        stringResource(R.string.pinned_count, visiblePinned.size, com.vladimir.messenger.data.local.MessagePinPolicy.MAX_PINNED_PER_SCOPE),
-                                        fontWeight = FontWeight.Medium,
-                                    )
+                                    Text(stringResource(R.string.pinned_count, visiblePinned.size, com.vladimir.messenger.data.local.MessagePinPolicy.MAX_PINNED_PER_SCOPE), fontWeight = FontWeight.Medium)
                                 }
                                 visiblePinned.forEach { m ->
                                     val pinnedIndex = shownRows.indexOfFirst { it.message?.id == m.id }
-                                    val rowModifier = if (filteredRows.current && pinnedIndex >= 0) {
-                                        Modifier.fillMaxWidth().clickable {
-                                            feedScope.launch { listState.scrollToItemWithMotion(pinnedIndex) }
-                                        }
-                                    } else {
-                                        Modifier.fillMaxWidth()
-                                    }
+                                    val rowModifier = if (filteredRows.current && pinnedIndex >= 0) Modifier.fillMaxWidth().clickable { feedScope.launch { listState.scrollToItemWithMotion(pinnedIndex) } } else Modifier.fillMaxWidth()
                                     Row(
                                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                         modifier = rowModifier,
@@ -657,6 +639,20 @@ fun ChatDetailScreen(
                                         },
                                     )
                                 }
+                                val albumRun = albumPlan.starts[index]
+                                if (albumRun != null) {
+                                    com.vladimir.messenger.ui.components.ChatMediaAlbumBubble(
+                                        items = albumRun.mapNotNull { memberIndex ->
+                                            val memberRow = shownRows[memberIndex]
+                                            val memberTransfer = memberRow.transfer ?: return@mapNotNull null
+                                            com.vladimir.messenger.ui.components.ChatAlbumMediaItem(memberTransfer, viewModel.previewFileFor(memberTransfer), memberRow.message?.id ?: memberTransfer.messageId)
+                                        },
+                                        isFromMe = transfer.direction == "OUTGOING",
+                                        selectionMode = selectedMessageIds.isNotEmpty(),
+                                        onToggleItem = { messageId -> messageSelection.toggle(messageId) },
+                                        onSwipeReplyItem = { messageId -> shownRows.firstOrNull { it.message?.id == messageId }?.message?.let { viewModel.startReply(it) }; Unit },
+                                    )
+                                } else if (index !in albumPlan.members) {
                                 FileTransferBubble(
                                     transfer = transfer,
                                     isFromMe = transfer.direction == "OUTGOING",
@@ -698,6 +694,7 @@ fun ChatDetailScreen(
                                             )
                                     }?.let { { viewModel.retryFileTransfer(transfer.messageId) } },
                                 )
+                                }
                                 // Реакции файла/гифки - той же строкой под пузырём,
                                 // что и у текстовых сообщений.
                                 row.message?.let { message ->

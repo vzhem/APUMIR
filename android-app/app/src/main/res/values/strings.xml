@@ -2839,6 +2839,13 @@
     <string name="chat_media_picker_allow">Разрешить доступ к фото</string>
     <string name="chat_media_picker_allow_hint">Нужен доступ к фото и видео на устройстве, чтобы выбирать их здесь. Без него можно прикрепить файл обычным системным окном.</string>
     <string name="chat_media_picker_system">Прикрепить файл…</string>
+    <string name="chat_media_picker_quality">Качество видео</string>
+    <string name="chat_media_picker_quality_original">Оригинал</string>
+    <string name="chat_media_picker_quality_high">Высокое</string>
+    <string name="chat_media_picker_quality_medium">Сжатое</string>
+    <string name="chat_media_picker_quality_economy">Экономия</string>
+    <string name="chat_media_picker_quality_hint">Сжатое видео: ≈ %1$s вместо %2$s</string>
+    <string name="chat_media_picker_compressing">Сжимаем видео…</string>
     <string name="chat_media_picker_empty">В галерее пока пусто</string>
     <string name="chat_photo_failed">Не удалось подготовить фото</string>
     <string name="pet_name_title">Имя питомца</string>

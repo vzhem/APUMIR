@@ -9,11 +9,18 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,36 +53,61 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.vladimir.messenger.R
+import com.vladimir.messenger.data.diagnostics.DiagnosticsReport
+import com.vladimir.messenger.data.video.VideoQuality
+import com.vladimir.messenger.data.video.VideoTranscoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Один выбранный в галерее элемент: картинка или видео. */
-data class ChatMediaPick(val uri: Uri, val isVideo: Boolean)
+/**
+ * Один выбранный в галерее элемент: картинка или видео. Для видео несёт
+ * выбранное качество перекодирования ([videoQuality]): пикер показывает
+ * выбор, когда выбрано хоть одно видео, а пережимает уже хост вложений.
+ */
+data class ChatMediaPick(
+    val uri: Uri,
+    val isVideo: Boolean,
+    val videoQuality: VideoQuality = VideoQuality.ORIGINAL,
+)
 
-private data class MediaRow(val uri: Uri, val isVideo: Boolean, val durationMs: Long)
+private data class MediaRow(
+    val uri: Uri,
+    val isVideo: Boolean,
+    val durationMs: Long,
+    val sizeBytes: Long,
+)
 
 private fun mediaPermissions(): Array<String> =
     if (Build.VERSION.SDK_INT >= 33) {
@@ -96,6 +128,7 @@ private fun loadRecentMedia(context: Context, limit: Int = 300): List<MediaRow> 
         MediaStore.Files.FileColumns._ID,
         MediaStore.Files.FileColumns.MEDIA_TYPE,
         MediaStore.Files.FileColumns.DURATION,
+        MediaStore.Files.FileColumns.SIZE,
         MediaStore.Files.FileColumns.DATE_ADDED,
     )
     val selection =
@@ -131,11 +164,13 @@ private fun loadRecentMedia(context: Context, limit: Int = 300): List<MediaRow> 
         val idColumn = it.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
         val typeColumn = it.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
         val durationColumn = it.getColumnIndex(MediaStore.Files.FileColumns.DURATION)
+        val sizeColumn = it.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
         while (it.moveToNext()) {
             val id = it.getLong(idColumn)
             val isVideo = it.getInt(typeColumn) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
             val duration = if (durationColumn >= 0 && !it.isNull(durationColumn)) it.getLong(durationColumn) else 0L
-            rows += MediaRow(ContentUris.withAppendedId(base, id), isVideo, duration)
+            val size = if (sizeColumn >= 0 && !it.isNull(sizeColumn)) it.getLong(sizeColumn) else 0L
+            rows += MediaRow(ContentUris.withAppendedId(base, id), isVideo, duration, size)
         }
     }
     return rows
@@ -155,9 +190,15 @@ private fun formatDuration(ms: Long): String {
  * одной кнопкой. В одиночном режиме тап сразу подтверждает выбор —
  * так галереи пользуются каналы и группы (их отправка пока по одному).
  *
+ * Доведено до телеграмного 2026-12-27 (п. T): долгая протяжка по сетке
+ * выделяет диапазон, плитка камеры показывает живой превью-кадр, а для
+ * выбранных видео над кнопкой отправки появляется выбор качества с
+ * оценкой итогового размера.
+ *
  * Без разрешения на медиа показывает объяснение и запасной путь через
  * системный выбор файла ([onFile]).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatMediaPickerSheet(
     multiSelect: Boolean,
@@ -171,6 +212,32 @@ fun ChatMediaPickerSheet(
     var media by remember { mutableStateOf<List<MediaRow>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<List<MediaRow>>(emptyList()) }
+    var videoQuality by remember { mutableStateOf(VideoQuality.HIGH) }
+
+    // Протяжка диапазона: границы видимых ячеек в корневых координатах окна.
+    // Индекс в сетке: 0 — плитка камеры, дальше media[index - 1].
+    val cellBounds = remember { mutableStateMapOf<Int, Rect>() }
+    var gridRootPos by remember { mutableStateOf(Offset.Zero) }
+    var dragAnchor by remember { mutableStateOf<Int?>(null) }
+    var dragBase by remember { mutableStateOf<List<MediaRow>>(emptyList()) }
+
+    fun mediaIndexAt(rootPos: Offset): Int? {
+        val gridIndex = cellBounds.entries.firstOrNull { it.value.contains(rootPos) }?.key ?: return null
+        val mediaIndex = gridIndex - 1
+        return mediaIndex.takeIf { it in media.indices }
+    }
+
+    fun applyDragRange(anchor: Int, current: Int) {
+        val lo = minOf(anchor, current)
+        val hi = maxOf(anchor, current)
+        val base = dragBase
+        val added = (lo..hi).asSequence()
+            .mapNotNull { media.getOrNull(it) }
+            .filter { it !in base }
+            .sortedBy { kotlin.math.abs(media.indexOf(it) - anchor) }
+            .toList()
+        selected = base + added
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -190,7 +257,33 @@ fun ChatMediaPickerSheet(
         if (multiSelect) {
             selected = if (row in selected) selected - row else selected + row
         } else {
-            onPicked(listOf(ChatMediaPick(row.uri, row.isVideo)))
+            onPicked(
+                listOf(
+                    ChatMediaPick(
+                        uri = row.uri,
+                        isVideo = row.isVideo,
+                        videoQuality = if (row.isVideo) VideoQuality.HIGH else VideoQuality.ORIGINAL,
+                    ),
+                ),
+            )
+        }
+    }
+
+    // Оценка экономии по выбранным видео для подписи под пресетами качества.
+    val qualityHint = remember(selected, videoQuality) {
+        val videos = selected.filter { it.isVideo }
+        if (videos.isEmpty() || videoQuality == VideoQuality.ORIGINAL) {
+            null
+        } else {
+            val original = videos.sumOf { it.sizeBytes }
+            val estimated = videos.sumOf { row ->
+                VideoTranscoder.estimateBytes(row.sizeBytes, row.durationMs, videoQuality) ?: row.sizeBytes
+            }
+            if (original > 0 && estimated in 1 until original) {
+                DiagnosticsReport.formatBytes(estimated) to DiagnosticsReport.formatBytes(original)
+            } else {
+                null
+            }
         }
     }
 
@@ -256,7 +349,37 @@ fun ChatMediaPickerSheet(
                         }
                         else -> LazyVerticalStaggeredGrid(
                             columns = StaggeredGridCells.Fixed(3),
-                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            modifier = Modifier.fillMaxWidth().weight(1f)
+                                .onGloballyPositioned { gridRootPos = it.positionInRoot() }
+                                .pointerInput(multiSelect, media) {
+                                    if (multiSelect) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { offset ->
+                                                val idx = mediaIndexAt(
+                                                    Offset(gridRootPos.x + offset.x, gridRootPos.y + offset.y),
+                                                )
+                                                if (idx != null) {
+                                                    dragAnchor = idx
+                                                    dragBase = selected
+                                                    applyDragRange(idx, idx)
+                                                }
+                                            },
+                                            onDrag = { change, _ ->
+                                                change.consume()
+                                                val anchor = dragAnchor ?: return@onDrag
+                                                val idx = mediaIndexAt(
+                                                    Offset(
+                                                        gridRootPos.x + change.position.x,
+                                                        gridRootPos.y + change.position.y,
+                                                    ),
+                                                ) ?: return@onDrag
+                                                applyDragRange(anchor, idx)
+                                            },
+                                            onDragEnd = { dragAnchor = null },
+                                            onDragCancel = { dragAnchor = null },
+                                        )
+                                    }
+                                },
                             contentPadding = PaddingValues(2.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalItemSpacing = 2.dp,
@@ -265,32 +388,37 @@ fun ChatMediaPickerSheet(
                                 // Камера — высокая плитка первой колонки, как в Telegram:
                                 // staggered-сетка обтекает её остальными кадрами.
                                 Box(
-                                    Modifier.aspectRatio(0.5f)
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(Color(0xFF3A4150), Color(0xFF232833)),
-                                            ),
-                                        )
-                                        .apuTapHaptics()
-                                        .clickable { onCamera() },
+                                    Modifier.onGloballyPositioned { cellBounds[0] = it.boundsInRoot() },
                                 ) {
-                                    Icon(
-                                        Icons.Filled.PhotoCamera,
-                                        contentDescription = stringResource(R.string.chat_photo_take),
-                                        tint = Color.White.copy(alpha = 0.9f),
-                                        modifier = Modifier.align(Alignment.Center).size(36.dp),
-                                    )
+                                    CameraTile(onCamera = onCamera)
                                 }
                             }
-                            items(media, key = { it.uri.toString() }) { row ->
+                            itemsIndexed(
+                                items = media,
+                                key = { _, row -> row.uri.toString() },
+                            ) { index, row ->
                                 MediaCell(
                                     row = row,
                                     order = if (multiSelect) selected.indexOf(row).let { if (it >= 0) it + 1 else 0 } else 0,
                                     showBadge = multiSelect,
                                     onClick = { toggle(row) },
+                                    onBounds = { cellBounds[index + 1] = it },
                                 )
                             }
                         }
+                    }
+                    if (multiSelect && selected.any { it.isVideo }) {
+                        VideoQualityRow(
+                            quality = videoQuality,
+                            onQuality = { videoQuality = it },
+                            hint = qualityHint?.let { (estimated, original) ->
+                                stringResource(
+                                    R.string.chat_media_picker_quality_hint,
+                                    estimated,
+                                    original,
+                                )
+                            },
+                        )
                     }
                     if (multiSelect && selected.isNotEmpty()) {
                         Box(
@@ -299,7 +427,15 @@ fun ChatMediaPickerSheet(
                         ) {
                             ApuPremiumContentButton(
                                 onClick = {
-                                    onPicked(selected.map { ChatMediaPick(it.uri, it.isVideo) })
+                                    onPicked(
+                                        selected.map { row ->
+                                            ChatMediaPick(
+                                                uri = row.uri,
+                                                isVideo = row.isVideo,
+                                                videoQuality = if (row.isVideo) videoQuality else VideoQuality.ORIGINAL,
+                                            )
+                                        },
+                                    )
                                 },
                             ) {
                                 Icon(Icons.Filled.ArrowUpward, contentDescription = null)
@@ -312,6 +448,156 @@ fun ChatMediaPickerSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Плитка камеры: с разрешением показывает живое превью, без — прежний градиент с иконкой. */
+@Composable
+private fun CameraTile(onCamera: () -> Unit) {
+    val context = LocalContext.current
+    val granted = remember(context) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    }
+    Box(
+        Modifier.aspectRatio(0.5f)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF3A4150), Color(0xFF232833)),
+                ),
+            )
+            .apuTapHaptics()
+            .clickable { onCamera() },
+    ) {
+        if (granted) {
+            CameraTilePreview(Modifier.fillMaxSize())
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.4f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.PhotoCamera,
+                    contentDescription = stringResource(R.string.chat_photo_take),
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        } else {
+            Icon(
+                Icons.Filled.PhotoCamera,
+                contentDescription = stringResource(R.string.chat_photo_take),
+                tint = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.align(Alignment.Center).size(36.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Живое превью камеры в плитке галереи — тем же приёмом, что и
+ * `StoryCameraDialog`: PreviewView + bindToLifecycle. Плитка умирает
+ * вместе с листом (или уезжает за экран), превью отвязывается в dispose.
+ */
+@Composable
+private fun CameraTilePreview(modifier: Modifier) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val previewView = remember(context) {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+    }
+    val providerFuture = remember(context) { ProcessCameraProvider.getInstance(context) }
+    DisposableEffect(lifecycleOwner, previewView) {
+        var active = true
+        var provider: ProcessCameraProvider? = null
+        var previewUseCase: Preview? = null
+        val listener = Runnable {
+            if (active) {
+                try {
+                    val p = providerFuture.get()
+                    provider = p
+                    val selector = if (p.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)) {
+                        CameraSelector.DEFAULT_BACK_CAMERA
+                    } else {
+                        CameraSelector.DEFAULT_FRONT_CAMERA
+                    }
+                    val preview = Preview.Builder().build().also {
+                        it.setSurfaceProvider(previewView.surfaceProvider)
+                    }
+                    previewUseCase = preview
+                    p.bindToLifecycle(lifecycleOwner, selector, preview)
+                } catch (e: Exception) {
+                    Log.w("ChatMediaPicker", "camera tile preview unavailable", e)
+                }
+            }
+        }
+        providerFuture.addListener(listener, ContextCompat.getMainExecutor(context))
+        onDispose {
+            active = false
+            try {
+                previewUseCase?.let { provider?.unbind(it) }
+            } catch (e: Exception) {
+                Log.w("ChatMediaPicker", "camera tile preview unbind failed", e)
+            }
+        }
+    }
+    AndroidView(factory = { previewView }, modifier = modifier)
+}
+
+/** Выбор качества видео: четыре пресета карточками-пилюлями, как в Telegram. */
+@Composable
+private fun VideoQualityRow(
+    quality: VideoQuality,
+    onQuality: (VideoQuality) -> Unit,
+    hint: String?,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+        Text(
+            stringResource(R.string.chat_media_picker_quality),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VideoQuality.entries.forEach { value ->
+                val chosen = value == quality
+                Box(
+                    Modifier.clip(RoundedCornerShape(50))
+                        .background(
+                            if (chosen) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceVariant,
+                        )
+                        .clickable { onQuality(value) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        stringResource(
+                            when (value) {
+                                VideoQuality.ORIGINAL -> R.string.chat_media_picker_quality_original
+                                VideoQuality.HIGH -> R.string.chat_media_picker_quality_high
+                                VideoQuality.MEDIUM -> R.string.chat_media_picker_quality_medium
+                                VideoQuality.ECONOMY -> R.string.chat_media_picker_quality_economy
+                            },
+                        ),
+                        color = if (chosen) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+        if (hint != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -346,11 +632,18 @@ private fun MediaPermissionContent(onAllow: () -> Unit, onFile: () -> Unit) {
 }
 
 @Composable
-private fun MediaCell(row: MediaRow, order: Int, showBadge: Boolean, onClick: () -> Unit) {
+private fun MediaCell(
+    row: MediaRow,
+    order: Int,
+    showBadge: Boolean,
+    onClick: () -> Unit,
+    onBounds: (Rect) -> Unit,
+) {
     val context = LocalContext.current
     Box(
         Modifier.aspectRatio(1f)
             .clip(RoundedCornerShape(2.dp))
+            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .apuTapHaptics()
             .clickable { onClick() },
     ) {

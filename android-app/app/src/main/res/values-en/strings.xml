@@ -2823,6 +2823,13 @@ The file is not on this phone</string>
     <string name="chat_media_picker_allow">Allow photo access</string>
     <string name="chat_media_picker_allow_hint">Photo and video access on this device is needed to pick media here. Without it you can still attach a file with the system picker.</string>
     <string name="chat_media_picker_system">Attach a file…</string>
+    <string name="chat_media_picker_quality">Video quality</string>
+    <string name="chat_media_picker_quality_original">Original</string>
+    <string name="chat_media_picker_quality_high">High</string>
+    <string name="chat_media_picker_quality_medium">Compressed</string>
+    <string name="chat_media_picker_quality_economy">Economy</string>
+    <string name="chat_media_picker_quality_hint">Compressed video: ≈ %1$s instead of %2$s</string>
+    <string name="chat_media_picker_compressing">Compressing video…</string>
     <string name="chat_media_picker_empty">No photos or videos yet</string>
     <string name="chat_photo_failed">Could not prepare the photo</string>
     <string name="pet_name_title">Pet name</string>
