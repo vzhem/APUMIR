@@ -291,6 +291,7 @@ SELF_SEED_POLICY_TEST="$BASE/test/java/com/vladimir/messenger/data/update/SelfSe
 STORY_PUBLISH="$BASE/main/java/com/vladimir/messenger/ui/components/StoryPublish.kt"
 STORY_PUBLISH_TEST="$BASE/test/java/com/vladimir/messenger/ui/components/StoryPublishTest.kt"
 RETENTION="$BASE/main/java/com/vladimir/messenger/data/file/FileTransferRetention.kt"
+RETENTION_MODE="$BASE/main/java/com/vladimir/messenger/data/file/FileRetentionMode.kt"
 RETENTION_TEST="$BASE/test/java/com/vladimir/messenger/data/file/FileTransferRetentionTest.kt"
 # Дата рождения (владелец 2026-10-15): правила даты, книга слияния и конверт
 # «bday» в групповом проводе - чистый Kotlin. Здесь они компилируются и
@@ -376,7 +377,7 @@ PYGEN
     "$CALL_WIRE" "$FILE_CODEC" "$FILE_WIRE" "$FILE_UDP" "$SEALED_WIRE" "$OUTGOING_POLICY" "$OUTGOING_POLICY_TEST" "$CONTACT_RESET_WIRE" \
     "$DEFERRED_WIRE" "$DEFERRED_POLICY" "$DEFERRED_WIRE_TEST" "$DEFERRED_POLICY_TEST" \
     "$SELF_SEED_POLICY" "$SELF_SEED_POLICY_TEST" "$SEND_TIME_POLICY" "$SEND_TIME_TEST" \
-    "$STORY_PUBLISH" "$STORY_PUBLISH_TEST" "$RETENTION" "$RETENTION_TEST" \
+    "$STORY_PUBLISH" "$STORY_PUBLISH_TEST" "$RETENTION" "$RETENTION_TEST" "$RETENTION_MODE" \
     "$BIRTHDAY" "$BIRTHDAY_BOOK" "$BIRTHDAY_TEST" "$BIRTHDAY_WIRE_TEST" \
     "$IDENTITY_HEALTH" "$IDENTITY_HEALTH_TEST" \
     "$FLASHLIGHT_POLICY" "$FLASHLIGHT_POLICY_TEST" \

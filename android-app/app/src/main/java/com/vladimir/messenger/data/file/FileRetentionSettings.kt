@@ -22,21 +22,16 @@ object FileRetentionSettings {
     private const val PREFS = "apu_file_retention"
     private const val KEY_KEEP_FOREVER = "keep_completed_forever"
 
-    /** Последний прочитанный/записанный режим: отчёту контекст не нужен. */
-    @Volatile
-    var cachedKeepForever: Boolean = true
-        private set
-
     fun keepCompletedForever(context: Context): Boolean {
         val value = context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_KEEP_FOREVER, true)
-        cachedKeepForever = value
+        FileRetentionMode.keepCompletedForever = value
         return value
     }
 
     fun setKeepCompletedForever(context: Context, keepForever: Boolean) {
-        cachedKeepForever = keepForever
+        FileRetentionMode.keepCompletedForever = keepForever
         context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()

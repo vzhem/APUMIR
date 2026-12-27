@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -40,7 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +59,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.swarm.StoragePolicy
+import com.vladimir.messenger.ui.components.ApuPremiumDialog
 import com.vladimir.messenger.ui.components.AvatarBitmaps
 import com.vladimir.messenger.ui.components.PhotoSource
 import com.vladimir.messenger.ui.components.PhotoViewer
@@ -242,46 +241,36 @@ fun MediaLibraryScreen(
 
     if (confirmDelete) {
         val chosen = state.items.filter { it.key in selected }
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(stringResource(R.string.library_delete_title)) },
-            text = {
-                Text(
-                    stringResource(
-                        R.string.library_delete_text,
-                        chosen.size,
-                        StoragePolicy.format(chosen.sumOf { it.sizeBytes }),
-                    )
+        ApuPremiumDialog(
+            title = stringResource(R.string.library_delete_title),
+            onDismiss = { confirmDelete = false },
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                confirmDelete = false
+                viewModel.delete(chosen)
+                selected = emptySet()
+            },
+        ) {
+            Text(
+                stringResource(
+                    R.string.library_delete_text,
+                    chosen.size,
+                    StoragePolicy.format(chosen.sumOf { it.sizeBytes }),
                 )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    viewModel.delete(chosen)
-                    selected = emptySet()
-                }) {
-                    Text(stringResource(R.string.action_delete))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        )
+            )
+        }
     }
 
     if (noFullFileFor != null) {
-        AlertDialog(
-            onDismissRequest = { noFullFileFor = null },
-            title = { Text(stringResource(R.string.library_no_full_file_title)) },
-            text = { Text(stringResource(R.string.library_no_full_file_text)) },
-            confirmButton = {
-                TextButton(onClick = { noFullFileFor = null }) {
-                    Text(stringResource(R.string.library_ok))
-                }
-            },
-        )
+        ApuPremiumDialog(
+            title = stringResource(R.string.library_no_full_file_title),
+            onDismiss = { noFullFileFor = null },
+            confirmLabel = stringResource(R.string.library_ok),
+            onConfirm = { noFullFileFor = null },
+            dismissLabel = null,
+        ) {
+            Text(stringResource(R.string.library_no_full_file_text))
+        }
     }
 
     val index = viewerIndex

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vladimir.messenger.data.avatavideo.AvatarVideoWire
 import com.vladimir.messenger.data.file.FileTransferRouter
+import com.vladimir.messenger.data.file.STICKER_FILE_PREFIX
 import com.vladimir.messenger.data.file.deleteCompletedTransfer
 import com.vladimir.messenger.data.file.presentReceivedFile
 import com.vladimir.messenger.data.group.GroupFileSwarm
@@ -186,7 +187,7 @@ class MediaLibraryViewModel @Inject constructor(
         row.chatId == ApkUpdate.CHAT_ID ||
             StoryVideoWire.reserved(row.displayName) ||
             AvatarVideoWire.reserved(row.displayName) ||
-            row.displayName.startsWith(STICKER_PREFIX)
+            row.displayName.startsWith(STICKER_FILE_PREFIX)
 
     private fun kindOf(mediaType: String, displayName: String): LibraryKind {
         val type = mediaType.trim().lowercase()
@@ -203,6 +204,5 @@ class MediaLibraryViewModel @Inject constructor(
 
     private companion object {
         const val LIBRARY_ROW_LIMIT = 1000
-        const val STICKER_PREFIX = "Стикер"
     }
 }
