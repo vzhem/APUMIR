@@ -300,6 +300,8 @@ class FakeFileTransferDao : FileTransferDao {
     override suspend fun getCompleted(): List<FileTransferEntity> =
         transfers.values.filter { it.state == "COMPLETE" }
 
+    override suspend fun getSavedLinkedTransferIds(): List<String> = emptyList()
+
     override suspend fun getLibraryRows(): List<FileTransferEntity> =
         transfers.values
             .filter { (it.state == "COMPLETE" || it.state == "SEEDING") && it.direction != "CUSTODY" }

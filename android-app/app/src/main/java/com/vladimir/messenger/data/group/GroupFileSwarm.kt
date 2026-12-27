@@ -934,11 +934,12 @@ class GroupFileSwarm @Inject constructor(
         // на телефоне (данные владельца не удаляются по сроку — только вручную
         // или вместе с группой). Выключен — прежняя проверка по сроку строки.
         val keepForever = com.vladimir.messenger.data.file.FileRetentionSettings.keepCompletedForever(appContext)
+        val savedIds = runCatching { transferDao.getSavedLinkedTransferIds().toHashSet() }.getOrDefault(emptySet())
         var removed = 0
         for (entry in store.entries()) {
             if (entry.groupId !in known) continue
             val rows = transferDao.getForFile(entry.groupId, entry.sha256)
-            val alive = if (keepForever) rows.isNotEmpty() else rows.any { it.expiresAtMs > now }
+            val alive = if (keepForever) rows.isNotEmpty() else rows.any { it.expiresAtMs > now || it.transferId in savedIds }
             if (!alive && store.delete(entry.groupId, entry.sha256)) removed++
         }
         // Возрастная страховка (неделя, как было): уходят копии групп, которых

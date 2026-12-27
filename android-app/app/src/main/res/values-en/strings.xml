@@ -231,7 +231,7 @@
     <string name="settings_stop_stuck">Stop stuck sends</string>
     <string name="settings_stop_stuck_hint">Cancels unfinished sends and clears their queues</string>
     <string name="settings_clear_done">Clear completed</string>
-    <string name="settings_clear_done_hint">Frees space; saved files stay with you</string>
+    <string name="settings_clear_done_hint">Frees space; files pinned in Saved stay untouched</string>
     <string name="settings_seed_priority">Who gets it first</string>
     <string name="settings_background_mode_title">Phone mode</string>
     <string name="settings_mode_automatic">Economy mode</string>
@@ -2864,4 +2864,7 @@ The file is not on this phone</string>
     <string name="library_no_full_file_text">Only a smaller preview is left on this phone. The full file stayed with the other side — there is nothing full to open here.</string>
     <string name="library_open_failed">No app can open this file</string>
     <string name="library_ok">Got it</string>
+    <string name="ga_tab_media">Media</string>
+    <string name="ga_tab_files">Files</string>
+    <string name="library_empty_media">No media yet</string>
 </resources>

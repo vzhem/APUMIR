@@ -381,6 +381,13 @@ interface FileTransferDao {
     suspend fun getLibraryRows(): List<FileTransferEntity>
 
     /**
+     * Передачи, положенные владельцем в «Избранное»: файлы этих передач уборка
+     * по сроку не трогает, пока жива запись в `saved_items` (задача 36).
+     */
+    @Query("SELECT transferId FROM saved_items WHERE transferId IS NOT NULL")
+    suspend fun getSavedLinkedTransferIds(): List<String>
+
+    /**
      * Передачи одного файла в одном чате (рой, этап 9: файл группы). У
      * автора это исходящие каждому просителю, у участника - его входящая;
      * по ним карточка файла в ленте показывает ход раздачи и приёма.

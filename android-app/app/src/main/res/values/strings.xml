@@ -279,7 +279,7 @@
     <string name="settings_stop_stuck">Остановить зависшие отправки</string>
     <string name="settings_stop_stuck_hint">Отменяет незавершённые отправки и чистит их очереди</string>
     <string name="settings_clear_done">Очистить завершённые</string>
-    <string name="settings_clear_done_hint">Освобождает место; сохранённые файлы остаются у вас</string>
+    <string name="settings_clear_done_hint">Освобождает место; файлы из «Избранного» не трогаются</string>
     <string name="settings_seed_priority">Кому первому</string>
     <string name="settings_background_mode_title">Режим телефона</string>
     <string name="settings_mode_automatic">Экономный автоматический режим</string>
@@ -2880,4 +2880,7 @@
     <string name="library_no_full_file_text">На этом телефоне остался только снимок поменьше (превью). Полный файл остался у собеседника — открывать его тут нечего.</string>
     <string name="library_open_failed">Нечем открыть этот файл</string>
     <string name="library_ok">Понятно</string>
+    <string name="ga_tab_media">Медиа</string>
+    <string name="ga_tab_files">Файлы</string>
+    <string name="library_empty_media">Медиа пока нет</string>
 </resources>

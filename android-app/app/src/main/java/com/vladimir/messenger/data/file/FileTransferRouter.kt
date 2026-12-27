@@ -156,8 +156,8 @@ class FileTransferRouter @Inject constructor(
     internal lateinit var chunkStore: FileTransferChunkStore
     internal val receivedStore: ReceivedFileStore
     /** р230: нужны и вне init - отдача байтов исходящей передачи партнёру. */
-    private lateinit var crypto: FileCryptoGateway
-    private lateinit var keyVault: TransferKeyVaultAccess
+    internal lateinit var crypto: FileCryptoGateway
+    internal lateinit var keyVault: TransferKeyVaultAccess
     /** р230: о каких исходящих передачах уже рассказали партнёрскому устройству. */
     private val mirrorAnnounced = java.util.Collections.synchronizedSet(HashSet<String>())
     private val lastHelloAt = HashMap<String, Long>()
@@ -1089,6 +1089,13 @@ class FileTransferRouter @Inject constructor(
         // Вечный режим (владелец): завершённое и раздачу роя уборка не трогает —
         // данные на телефоне живут, пока владелец сам не удалит или не почистит.
         val keepForever = FileRetentionSettings.keepCompletedForever(appContext)
+        // Избранное владельца (задача 36): положенный в «Избранное» файл уборка
+        // не трогает ни в одном режиме, пока жива сама запись.
+        val savedIds = if (keepForever) {
+            emptySet()
+        } else {
+            runCatching { transferDao.getSavedLinkedTransferIds().toHashSet() }.getOrDefault(emptySet())
+        }
         // 1) Незавершённые просроченные: забираем строками, чтобы убрать и куски.
         val stale = runCatching {
             if (keepForever) {
@@ -1099,6 +1106,7 @@ class FileTransferRouter @Inject constructor(
         }.getOrDefault(emptyList())
         var removedRows = 0
         for (row in stale) {
+            if (row.transferId in savedIds) continue
             if (row.direction == "OUTGOING") {
                 runCatching { chatRepository.markOutgoingFileExpired(row.messageId) }
             }
@@ -1128,6 +1136,7 @@ class FileTransferRouter @Inject constructor(
             // состояния и отпускание хранителем, здесь его не трогаем.
             if (row.direction == "CUSTODY") continue
             if (row.state != "COMPLETE") continue
+            if (transferId in savedIds) continue
             // Вечный режим: куски завершённого — данные владельца (и раздача
             // новичкам), срок годности к ним не применяется.
             if (keepForever) continue

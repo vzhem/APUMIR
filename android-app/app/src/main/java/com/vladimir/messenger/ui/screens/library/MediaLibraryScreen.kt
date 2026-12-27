@@ -36,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -59,6 +60,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.swarm.StoragePolicy
+import com.vladimir.messenger.ui.components.ApuPremiumButton
 import com.vladimir.messenger.ui.components.ApuPremiumDialog
 import com.vladimir.messenger.ui.components.AvatarBitmaps
 import com.vladimir.messenger.ui.components.PhotoSource
@@ -74,10 +76,74 @@ import java.util.Locale
  * нажатие включает выбор, лишнее удаляется с подтверждением. Автоматика
  * отсюда ничего не убирает: живёт, пока владелец сам не удалит.
  */
+/** Режимы тела медиатеки: свои вкладки (весь экран) или одна секция (страница группы). */
+enum class LibrarySection { TABS, MEDIA, FILES }
+
+/**
+ * Отдельный экран медиатеки: каркас с шапкой. Тело — [MediaLibraryBody]:
+ * то же самое тело живёт вкладками «Медиа» и «Файлы» на странице группы.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaLibraryScreen(
     onBackClick: () -> Unit,
+    viewModel: MediaLibraryViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val photos = remember(state.items) { state.items.filter { it.kind == LibraryKind.PHOTO } }
+    val videos = remember(state.items) { state.items.filter { it.kind == LibraryKind.VIDEO } }
+    val files = remember(state.items) { state.items.filter { it.kind == LibraryKind.FILE } }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = if (viewModel.groupId != null) {
+                                stringResource(R.string.library_group_title)
+                            } else {
+                                stringResource(R.string.library_title)
+                            }
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.library_counts,
+                                photos.size, videos.size, files.size,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_cancel),
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        MediaLibraryBody(
+            section = LibrarySection.TABS,
+            modifier = Modifier.padding(padding),
+            viewModel = viewModel,
+        )
+    }
+}
+
+/**
+ * Тело медиатеки: сетка фотографий, список файлов и выбор с удалением.
+ * В режиме [LibrarySection.TABS] показывает собственные вкладки
+ * Фото/Видео/Файлы; MEDIA — смешанную сетку фото+видео (страница группы,
+ * как вкладка «Медиа» в Telegram); FILES — только документы.
+ */
+@Composable
+fun MediaLibraryBody(
+    section: LibrarySection,
+    modifier: Modifier = Modifier,
     viewModel: MediaLibraryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -91,8 +157,13 @@ fun MediaLibraryScreen(
     val photos = remember(state.items) { state.items.filter { it.kind == LibraryKind.PHOTO } }
     val videos = remember(state.items) { state.items.filter { it.kind == LibraryKind.VIDEO } }
     val files = remember(state.items) { state.items.filter { it.kind == LibraryKind.FILE } }
-    val viewerItems = remember(photos) {
-        photos.filter { (it.openFile ?: it.thumbFile) != null }
+    val mediaItems = remember(state.items) {
+        state.items.filter { it.kind == LibraryKind.PHOTO || it.kind == LibraryKind.VIDEO }
+    }
+    val viewerItems = remember(mediaItems) {
+        mediaItems.filter {
+            it.kind == LibraryKind.PHOTO && (it.openFile ?: it.thumbFile) != null
+        }
     }
 
     fun toggle(item: LibraryItem) {
@@ -125,91 +196,38 @@ fun MediaLibraryScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = if (selected.isNotEmpty()) {
-                                stringResource(R.string.library_selected, selected.size)
-                            } else if (viewModel.groupId != null) {
-                                stringResource(R.string.library_group_title)
-                            } else {
-                                stringResource(R.string.library_title)
-                            }
-                        )
-                        if (selected.isEmpty()) {
-                            Text(
-                                text = stringResource(
-                                    R.string.library_counts,
-                                    photos.size, videos.size, files.size,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (selected.isNotEmpty()) selected = emptySet() else onBackClick()
-                    }) {
-                        Icon(
-                            imageVector = if (selected.isEmpty()) {
-                                Icons.AutoMirrored.Filled.ArrowBack
-                            } else {
-                                Icons.Filled.Close
-                            },
-                            contentDescription = stringResource(R.string.action_cancel),
-                        )
-                    }
-                },
-                actions = {
-                    if (selected.isNotEmpty()) {
-                        IconButton(
-                            onClick = { confirmDelete = true },
-                            enabled = !state.deleting,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Delete,
-                                contentDescription = stringResource(R.string.action_delete),
-                            )
-                        }
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LibraryTabChip(
-                    label = stringResource(R.string.library_tab_photos),
-                    count = photos.size,
-                    chosen = tab == LibraryKind.PHOTO,
-                    onClick = { tab = LibraryKind.PHOTO },
-                )
-                LibraryTabChip(
-                    label = stringResource(R.string.library_tab_videos),
-                    count = videos.size,
-                    chosen = tab == LibraryKind.VIDEO,
-                    onClick = { tab = LibraryKind.VIDEO },
-                )
-                LibraryTabChip(
-                    label = stringResource(R.string.library_tab_files),
-                    count = files.size,
-                    chosen = tab == LibraryKind.FILE,
-                    onClick = { tab = LibraryKind.FILE },
-                )
+    fun onLongPress(item: LibraryItem) {
+        if (selected.isEmpty()) selected = setOf(item.key) else toggle(item)
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (section == LibrarySection.TABS) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LibraryTabChip(
+                        label = stringResource(R.string.library_tab_photos),
+                        count = photos.size,
+                        chosen = tab == LibraryKind.PHOTO,
+                        onClick = { tab = LibraryKind.PHOTO },
+                    )
+                    LibraryTabChip(
+                        label = stringResource(R.string.library_tab_videos),
+                        count = videos.size,
+                        chosen = tab == LibraryKind.VIDEO,
+                        onClick = { tab = LibraryKind.VIDEO },
+                    )
+                    LibraryTabChip(
+                        label = stringResource(R.string.library_tab_files),
+                        count = files.size,
+                        chosen = tab == LibraryKind.FILE,
+                        onClick = { tab = LibraryKind.FILE },
+                    )
+                }
             }
             when {
                 state.loading -> Box(
@@ -218,23 +236,68 @@ fun MediaLibraryScreen(
                 ) {
                     CircularProgressIndicator()
                 }
+                section == LibrarySection.MEDIA -> PhotoLibraryGrid(
+                    items = mediaItems,
+                    selected = selected,
+                    emptyTitleRes = R.string.library_empty_media,
+                    onTap = { item -> onTap(item) },
+                    onLongPress = { item -> onLongPress(item) },
+                )
+                section == LibrarySection.FILES -> FileLibraryList(
+                    items = files,
+                    kind = LibraryKind.FILE,
+                    selected = selected,
+                    onTap = { item -> onTap(item) },
+                    onLongPress = { item -> onLongPress(item) },
+                )
                 tab == LibraryKind.PHOTO -> PhotoLibraryGrid(
                     items = photos,
                     selected = selected,
                     onTap = { item -> onTap(item) },
-                    onLongPress = { item ->
-                        if (selected.isEmpty()) selected = setOf(item.key) else toggle(item)
-                    },
+                    onLongPress = { item -> onLongPress(item) },
                 )
                 else -> FileLibraryList(
                     items = if (tab == LibraryKind.VIDEO) videos else files,
                     kind = tab,
                     selected = selected,
                     onTap = { item -> onTap(item) },
-                    onLongPress = { item ->
-                        if (selected.isEmpty()) selected = setOf(item.key) else toggle(item)
-                    },
+                    onLongPress = { item -> onLongPress(item) },
                 )
+            }
+        }
+
+        if (selected.isNotEmpty()) {
+            Surface(
+                tonalElevation = 6.dp,
+                shadowElevation = 6.dp,
+                shape = MaterialTheme.shapes.extraLarge,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.library_selected, selected.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ApuPremiumButton(
+                        label = stringResource(R.string.action_delete),
+                        icon = Icons.Filled.Delete,
+                        onClick = { confirmDelete = true },
+                        enabled = !state.deleting,
+                    )
+                    IconButton(onClick = { selected = emptySet() }) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.action_cancel),
+                        )
+                    }
+                }
             }
         }
     }
@@ -304,11 +367,12 @@ private fun LibraryTabChip(
 private fun PhotoLibraryGrid(
     items: List<LibraryItem>,
     selected: Set<String>,
+    @androidx.annotation.StringRes emptyTitleRes: Int = R.string.library_empty_photos,
     onTap: (LibraryItem) -> Unit,
     onLongPress: (LibraryItem) -> Unit,
 ) {
     if (items.isEmpty()) {
-        LibraryEmpty(R.string.library_empty_photos)
+        LibraryEmpty(emptyTitleRes)
         return
     }
     LazyVerticalGrid(
@@ -337,6 +401,17 @@ private fun PhotoLibraryGrid(
                 contentAlignment = Alignment.Center,
             ) {
                 LibraryThumb(item = item, modifier = Modifier.fillMaxSize())
+                if (item.kind == LibraryKind.VIDEO) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .size(22.dp),
+                    )
+                }
                 if (chosen) {
                     Icon(
                         imageVector = Icons.Filled.CheckCircle,

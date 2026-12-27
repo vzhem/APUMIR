@@ -11,6 +11,8 @@ internal enum class AdminTab(@androidx.annotation.StringRes val titleRes: Int) {
     Overview(R.string.ga_tab_overview),
     Admins(R.string.ga_tab_admins),
     Members(R.string.ga_tab_members),
+    Media(R.string.ga_tab_media),
+    Files(R.string.ga_tab_files),
     Requests(R.string.ga_tab_requests),
     Invites(R.string.ga_tab_invites),
     Stats(R.string.ga_tab_stats),

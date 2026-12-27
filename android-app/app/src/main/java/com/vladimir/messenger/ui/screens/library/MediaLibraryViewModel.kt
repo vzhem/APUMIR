@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vladimir.messenger.data.avatavideo.AvatarVideoWire
 import com.vladimir.messenger.data.file.FileTransferRouter
+import com.vladimir.messenger.data.file.assembledSentFile
 import com.vladimir.messenger.data.file.STICKER_FILE_PREFIX
 import com.vladimir.messenger.data.file.deleteCompletedTransfer
 import com.vladimir.messenger.data.file.presentReceivedFile
@@ -130,7 +131,14 @@ class MediaLibraryViewModel @Inject constructor(
             } else {
                 null
             }
-            val open = received ?: author
+            val assembled = if (received == null && author == null) {
+                // Своё отправленное: собираем полный файл из кусков и ключа
+                // (один раз, дальше лежит готовый в file_sent/v1).
+                runCatching { router.assembledSentFile(row) }.getOrNull()
+            } else {
+                null
+            }
+            val open = received ?: author ?: assembled
             val thumb = received
                 ?: groupFiles.previewThumb(row.fileSha256)
                 ?: author
