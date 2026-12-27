@@ -185,6 +185,16 @@ class FakeFileTransferDao : FileTransferDao {
             .sortedBy { it.expiresAtMs }
             .take(limit)
 
+    /** Вечный режим: просроченная раздача роя — не потеряшка. */
+    override suspend fun getExpiredIncompleteExcludingSeeding(
+        nowMs: Long,
+        limit: Int,
+    ): List<FileTransferEntity> =
+        transfers.values
+            .filter { it.expiresAtMs < nowMs && it.state != "COMPLETE" && it.state != "SEEDING" }
+            .sortedBy { it.expiresAtMs }
+            .take(limit)
+
     override suspend fun chatTransferMessageIdsForClear(chatId: String, limit: Int): List<String> =
         transfers.values.filter { it.chatId == chatId && !it.displayName.startsWith("apu-story-video-", true) && !it.displayName.startsWith("apu-avatar-video-", true) }
             .map { it.messageId }.distinct().take(limit)
@@ -289,6 +299,11 @@ class FakeFileTransferDao : FileTransferDao {
 
     override suspend fun getCompleted(): List<FileTransferEntity> =
         transfers.values.filter { it.state == "COMPLETE" }
+
+    override suspend fun getLibraryRows(): List<FileTransferEntity> =
+        transfers.values
+            .filter { (it.state == "COMPLETE" || it.state == "SEEDING") && it.direction != "CUSTODY" }
+            .sortedByDescending { it.createdAtMs }
 
     override suspend fun getForFile(chatId: String, fileSha256: String): List<FileTransferEntity> =
         transfers.values.filter { it.chatId == chatId && it.fileSha256 == fileSha256 }.sortedBy { it.createdAtMs }
