@@ -38,8 +38,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -299,14 +297,10 @@ fun ChatMediaPickerSheet(
                             Modifier.fillMaxWidth().padding(12.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Button(
+                            ApuPremiumContentButton(
                                 onClick = {
                                     onPicked(selected.map { ChatMediaPick(it.uri, it.isVideo) })
                                 },
-                                shape = RoundedCornerShape(50),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                ),
                             ) {
                                 Icon(Icons.Filled.ArrowUpward, contentDescription = null)
                                 Spacer(Modifier.size(6.dp))
@@ -340,9 +334,10 @@ private fun MediaPermissionContent(onAllow: () -> Unit, onFile: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onAllow) {
-            Text(stringResource(R.string.chat_media_picker_allow))
-        }
+        ApuPremiumButton(
+            label = stringResource(R.string.chat_media_picker_allow),
+            onClick = onAllow,
+        )
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onFile) {
             Text(stringResource(R.string.chat_media_picker_system))
