@@ -1,3 +1,9 @@
+## 2026-12-27 — Предрелиз v11.74.643 собран (IPv6 включён с защитой от мёртвых сетей, пункт AD)
+
+- По заданию владельца (анализ для России, проверка «не дёргается ли») включён IPv6-транспорт: `Ipv6Feature.TRANSPORT_ENABLED = true` (ручной выключатель пользователя сохранён; скрытый раздел прокси не тронут). Перед включением ядро ужесточено: `local_ipv6_available()` требует глобального unicast — ULA-only сеть не открывает дорогу к глобальным v6-целям и не жжёт таймауты (тест `only_global_ipv6_opens_the_road_to_global_v6_targets`). Раationale: CGNAT у всех крупных RU-операторов; глобальный v6 есть у заметной части SIM (~30% по Google).
+- Попутно по диагностике v642 @server7: `PushMailboxDrain` режет висящий `pull`/`ack` остатком бюджета (`withTimeoutOrNull`; заход 16088 мс); `FairOutboxScan` получил настенный бюджет цикла 2500 мс (`QueuedOutboxPump`; заход `outbox_pump` 8140 мс); `PersonSegmenter`/`MessageTranslator` ловят `Throwable` вместо `Exception` — `UnsatisfiedLinkError` ML Kit больше не роняет звонок/чат.
+- Все проверки HEAD `95a4ed9` зелёные: Core compile, Unit tests (x2), lint, storage/navigation, Remote push, Firebase preflight, Build Release APK, iOS. Гард реестра тестов дополнен новым случаем дрейна (18). Тег v11.74.643 — предрелиз после сборки (НЕ Latest; стабильный v11.74.635 главным). Диагностика v642 подтвердила AC: очередь 8360 записей за 323 мс; STUN-таймауты=24 при VPN — мёртв UDP наружу, не код. Детали — DIAG пункт AD.
+
 ## 2026-12-27 — Предрелиз v11.74.642 опубликован (восстановление очереди O(n), причины отказов STUN, пункт AC)
 
 - По заданию владельца «заняться слабыми местами» собран и опубликован **предрелиз** v11.74.642 (все проверки ветки зелёные, включая тесты ядра и сборку APK): https://github.com/vzhem/APUMIR/releases/tag/v11.74.642 — APK: https://github.com/vzhem/APUMIR/releases/download/v11.74.642/app-release.apk . НЕ Latest: стабильный v11.74.635 остаётся главным.
