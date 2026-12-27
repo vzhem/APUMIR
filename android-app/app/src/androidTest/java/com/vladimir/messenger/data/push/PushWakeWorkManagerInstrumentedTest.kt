@@ -22,7 +22,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -126,7 +125,13 @@ class PushWakeWorkManagerInstrumentedTest {
         }
     }
 
-    @Test fun independentSuccessorRunsBeforeOlderWorkerReturnsAndSurvivesItsFailure() {
+    @Test fun appendedSuccessorWaitsBehindRunningWorkerThenRuns() {
+        // Контракт PushWakeDrainPolicy: все пробуждения живут в ОДНОЙ именованной
+        // цепочке WorkManager (APPEND_OR_REPLACE). Преемник НЕ стартует, пока
+        // предыдущий воркер ещё возвращается, — он дописывается следом (BLOCKED)
+        // и запускается после него. Раньше здесь проверялась параллельная
+        // модель независимых запросов; цепочка (отчёт владельца 2026-12-25:
+        // 22 пробуждения за три минуты) заменила её намеренно.
         val firstChecked = CountDownLatch(1)
         val secondDrained = CountDownLatch(1)
         val runs = AtomicInteger()
@@ -136,7 +141,7 @@ class PushWakeWorkManagerInstrumentedTest {
                     check(runBlocking { loop().run() } == PushWakeRunLoop.Result.SUCCESS)
                     firstChecked.countDown() // final inbox check has already completed
                     check(releaseFirst.await(15, TimeUnit.SECONDS))
-                    ListenableWorker.Result.failure() // later failure must not poison successor
+                    ListenableWorker.Result.success()
                 }
                 2 -> {
                     check(runBlocking { loop().run() } == PushWakeRunLoop.Result.SUCCESS)
@@ -156,12 +161,75 @@ class PushWakeWorkManagerInstrumentedTest {
         assertEquals(PushWakeIntake.Result.QUEUED, dispatcher.onData(payload, clock.incrementAndGet()))
         val second = workCount(PushWakeWorkManager.DRAIN_TAG, 2).single { it.id != first }.id
         driver.setAllConstraintsMet(second)
+        // Цепочка: преемник обязан ждать предшественника в BLOCKED, а не бежать
+        // параллельно. Пока первый удерживается защёлкой, второй не запустится.
+        val blocked = runBlocking {
+            withTimeout(15_000) {
+                manager.getWorkInfoByIdFlow(second).filterNotNull()
+                    .first { it.state == WorkInfo.State.BLOCKED }
+            }
+        }
+        assertEquals(WorkInfo.State.BLOCKED, blocked.state)
+        assertEquals(1, runs.get())
+
+        releaseFirst.countDown()
+        assertEquals(WorkInfo.State.SUCCEEDED, finished(first).state)
         assertTrue(secondDrained.await(15, TimeUnit.SECONDS))
         assertEquals(WorkInfo.State.SUCCEEDED, finished(second).state)
-        assertEquals(WorkInfo.State.RUNNING, requireNotNull(manager.getWorkInfoById(first).get(15, TimeUnit.SECONDS)).state)
+        assertEquals(PushWakeInbox.PendingResult.Empty, inbox.pending(clock.get()))
+        assertNull(PushWakeWorkProbes.error.get())
+        assertEquals(0, failures.get())
+    }
+
+    @Test fun workerFailureBehindWhichSignalArrivedDoesNotLoseIt() {
+        // Преемник, дописанный в цепочку следом за ещё работающим воркером,
+        // может не пережить его падение (WorkManager отменяет зависимую работу).
+        // Сигнал от этого не теряется: он уже в SQLite-inbox, и периодическое
+        // восстановление дренирует его напрямую мимо цепочки и гейта.
+        val firstChecked = CountDownLatch(1)
+        val drainedAgain = CountDownLatch(1)
+        val runs = AtomicInteger()
+        PushWakeWorkProbes.drain = {
+            when (runs.incrementAndGet()) {
+                1 -> {
+                    check(runBlocking { loop().run() } == PushWakeRunLoop.Result.SUCCESS)
+                    firstChecked.countDown()
+                    check(releaseFirst.await(15, TimeUnit.SECONDS))
+                    ListenableWorker.Result.failure()
+                }
+                else -> {
+                    check(runBlocking { loop().run() } == PushWakeRunLoop.Result.SUCCESS)
+                    drainedAgain.countDown()
+                    ListenableWorker.Result.success()
+                }
+            }
+        }
+        backend.recovery().result.get(15, TimeUnit.SECONDS)
+        val recoveryId = manager.getWorkInfosForUniqueWork(PushWakeWorkManager.RECOVERY_NAME)
+            .get(15, TimeUnit.SECONDS).single().id
+        assertEquals(PushWakeIntake.Result.QUEUED, dispatcher.onData(payload, clock.get()))
+        val first = workCount(PushWakeWorkManager.DRAIN_TAG, 1).single().id
+        driver.setAllConstraintsMet(first)
+        assertTrue(firstChecked.await(15, TimeUnit.SECONDS))
+
+        assertEquals(PushWakeIntake.Result.QUEUED, dispatcher.onData(payload, clock.incrementAndGet()))
+        val second = workCount(PushWakeWorkManager.DRAIN_TAG, 2).single { it.id != first }.id
+        driver.setAllConstraintsMet(second)
+
         releaseFirst.countDown()
         assertEquals(WorkInfo.State.FAILED, finished(first).state)
-        assertEquals(WorkInfo.State.SUCCEEDED, requireNotNull(manager.getWorkInfoById(second).get(15, TimeUnit.SECONDS)).state)
+        // Судьба преемника — внутренность WorkManager (RUNNING дальше или
+        // CANCELLED); в любом случае он обязан завершиться, а не зависнуть.
+        finished(second)
+
+        PushWakeWorkProbes.recovery = {
+            check(runBlocking { loop().run() } == PushWakeRunLoop.Result.SUCCESS)
+            drainedAgain.countDown()
+            ListenableWorker.Result.success()
+        }
+        driver.setPeriodDelayMet(recoveryId)
+        driver.setAllConstraintsMet(recoveryId)
+        assertTrue(drainedAgain.await(15, TimeUnit.SECONDS))
         assertEquals(PushWakeInbox.PendingResult.Empty, inbox.pending(clock.get()))
         assertNull(PushWakeWorkProbes.error.get())
         assertEquals(0, failures.get())
@@ -221,23 +289,25 @@ class PushWakeWorkManagerInstrumentedTest {
         assertNull(PushWakeWorkProbes.error.get())
     }
 
-    @Test fun concurrentWorkersRetryWithoutOverlappingSyncAndPeriodicRecoveryRedrives() {
-        // The WorkManager scheduler and SQLite are real; trust, sync and the
-        // provider are deliberately fake. No delivery is implied.
+    @Test fun retryWithoutOverlappingSyncAndPeriodicRecoveryRedrives() {
+        // Планировщик (цепочка PushWakeDrainPolicy) воркеры больше не запускает
+        // параллельно, поэтому запрет перекрытия проверяется там, где он живёт
+        // теперь, — в самом RunLoop: пока один проход активен в этом
+        // classloader, второй немедленно возвращает RETRY и не начинает второй
+        // sync. Сигнал, пришедший во время работы, видит финальная проверка
+        // гейта: воркер уходит в RETRY с сохранением сигнала, а периодическое
+        // восстановление дренирует его напрямую.
         backend.recovery().result.get(15, TimeUnit.SECONDS)
         val recoveryId = manager.getWorkInfosForUniqueWork(PushWakeWorkManager.RECOVERY_NAME)
             .get(15, TimeUnit.SECONDS).single().id
         val entered = CountDownLatch(1)
-        val busyFinished = CountDownLatch(1)
         val recovered = CountDownLatch(1)
         val scans = AtomicInteger()
         val runs = AtomicInteger()
-        val busyResult = AtomicReference<PushWakeRunLoop.Result?>()
         val blockingDrain = PushWakeDrain(inbox, clock::get, { PushWakeDrain.Inspection.ALLOW }, { batch ->
             scans.incrementAndGet()
             entered.countDown()
-            // Give the main test thread time to observe both independent
-            // workers even on a loaded emulator; teardown always releases it.
+            // Держим sync открытым, пока тест не отпустит; teardown всегда отпускает.
             check(releaseFirst.await(60, TimeUnit.SECONDS))
             batch.items.map { it.result(PushWakeDrain.SyncOutcome.COMPLETED_WINDOW) }
         }) { failures.incrementAndGet() }
@@ -253,39 +323,29 @@ class PushWakeWorkManagerInstrumentedTest {
                     check(runBlocking { firstLoop.run() } == PushWakeRunLoop.Result.RETRY)
                     ListenableWorker.Result.retry()
                 }
-                2 -> {
-                    val result = runBlocking { secondLoop.run() }
-                    busyResult.set(result)
-                    busyFinished.countDown()
-                    if (result == PushWakeRunLoop.Result.RETRY) ListenableWorker.Result.retry()
-                    else ListenableWorker.Result.success()
-                }
-                else -> error("unexpected one-off worker")
+                else -> error("unexpected drain worker")
             }
         }
         assertEquals(PushWakeIntake.Result.QUEUED, dispatcher.onData(payload, clock.get()))
         val firstId = workCount(PushWakeWorkManager.DRAIN_TAG, 1).single().id
         driver.setAllConstraintsMet(firstId)
         assertTrue(entered.await(15, TimeUnit.SECONDS))
-        assertEquals(PushWakeIntake.Result.QUEUED, dispatcher.onData(payload, clock.incrementAndGet()))
-        // The lease can expire before the first sync returns; a second worker
-        // must still retry without starting another sync in this classloader.
-        clock.addAndGet(PushWakeInbox.LEASE_MS)
-        assertTrue(backend.enqueue { failures.incrementAndGet() })
-        val secondId = workCount(PushWakeWorkManager.DRAIN_TAG, 2).single { it.id != firstId }.id
-        driver.setAllConstraintsMet(secondId)
-        assertTrue(busyFinished.await(15, TimeUnit.SECONDS))
-        assertEquals(PushWakeRunLoop.Result.RETRY, busyResult.get())
+
+        // Второй проход в том же процессе обязан немедленно RETRY — без второго sync.
+        assertEquals(PushWakeRunLoop.Result.RETRY, runBlocking { secondLoop.run() })
         assertEquals(1, scans.get())
+
+        // Сигнал во время работы: финальная проверка гейта его увидит.
+        assertEquals(PushWakeIntake.Result.QUEUED, dispatcher.onData(payload, clock.incrementAndGet()))
+        releaseFirst.countDown()
         fun retrying(id: UUID): WorkInfo = runBlocking {
             withTimeout(15_000) {
                 manager.getWorkInfoByIdFlow(id).filterNotNull()
                     .first { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 }
             }
         }
-        assertTrue(retrying(secondId).runAttemptCount > 0)
-        releaseFirst.countDown()
         assertTrue(retrying(firstId).runAttemptCount > 0)
+        assertEquals(1, scans.get())
         assertTrue(inbox.pending(clock.get()) is PushWakeInbox.PendingResult.Pending)
 
         PushWakeWorkProbes.recovery = {
