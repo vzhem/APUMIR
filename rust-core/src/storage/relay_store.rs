@@ -915,10 +915,33 @@ impl RelayStore {
     /// Удалить все истёкшие зашифрованные записи; истёкшие карантинные —
     /// тоже (БЕЗ доставки в UI). Возвращает (удалено_записей, удалено_карантин).
     pub fn purge_expired_encrypted(&self, now_ms: i64) -> Result<(usize, usize), RelayStoreError> {
-        let conn = self.conn.lock().unwrap();
-        let records = conn.execute(SQL_PURGE_EXPIRED_ENC, params![now_ms])?;
-        let quarantined = conn.execute(SQL_QUARANTINE_PURGE_EXPIRED, params![now_ms])?;
+        // Одна транзакция на обе чистки: два autocommit = два fsync на старте.
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let records = tx.execute(SQL_PURGE_EXPIRED_ENC, params![now_ms])?;
+        let quarantined = tx.execute(SQL_QUARANTINE_PURGE_EXPIRED, params![now_ms])?;
+        tx.commit()?;
         Ok((records, quarantined))
+    }
+
+    /// Удалить много записей ОДНОЙ транзакцией (startup-restore копит
+    /// служебные и склеенные записи и сносит их пачкой: поштучное удаление
+    /// на телефоне-сервере — тысячи fsync подряд).
+    pub fn remove_encrypted_many(&self, msg_ids: &[String]) -> Result<usize, RelayStoreError> {
+        if msg_ids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let mut removed = 0usize;
+        {
+            let mut stmt = tx.prepare(SQL_REMOVE_ENC)?;
+            for msg_id in msg_ids {
+                removed += stmt.execute(params![msg_id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(removed)
     }
 
     /// Переместить конкретную зашифрованную запись в карантин атомарно

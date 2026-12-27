@@ -222,6 +222,19 @@ pub enum RelayQueueError {
     OwnQueueFull { max: usize },
 }
 
+/// Исход массового восстановления чужих записей ([`RelayQueue::restore_foreign_bulk`]).
+/// Переполнения считаются так же, как поштучный путь: запись НЕ потеряна —
+/// она остаётся в durable-сторе и честно учтена в стартовом логе ядра.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct BulkRestoreOutcome {
+    /// Поставлено в RAM-очередь.
+    pub restored: usize,
+    /// Отказано по лимиту на получателя.
+    pub recipient_full: usize,
+    /// Отказано по общему лимиту (просроченных под освобождение не нашлось).
+    pub queue_full: usize,
+}
+
 /// Ошибки валидации durable relay-записи при загрузке/восстановлении (M8-B/D).
 /// Загрузка обязана отклонять такие записи явно, без panic, enqueue или UI.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -1142,6 +1155,84 @@ impl RelayQueue {
     /// лимиты отдельные и отказать своей переписке восстановление не может.
     pub fn enqueue_first(&self, msg: RelayMessage) -> Result<bool, RelayQueueError> {
         self.enqueue_foreign(msg, true)
+    }
+
+    /// Массовое восстановление чужих записей при старте (2026-12-27):
+    /// один лок и счётчики одним проходом вместо двух полных сканов HashMap
+    /// НА ЗАПИСЬ. Поштучный `enqueue_first` на очереди из 8327 чужих записей
+    /// (телефон-сервер @server7, v11.74.640: restore 8273 мс) работал в
+    /// O(n²) — `foreign_for_locked` + `foreign_count_locked` на каждый кадр.
+    ///
+    /// Семантика 1-в-1 с поштучным `enqueue_first`: дедупликация по ID,
+    /// исчерпанные хопы пропускаются, лимит на получателя строг (отказ
+    /// считается в `recipient_full` и в `dropped_full_foreign`), общий
+    /// лимит освобождает место только у просроченных чужих (ровно один
+    /// `retain` за всю партию — просроченных свежее нет, повторять нечего).
+    pub fn restore_foreign_bulk(&self, records: Vec<RelayMessage>) -> BulkRestoreOutcome {
+        let mut outcome = BulkRestoreOutcome::default();
+        if records.is_empty() {
+            return outcome;
+        }
+        let mut entries = self.entries.lock().unwrap();
+        let mut foreign_total = 0usize;
+        let mut per_recipient: HashMap<String, usize> = HashMap::new();
+        for entry in entries.values() {
+            if !entry.own {
+                foreign_total += 1;
+                *per_recipient.entry(entry.message.recipient.clone()).or_insert(0) += 1;
+            }
+        }
+        let now_ms = utc_now_ms();
+        let mut freed_expired = false;
+        for msg in records {
+            if msg.hops_exceeded() {
+                continue;
+            }
+            if entries.contains_key(&msg.msg_id) {
+                continue; // дедупликация
+            }
+            if per_recipient.get(&msg.recipient).copied().unwrap_or(0) >= self.max_per_recipient {
+                self.dropped_full_foreign.fetch_add(1, Ordering::Relaxed);
+                outcome.recipient_full += 1;
+                continue;
+            }
+            if foreign_total >= self.max_total {
+                if !freed_expired {
+                    freed_expired = true;
+                    let before = foreign_total;
+                    entries.retain(|_, e| !(!e.own && e.message.is_expired_at(now_ms)));
+                    foreign_total = entries.values().filter(|e| !e.own).count();
+                    if foreign_total != before {
+                        per_recipient.clear();
+                        for entry in entries.values() {
+                            if !entry.own {
+                                *per_recipient.entry(entry.message.recipient.clone()).or_insert(0) += 1;
+                            }
+                        }
+                    }
+                }
+                if foreign_total >= self.max_total {
+                    self.dropped_full_foreign.fetch_add(1, Ordering::Relaxed);
+                    outcome.queue_full += 1;
+                    continue;
+                }
+            }
+            // Категорию считаем до перемещения сообщения в запись.
+            let kind = message_kind(&msg.msg_id, &msg.chat_scope, &msg.e2e_payload);
+            *per_recipient.entry(msg.recipient.clone()).or_insert(0) += 1;
+            foreign_total += 1;
+            entries.insert(
+                msg.msg_id.clone(),
+                QueueEntry {
+                    message: msg,
+                    own: false,
+                    kind,
+                    class: TrafficClass::Foreign,
+                },
+            );
+            outcome.restored += 1;
+        }
+        outcome
     }
 
     // ─── Вытеснение своих (только свои, чужое не трогаем) ───────────
@@ -2500,6 +2591,60 @@ mod tests {
         // (прежний break в ядре обрывал восстановление на этом месте).
         assert!(q.enqueue_first(msg("m3", "pk_c")).unwrap());
         assert_eq!(q.total_count(), 2);
+    }
+
+    #[test]
+    fn test_restore_foreign_bulk_matches_sequential_enqueue_first() {
+        // Массовое восстановление обязано повторять поштучный enqueue_first
+        // 1-в-1 (2026-12-27): дедупликация, строгий лимит на получателя,
+        // общий лимит освобождает только просроченное, счётчик отказов.
+        fn seeded() -> RelayQueue {
+            let q = RelayQueue::with_limits(1, 3);
+            q.enqueue(expired_msg("old", "pk_b")).unwrap();
+            q.enqueue(msg("m1", "pk_c")).unwrap();
+            q.enqueue(msg("m2", "pk_e")).unwrap();
+            q.enqueue_own(own_msg("own1", "pk_z")).unwrap();
+            q
+        }
+        fn batch() -> Vec<RelayMessage> {
+            vec![
+                msg("x1", "pk_b"), // получатель полон (old ещё не освобождена)
+                msg("x2", "pk_d"), // общий полон -> освобождается просроченная old
+                msg("x3", "pk_f"), // общий снова полон, освобождать некого
+                msg("m1", "pk_c"), // дубль по ID
+                msg("x2", "pk_d"), // дубль по ID внутри партии
+            ]
+        }
+
+        let sequential = seeded();
+        let (mut restored, mut recipient_full, mut queue_full) = (0, 0, 0);
+        for record in batch() {
+            match sequential.enqueue_first(record) {
+                Ok(true) => restored += 1,
+                Ok(false) => {}
+                Err(RelayQueueError::RecipientQueueFull { .. }) => recipient_full += 1,
+                Err(RelayQueueError::GlobalQueueFull { .. }) => queue_full += 1,
+                Err(RelayQueueError::OwnQueueFull { .. }) => panic!("чужое не должно упереться в свой запас"),
+            }
+        }
+
+        let bulk_queue = seeded();
+        let outcome = bulk_queue.restore_foreign_bulk(batch());
+
+        assert_eq!(outcome.restored, restored);
+        assert_eq!(outcome.recipient_full, recipient_full);
+        assert_eq!(outcome.queue_full, queue_full);
+        assert_eq!(outcome, BulkRestoreOutcome { restored: 1, recipient_full: 1, queue_full: 1 });
+        assert_eq!(bulk_queue.dropped_full_foreign(), sequential.dropped_full_foreign());
+        assert_eq!(bulk_queue.dropped_full_foreign(), 2);
+        for id in ["m1", "m2", "x2", "own1"] {
+            assert_eq!(bulk_queue.contains(id), sequential.contains(id), "расхождение по {id}");
+            assert!(bulk_queue.contains(id));
+        }
+        for id in ["old", "x1", "x3"] {
+            assert!(!bulk_queue.contains(id), "{id} не должен лежать в очереди");
+        }
+        assert_eq!(bulk_queue.total_count(), sequential.total_count());
     }
 
     // ── Хопы ────────────────────────────────────────────────────────

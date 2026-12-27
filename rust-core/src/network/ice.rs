@@ -50,6 +50,7 @@ pub const STUN_MAGIC_COOKIE: [u8; 4] = [0x21, 0x12, 0xA4, 0x42];
 /// ответит по IPv6, а в сети без IPv6 тот же список работает как раньше.
 pub const DEFAULT_STUN_SERVERS: &[&str] = &[
     "stun.cloudflare.com:3478",
+    "stun.twilio.com:3478",
     "stun.nextcloud.com:443",
     "stun.l.google.com:19302",
     "stun1.l.google.com:19302",

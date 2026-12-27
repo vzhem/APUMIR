@@ -301,6 +301,21 @@ fn restore_relay_custody(
             let mut own_full = 0usize;
             let mut transient_dropped = 0usize;
             let mut stale_own_skipped = 0usize;
+            // Удаления из durable-стора копим и сносим ОДНОЙ транзакцией в
+            // конце восстановления (2026-12-27): поштучный remove_encrypted
+            // на каждую служебную/склеенную запись — это fsync на запись, и
+            // на телефоне-сервере с тысячами служебных записей старт ждал
+            // диск секундами. Отложенное удаление безопасно: краш посередине
+            // лишь вернёт записи на следующее восстановление, где их снова
+            // уберут тем же путём.
+            let mut store_deletes: Vec<String> = Vec::new();
+            // Чужие записи восстанавливаются ПАЧКОЙ (restore_foreign_bulk):
+            // поштучный enqueue_first делал два полных скана HashMap на
+            // запись — O(n²) и 8273 мс на 8327 чужих (@server7, v11.74.640).
+            // Семантика пачки та же (освобождает только просроченное, лимит
+            // на получателя строг, переполнение одного не обрывает остальных).
+            // Свои по-прежнему идут поштучно: их мало, и им нужна склейка.
+            let mut foreign_records = Vec::new();
             for record in records {
                 // Старые служебные записи, в том числе запечатанные файловые
                 // фрагменты с `frag-` ID и scope `direct`, переживали неделю.
@@ -311,9 +326,7 @@ fn restore_relay_custody(
                     &record.chat_scope,
                     &record.e2e_payload,
                 ).is_transient() {
-                    if let Some(custody) = relay_custody {
-                        let _ = custody.store.remove_encrypted(&record.msg_id);
-                    }
+                    store_deletes.push(record.msg_id.clone());
                     transient_dropped += 1;
                     continue;
                 }
@@ -339,43 +352,43 @@ fn restore_relay_custody(
                     stale_own_skipped += 1;
                     continue;
                 }
-                // enqueue_first (а не enqueue): под восстановление освобождает
-                // место, убирая только просроченное, и НЕ обрывается на
-                // переполнении у одного получателя. Раньше здесь стоял break:
-                // один забитый получатель (500 записей) отменял восстановление
-                // всем, кто шёл дальше по списку, — в отчёте это выглядело как
-                // «restore enqueue failed: Relay-очередь получателя переполнена».
                 // Владелец 2026-10-07: свои и чужие живут в разных запасах.
                 // Своя переписка (origin — наш узел) восстанавливается через
-                // enqueue_own: чужой лимит ей не указ. Чужая — как раньше,
-                // строго и без вытеснения недоставленного.
+                // enqueue_own_returning_coalesced: чужой лимит ей не указ и
+                // нужна склейка повторов. Чужая — пачкой (см. выше), строго и
+                // без вытеснения недоставленного, как раньше поштучный
+                // enqueue_first; переполнение у одного получателя не
+                // обрывает восстановление остальных (прежний break отменял
+                // восстановление всем, кто шёл дальше по списку).
                 let is_own = !own_origin.is_empty() && record.origin_sender == own_origin;
-                let (outcome, coalesced_ids) = if is_own {
-                    match queue.enqueue_own_returning_coalesced(record) {
-                        Ok((inserted, stale)) => (Ok(inserted), stale),
-                        Err(e) => (Err(e), Vec::new()),
-                    }
-                } else {
-                    (queue.enqueue_first(record), Vec::new())
-                };
-                if !coalesced_ids.is_empty() {
-                    if let Some(custody) = relay_custody {
-                        for stale_id in &coalesced_ids {
-                            let _ = custody.store.remove_encrypted(stale_id);
-                        }
-                    }
+                if !is_own {
+                    foreign_records.push(record);
+                    continue;
                 }
-                match outcome {
-                    Ok(true) => {
-                        restored += 1;
-                        if is_own {
+                match queue.enqueue_own_returning_coalesced(record) {
+                    Ok((inserted, stale)) => {
+                        store_deletes.extend(stale);
+                        if inserted {
+                            restored += 1;
                             own_restored += 1;
                         }
                     }
-                    Ok(false) => {} // дубль/исчерпанный hop — ожидаемо пропускаем
                     Err(RelayQueueError::RecipientQueueFull { .. }) => recipient_full += 1,
                     Err(RelayQueueError::GlobalQueueFull { .. }) => queue_full += 1,
                     Err(RelayQueueError::OwnQueueFull { .. }) => own_full += 1,
+                }
+            }
+            let bulk = queue.restore_foreign_bulk(foreign_records);
+            restored += bulk.restored;
+            recipient_full += bulk.recipient_full;
+            queue_full += bulk.queue_full;
+            if !store_deletes.is_empty() {
+                if let Err(e) = custody.store.remove_encrypted_many(&store_deletes) {
+                    tracing::warn!(
+                        "MESH durable: batch remove of {} stale record(s) failed at startup: {}",
+                        store_deletes.len(),
+                        e
+                    );
                 }
             }
             // Always emit a startup snapshot, including zero. Diagnostics use it to
@@ -6105,8 +6118,19 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
             load(&p.queue_restore_purge_ms),
             load(&p.mqtt_flap_damps),
         );
+        // Причины провала STUN и таймауты QUIC-подключений (2026-12-27,
+        // @server7): «STUN не ответил ни разу» без причины не чинится —
+        // DNS, мёртвый UDP наружу или битый ответ теперь видны по отдельности.
+        let stunf_facts = format!(
+            " stunf={},{},{},{} qcto={}",
+            load(&p.stun_fail_resolve),
+            load(&p.stun_fail_timeout),
+            load(&p.stun_fail_bad_response),
+            load(&p.stun_fail_send),
+            load(&p.quic_fail_connect_timeout),
+        );
         format!(
-            "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}{}{}{}{}",
+            "DIRECT: bind={} public={} lan_v6={} relay={} ipv6={}{}{}{}{}{}",
             bind_stack,
             public_stack,
             if local_has_ipv6 { "yes" } else { "no" },
@@ -6116,6 +6140,7 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
             power_facts,
             extended_facts,
             sess_facts,
+            stunf_facts,
         )
     }
 

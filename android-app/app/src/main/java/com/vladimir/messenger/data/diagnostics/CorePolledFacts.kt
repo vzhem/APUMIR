@@ -321,4 +321,12 @@ internal fun StringBuilder.appendExtendedCoreFacts(facts: DiagnosticsFacts) {
         "последний успех ${ext.stunAgeSecs} с назад, плановое обновление через ${ext.stunDueSecs} с"
     }
     appendLine("публичный адрес менялся с запуска (раз)=${ext.publicAddrChanges}; STUN: $stunText")
+    val stunFails = ext.stunFailResolve + ext.stunFailTimeout + ext.stunFailBadResponse + ext.stunFailSend
+    if (stunFails > 0L || ext.quicFailConnectTimeout > 0L) {
+        appendLine(
+            "STUN отказы по причинам (с запуска): нет DNS=${ext.stunFailResolve} " +
+                "таймаут (UDP наружу не отвечает)=${ext.stunFailTimeout} битый ответ=${ext.stunFailBadResponse} " +
+                "не отправилось=${ext.stunFailSend}; QUIC-подключений умерло таймаутом: ${ext.quicFailConnectTimeout}",
+        )
+    }
 }

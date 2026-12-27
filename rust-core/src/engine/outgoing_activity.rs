@@ -131,6 +131,11 @@ impl NativePowerCounters {
             queue_restore_ms: AtomicU64::new(0),
             queue_restore_purge_ms: AtomicU64::new(0),
             mqtt_flap_damps: AtomicU64::new(0),
+            stun_fail_resolve: AtomicU64::new(0),
+            stun_fail_timeout: AtomicU64::new(0),
+            stun_fail_bad_response: AtomicU64::new(0),
+            stun_fail_send: AtomicU64::new(0),
+            quic_fail_connect_timeout: AtomicU64::new(0),
         }
     }
 

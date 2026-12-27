@@ -1057,7 +1057,15 @@ async fn acquire(
                 break;
             }
             Ok(Err(e)) => tracing::warn!("DIRECT: connect to {} failed: {}", target, e),
-            Err(_) => tracing::warn!("DIRECT: connect to {} timed out", target),
+            Err(_) => {
+                // Молчание цели (таймаут) отличаем от явного отказа: в
+                // диагностике @server7 было 26 отказов — теперь видно, все
+                // ли это таймауты (2026-12-27).
+                crate::engine::outgoing_activity::POWER_COUNTERS
+                    .quic_fail_connect_timeout
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                tracing::warn!("DIRECT: connect to {} timed out", target);
+            }
         }
         if index + 1 < targets.len() {
             // Второй стек: сосед мог сменить сеть, а старый адрес ещё в книге.
@@ -1249,6 +1257,61 @@ mod tests {
         assert_eq!(fail_fast_window(4), Duration::from_secs(120));
         assert_eq!(fail_fast_window(5), Duration::from_secs(240));
         assert_eq!(fail_fast_window(99), Duration::from_secs(240));
+    }
+
+    /// STUN через боковой канал целиком (2026-12-27): фейковый сервер на
+    /// loopback отвечает вручную собранным RFC 5389 Binding Response, и путь
+    /// «запрос с QUIC-порта -> ответ в боковой канал -> разбор» обязан вернуть
+    /// адрес сокета. Раньше STUN по-настоящему проверялся только ignored-
+    /// тестом с живым интернетом; регрессия захватки ответов видна только
+    /// теперь в CI.
+    #[tokio::test]
+    async fn test_stun_via_side_channel_loopback_round_trip() {
+        use std::time::Duration as StdDuration;
+
+        fn binding_response(request: &[u8], mapped: SocketAddr) -> Vec<u8> {
+            let mut out = Vec::with_capacity(32);
+            // Success Response, длина тела 8, magic cookie, тот же transaction id.
+            out.extend_from_slice(&[0x01, 0x01, 0x00, 0x08]);
+            out.extend_from_slice(&[0x21, 0x12, 0xA4, 0x42]);
+            out.extend_from_slice(&request[8..20]);
+            // XOR-MAPPED-ADDRESS: reserved=0, family=IPv4, порт/адрес XOR cookie.
+            out.extend_from_slice(&[0x00, 0x20, 0x00, 0x08]);
+            out.extend_from_slice(&[0x00, 0x01]);
+            out.extend_from_slice(&(mapped.port() ^ 0x2112).to_be_bytes());
+            let ip = match mapped.ip() {
+                IpAddr::V4(v4) => u32::from(v4),
+                other => panic!("тест только про IPv4, получен {other}"),
+            };
+            out.extend_from_slice(&(ip ^ 0x2112_A442).to_be_bytes());
+            out
+        }
+
+        let server_sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let server_addr = server_sock.local_addr().unwrap();
+        let server_thread = std::thread::spawn(move || {
+            server_sock
+                .set_read_timeout(Some(StdDuration::from_secs(5)))
+                .unwrap();
+            let mut buf = [0u8; 2048];
+            let (n, from) = server_sock.recv_from(&mut buf).expect("STUN-запрос на loopback");
+            let response = binding_response(&buf[..n], from);
+            server_sock.send_to(&response, from).unwrap();
+        });
+
+        let (client, mut side) = QuicClient::new_with_side_channel(any_port()).unwrap();
+        let expected = crate::network::dual_stack::canonical(side.local_addr().unwrap());
+        let server_arg = format!("127.0.0.1:{}", server_addr.port());
+        let result = stun_via_side_channel(
+            &mut side,
+            &[server_arg.as_str()],
+            Duration::from_secs(3),
+            false,
+        )
+        .await;
+        server_thread.join().unwrap();
+        assert_eq!(result, Some(expected));
+        drop(client);
     }
 
     /// Обработчик, который складывает кадры в канал и считает отправителем
