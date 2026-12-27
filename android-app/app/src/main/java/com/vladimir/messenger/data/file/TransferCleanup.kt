@@ -69,3 +69,18 @@ suspend fun FileTransferRouter.deleteCompletedTransfer(transferId: String): Bool
     transferDao.deleteTransfer(transferId)
     return true
 }
+
+/**
+ * Принятый plaintext завершённой входящей передачи, если он физически на
+ * телефоне. Без побочных эффектов ([FileTransferRouter.receivedFileFor] при
+ * отсутствии файла просит байты у второго устройства — перечислению
+ * медиатеки это не нужно).
+ */
+fun FileTransferRouter.presentReceivedFile(
+    transfer: com.vladimir.messenger.data.local.entity.FileTransferEntity,
+): java.io.File? {
+    if (transfer.direction != "INCOMING" || transfer.state != "COMPLETE") return null
+    return runCatching {
+        receivedStore.receivedFile(transfer.transferId, transfer.displayName)
+    }.getOrNull()
+}

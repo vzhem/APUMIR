@@ -19,3 +19,7 @@ fun GroupFileSwarm.deleteAuthorCopy(groupId: String, sha256: String): Boolean {
     previewStore.delete(sha256)
     return store.delete(groupId, sha256)
 }
+
+/** Все авторские копии роя по группам (медиатека: что лежит на телефоне). */
+fun GroupFileSwarm.copies(): List<com.vladimir.messenger.data.group.GroupFileStore.Entry> =
+    store.entries()

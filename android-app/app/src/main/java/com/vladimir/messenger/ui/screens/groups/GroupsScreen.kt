@@ -139,6 +139,8 @@ fun GroupsScreen(
     onBackClick: () -> Unit,
     /** Управление группой: тот же экран, что и из меню на главной. */
     onGroupAdminClick: (groupId: String) -> Unit = {},
+    /** Медиатека группы: файлы, уже лежащие на этом телефоне. */
+    onGroupMediaClick: (groupId: String) -> Unit = {},
     /** «Мои заявки»: true - заявки в каналы, false - в группы. */
     onMyRequestsClick: (channels: Boolean) -> Unit = {},
     /** Ссылка-приглашение из QR или из внешнего открытия: сразу пробуем войти. */
@@ -486,6 +488,7 @@ fun GroupsScreen(
                                         group = group,
                                         onOpen = { onGroupClick(group.id) },
                                         onAdmin = { onGroupAdminClick(group.id) },
+                                        onMediaLibrary = { onGroupMediaClick(group.id) },
                                         onInvite = { inviteChoice = group },
                                         onMute = { muteTarget = group },
                                         onMarkRead = { viewModel.markGroupRead(group.id) },
@@ -519,6 +522,7 @@ fun GroupsScreen(
                                         group = group,
                                         onOpen = { onChannelClick(group.id) },
                                         onAdmin = { onGroupAdminClick(group.id) },
+                                        onMediaLibrary = { onGroupMediaClick(group.id) },
                                         onInvite = { inviteChoice = group },
                                         onMute = { muteTarget = group },
                                         onMarkRead = { viewModel.markGroupRead(group.id) },

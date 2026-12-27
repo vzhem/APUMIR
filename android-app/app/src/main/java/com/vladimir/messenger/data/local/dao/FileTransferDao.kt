@@ -368,6 +368,19 @@ interface FileTransferDao {
     suspend fun getCompleted(): List<FileTransferEntity>
 
     /**
+     * Строки медиатеки телефона: завершённые и раздающие роя, кроме чужой
+     * кастодии (CUSTODY — не данные владельца, у них свой срок).
+     */
+    @Query(
+        """
+        SELECT * FROM file_transfers
+        WHERE state IN ('COMPLETE', 'SEEDING') AND direction != 'CUSTODY'
+        ORDER BY createdAtMs DESC
+        """
+    )
+    suspend fun getLibraryRows(): List<FileTransferEntity>
+
+    /**
      * Передачи одного файла в одном чате (рой, этап 9: файл группы). У
      * автора это исходящие каждому просителю, у участника - его входящая;
      * по ним карточка файла в ленте показывает ход раздачи и приёма.

@@ -149,6 +149,8 @@ fun SettingsScreen(
     onProfileBackupClick: () -> Unit = {},
     /** Экран «Папки с чатами»: папки-вкладки главного списка. */
     onFoldersClick: () -> Unit = {},
+    /** Медиатека телефона: файлы, уже лежащие на устройстве. */
+    onOpenMediaLibrary: () -> Unit = {},
     /**
      * Открыть сразу профиль, а не список настроек.
      *
@@ -1439,7 +1441,7 @@ private fun SettingsTabContent(
             }
             if (section == SettingsSection.Files) {
             item { SettingsSectionTitle(stringResource(R.string.section_file_transfer)) }
-            item { FileTransferSettingsCards(viewModel) }
+            item { FileTransferSettingsCards(viewModel, onOpenMediaLibrary) }
 
             // ----------------------------------------------------------------
             // РАЗДАЧА: темп, в котором телефон рассылает и раздаёт дальше
