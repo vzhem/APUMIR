@@ -102,6 +102,13 @@ class ChatDetailViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(ChatDetailUiState())
     val uiState: StateFlow<ChatDetailUiState> = _uiState.asStateFlow()
 
+    // Подготовка файлов (один и пачкой) живёт отдельно: потолок строк VM.
+    private val fileBatchSender = ChatFileBatchSender(
+        appContext, chatId, filePreparation, chatRepository, fileTransferRouter,
+        claimEngine = { claimEngineForMediaIfNeeded() },
+        uiState = _uiState,
+    )
+
     private val historyPaging = DirectChatHistoryPaging()
 
     // Создаётся до init: фоновая загрузка прав использует этот объект.
@@ -949,55 +956,22 @@ class ChatDetailViewModel @Inject constructor(
             _uiState.update { it.copy(error = it.attachmentsLockedHint) }; return
         }
         if (rankRights.isVideoLocked(uri)) return notify(_uiState.value.videoLockedHint)
-        viewModelScope.launch {
-            _uiState.update { it.copy(isPreparingFile = true) }
-            var targetRecipientId: String? = null
-            try {
-                // р245: с телефона-зеркала сначала забираем движок у активного.
-                claimEngineForMediaIfNeeded()
-                val chat = chatRepository.getChatById(chatId)
-                    ?: error(appContext.getString(R.string.cdv_chat_unavailable))
-                val recipientId = chat.contactId
-                targetRecipientId = recipientId
-                check(recipientId.startsWith("pk_")) { appContext.getString(R.string.cdv_no_key) }
-                val messageId = UUID.randomUUID().toString()
-                val prepared = filePreparation.prepare(
-                    source = uri,
-                    messageId = messageId,
-                    chatId = chatId,
-                    recipientNodeId = recipientId,
-                    qualifiedDirectReferrals = ReferralRankStore.qualifiedDirectCount(appContext),
-                )
-                chatRepository.insertLocalFileMessage(
-                    chatId = chatId,
-                    recipientId = recipientId,
-                    messageId = messageId,
-                    content = FileTransferRouter.formatPlaceholder(
-                        prepared.displayName,
-                        prepared.mediaType,
-                        prepared.totalBytes,
-                    ),
-                    timestamp = System.currentTimeMillis(),
-                )
-                _uiState.update { it.copy(scrollToBottom = true) }
-                fileTransferRouter.pumpOutgoing()
-            } catch (e: Exception) {
-                android.util.Log.w("ChatDetailVM", "File prepare failed", e)
-                val message = e.message.orEmpty()
-                if (message.contains("binding is not pinned")) {
-                    // First contact between these phones for files: push our signed HELLO so the
-                    // recipient can pin us and reply; durable transport delivers it when online.
-                    targetRecipientId?.let { fileTransferRouter.requestExchangeBinding(it) }
-                    _uiState.update {
-                        it.copy(error = appContext.getString(R.string.cd_key_pending))
-                    }
-                } else {
-                    _uiState.update { it.copy(error = appContext.getString(R.string.cd_file_not_sent, e.message)) }
-                }
-            } finally {
-                _uiState.update { it.copy(isPreparingFile = false) }
-            }
+        viewModelScope.launch { fileBatchSender.sendAll(listOf(uri)) }
+    }
+
+    /** Пачка файлов из галереи: последовательно, с одним isPreparingFile на всю пачку. */
+    fun onFilesSelected(uris: List<Uri>) {
+        if (_uiState.value.isPreparingFile || uris.isEmpty()) return
+        if (!_uiState.value.canSendAttachments) {
+            _uiState.update { it.copy(error = it.attachmentsLockedHint) }; return
         }
+        var videoLocked = false
+        val allowed = uris.filter { uri ->
+            if (rankRights.isVideoLocked(uri)) { videoLocked = true; false } else true
+        }
+        if (videoLocked) notify(_uiState.value.videoLockedHint)
+        if (allowed.isEmpty()) return
+        viewModelScope.launch { fileBatchSender.sendAll(allowed) }
     }
 
     // ── Каталог GIF (наш сервер -> Tenor/Giphy; отправка как файл) ──

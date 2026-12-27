@@ -266,9 +266,6 @@ fun GroupChatScreen(
     // Фото из группы: снять камерой или взять из галереи, поправить и подписать —
     // то же, что в личном чате (владелец 2026-12-24: «Нужно сделать и в группах»).
     val photoAttach = com.vladimir.messenger.ui.components.rememberChatPhotoAttach(viewModel::onFileSelected)
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { picked -> if (!photoAttach.openEditorIfImage(picked)) viewModel.onFileSelected(picked) }
-    }
 
     // «Поделиться координатами»: фикс ждёт подтверждения в диалоге.
     var locationFix by remember {
@@ -1386,7 +1383,7 @@ fun GroupChatScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = {
-                                    if (uiState.canAttach) filePicker.launch(arrayOf("*/*")) else viewModel.onAttachLocked()
+                                    if (uiState.canAttach) photoAttach.openMediaPicker() else viewModel.onAttachLocked()
                                 },
                                 enabled = !uiState.isPreparingFile && !uiState.sending,
                                 modifier = Modifier.size(40.dp),

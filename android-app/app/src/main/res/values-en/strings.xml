@@ -2819,6 +2819,11 @@ The file is not on this phone</string>
     <string name="chat_photo_size">Size after compression: %1$s</string>
     <string name="chat_photo_size_counting">Calculating size…</string>
     <string name="chat_photo_no_camera">No camera access: allow it in settings</string>
+    <string name="chat_media_picker_title">Photos and videos</string>
+    <string name="chat_media_picker_allow">Allow photo access</string>
+    <string name="chat_media_picker_allow_hint">Photo and video access on this device is needed to pick media here. Without it you can still attach a file with the system picker.</string>
+    <string name="chat_media_picker_system">Attach a file…</string>
+    <string name="chat_media_picker_empty">No photos or videos yet</string>
     <string name="chat_photo_failed">Could not prepare the photo</string>
     <string name="pet_name_title">Pet name</string>
     <string name="pet_name_placeholder">What is your pet called</string>

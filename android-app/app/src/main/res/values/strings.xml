@@ -2835,6 +2835,11 @@
     <string name="chat_photo_size">Размер после сжатия: %1$s</string>
     <string name="chat_photo_size_counting">Считаем размер…</string>
     <string name="chat_photo_no_camera">Нет доступа к камере: разрешите его в настройках</string>
+    <string name="chat_media_picker_title">Фото и видео</string>
+    <string name="chat_media_picker_allow">Разрешить доступ к фото</string>
+    <string name="chat_media_picker_allow_hint">Нужен доступ к фото и видео на устройстве, чтобы выбирать их здесь. Без него можно прикрепить файл обычным системным окном.</string>
+    <string name="chat_media_picker_system">Прикрепить файл…</string>
+    <string name="chat_media_picker_empty">В галерее пока пусто</string>
     <string name="chat_photo_failed">Не удалось подготовить фото</string>
     <string name="pet_name_title">Имя питомца</string>
     <string name="pet_name_placeholder">Как зовут питомца</string>

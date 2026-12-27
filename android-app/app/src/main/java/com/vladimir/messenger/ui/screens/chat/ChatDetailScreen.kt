@@ -245,7 +245,7 @@ fun ChatDetailScreen(
         )
     }
     // Фото из чата: снять камерой или взять из галереи, поправить, подписать.
-    val photoAttach = com.vladimir.messenger.ui.components.rememberChatPhotoAttach(viewModel::onFileSelected)
+    val photoAttach = com.vladimir.messenger.ui.components.rememberChatPhotoAttach(onReady = viewModel::onFileSelected, onReadyBatch = viewModel::onFilesSelected)
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -467,7 +467,7 @@ fun ChatDetailScreen(
                 onCameraClick = if (photoAttach.allowed) ({ if (uiState.canSendAttachments) photoAttach.openCamera() else viewModel.onAttachmentsLocked() }) else null,
                 onAttach     = {
                     if (uiState.canSendAttachments) {
-                        filePicker.launch(arrayOf("*/*"))
+                        photoAttach.openMediaPicker(multiSelect = true)
                     } else {
                         viewModel.onAttachmentsLocked()
                     }
