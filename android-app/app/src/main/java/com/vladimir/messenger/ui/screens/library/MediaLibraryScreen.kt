@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +75,7 @@ import java.util.Locale
  * нажатие включает выбор, лишнее удаляется с подтверждением. Автоматика
  * отсюда ничего не убирает: живёт, пока владелец сам не удалит.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaLibraryScreen(
     onBackClick: () -> Unit,
@@ -220,7 +222,7 @@ fun MediaLibraryScreen(
                 tab == LibraryKind.PHOTO -> PhotoLibraryGrid(
                     items = photos,
                     selected = selected,
-                    onTap = ::onTap,
+                    onTap = { item -> onTap(item) },
                     onLongPress = { item ->
                         if (selected.isEmpty()) selected = setOf(item.key) else toggle(item)
                     },
@@ -229,7 +231,7 @@ fun MediaLibraryScreen(
                     items = if (tab == LibraryKind.VIDEO) videos else files,
                     kind = tab,
                     selected = selected,
-                    onTap = ::onTap,
+                    onTap = { item -> onTap(item) },
                     onLongPress = { item ->
                         if (selected.isEmpty()) selected = setOf(item.key) else toggle(item)
                     },
