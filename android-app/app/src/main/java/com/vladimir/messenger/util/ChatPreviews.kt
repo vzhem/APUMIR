@@ -20,6 +20,15 @@ object ChatPreviews {
     )
     private val VIDEO_FILE = Regex("""^🎬 .+\.(mp4|m4v|webm|mov|mkv|3gp|avi)(?: \(.*\))?$""", RegexOption.IGNORE_CASE)
 
+    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "bmp", "heic", "heif", "avif")
+    private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "webm", "mov", "mkv", "3gp", "avi")
+
+    // Легаси-подпись «📎 имя.jpg (1.3 МБ)» уже лежит в базе тем/чатов:
+    // расширение в самом конце (с размером в формате formatSize или без него).
+    private val LEGACY_FILE_EXT = Regex(
+        """\.([A-Za-z0-9]{2,5})(?:\s*\(\d+(?:\.\d+)?\s*(?:Б|КБ|МБ|ГБ|B|KB|MB|GB)\))?$"""
+    )
+
     /**
      * Раунд 156: служебные конверты роя (каталог стикеров APUSTK1 и
      * провод гифок APUGIF1 - миниатюры/порции) - НЕ сообщения: не должны
@@ -141,8 +150,38 @@ object ChatPreviews {
         if (t.startsWith("APUSTK1|")) return "Стикеры"
         // Раунд 165: визитка стикера в группе/канале (имя «Стикер…») -
         // «🖼 Стикер» вместо sha/имени в уведомлениях и списках.
+        // Владелец 2026-12-27: обычное фото в списке тем подписывалось
+        // «Screenshot_20261224-161238.png (1.3 МБ)» — цифрами и буквами
+        // вместо картинки. Как в Telegram: сначала слова автора, иначе
+        // метка по типу файла; имя с размером остаётся только документам.
         GroupFileMarker.parse(t)?.let { info ->
             if (info.displayName.startsWith("Стикер")) return "\uD83D\uDDBC Стикер"
+            val words = GroupFileMarker.stripCaption(t, info)
+                .lineSequence()
+                .filterNot { it.trim().startsWith(GroupFileMarker.PREFIX) }
+                .joinToString("\n")
+                .trim()
+            if (words.isNotBlank()) return words.replace('\n', ' ')
+            return when {
+                GroupFileMarker.isGif(info) -> GIF_LABEL
+                info.mediaType.startsWith("image/", ignoreCase = true) -> "\uD83D\uDDBC Фотография"
+                info.mediaType.startsWith("video/", ignoreCase = true) -> "\uD83C\uDFAC Видео"
+                info.mediaType.startsWith("audio/", ignoreCase = true) -> "\uD83C\uDFB5 Аудио"
+                else -> GroupFileMarker.caption(info)
+            }
+        }
+        // Легаси-превью в базе («📎 IMG_…jpg (183.7 КБ)»): лечим по расширению
+        // на показе — список тем, чатов и уведомления без миграции базы.
+        val legacy = t.removePrefix("📎").trim()
+        if (legacy.length <= 100 && !legacy.contains('\n')) {
+            val ext = LEGACY_FILE_EXT.find(legacy)?.groupValues?.get(1)?.lowercase()
+            if (ext != null) {
+                when (ext) {
+                    "gif" -> return GIF_LABEL
+                    in IMAGE_EXTENSIONS -> return "\uD83D\uDDBC Фотография"
+                    in VIDEO_EXTENSIONS -> return "\uD83C\uDFAC Видео"
+                }
+            }
         }
         // Визитка файла с uuid-именем (гифки-блобы) - имя в предпросмотре
         // не нужно: внутри и так карточка.

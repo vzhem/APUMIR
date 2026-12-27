@@ -109,6 +109,13 @@ data class FileCardState(
             nowMs: Long = System.currentTimeMillis(),
             /** Скольким участникам отдана общая копия (K2): у автора строки COMPLETE на каждого больше нет. */
             servedCount: Int = 0,
+            /**
+             * Миниатюра статичной картинки по sha256 (и принятой передаче,
+             * если есть): полный файл мог уже уйти по сроку передачи, а
+             * картина в пузыре обязана жить дольше (владелец 2026-12-27).
+             * Побочный эффект разрешён: ленивая генерация в фоне.
+             */
+            previewThumbFor: (String, FileTransferEntity?) -> java.io.File? = { _, _ -> null },
         ): FileCardState {
             val mine = transfers.filter { it.fileSha256 == info.sha256 }
             val transfer = mine.firstOrNull { it.direction == "INCOMING" && it.state == "COMPLETE" }
@@ -123,6 +130,14 @@ data class FileCardState(
                 isFromMe -> authorCopyFor(info.sha256)
                 else -> null
             }?.takeIf { it.isFile }
+            // Ленивая миниатюра: просим, пока полный файл ещё жив (генерация
+            // фоновая, один раз на хэш), чтобы после уборки копий картинка
+            // в пузыре не превращалась в имя файла.
+            val thumb = if (GroupFileMarker.isStaticImage(info)) {
+                previewThumbFor(info.sha256, transfer)
+            } else {
+                null
+            }
             return FileCardState(
                 info = info,
                 transfer = transfer,
@@ -135,7 +150,7 @@ data class FileCardState(
                         com.vladimir.messenger.util.VideoNote.isVideoNote(info.displayName) ||
                         GroupFileMarker.isGif(info) ||
                         GroupFileMarker.isSticker(info)
-                },
+                } ?: thumb,
                 onDownload = onDownload,
                 onSave = localFile?.let { file ->
                     { onSave(info.displayName, file) }

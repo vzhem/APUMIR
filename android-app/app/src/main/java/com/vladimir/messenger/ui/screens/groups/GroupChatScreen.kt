@@ -1120,6 +1120,7 @@ fun GroupChatScreen(
                             onShare = { f -> viewModel.shareFile(f, card.displayName, card.mediaType) },
                             onFavorite = { viewModel.saveFileToFavorites(it) },
                             servedCount = uiState.servedFiles[GroupFileMarker.key(uiState.groupId, card.sha256)] ?: 0,
+                            previewThumbFor = { sha, tr -> viewModel.previewThumbFor(sha, tr) },
                         )
                     }
                     // Раунд 166: стикер маленький - получатель ТИХО просит

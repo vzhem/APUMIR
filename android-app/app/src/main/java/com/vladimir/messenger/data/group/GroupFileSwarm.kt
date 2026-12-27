@@ -97,45 +97,17 @@ class GroupFileSwarm @Inject constructor(
 ) {
     private val appContext: Context = context.applicationContext
     private val store = GroupFileStore(File(appContext.noBackupFilesDir, "group_files/v1"))
+    private val previewStore = GroupFilePreviewStore(File(appContext.noBackupFilesDir, "group_file_preview/v1"))
     private val requestStore = GroupFileRequestStore(File(appContext.noBackupFilesDir, "group_files/requests.v1"))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val membership = GroupFileMembershipGate(groupDao)
 
-    /** Моя просьба о файле: у кого спрашивал, когда, сколько раз. */
-    private class Pending(
-        val groupId: String,
-        val sha256: String,
-        val messageId: String,
-        val info: GroupFileMarker.Info,
-        val startedAtMs: Long,
-        val manual: Boolean,
-    ) {
-        var askedSeed: String? = null
-        var askedAtMs: Long = 0L
-        var attempts: Int = 0
-        /** Кого уже спрашивал в этом круге: следующий - другой сид. */
-        val tried = LinkedHashSet<String>()
-        /** Сиды, которые уже шлют полосы общей копии (K2): их не переспрашиваем. */
-        val striping = LinkedHashSet<String>()
-    }
-
     /** Просьбы с диска прочитаны (один раз за запуск, при первом обращении). */
     @Volatile private var restored = false
 
-    /** Чужая просьба, которую сейчас не могу выполнить (все места заняты). */
-    private class Waiting(
-        val groupId: String,
-        val sha256: String,
-        val messageId: String,
-        val requester: String,
-        val sinceMs: Long,
-        /** Проситель понимает общие манифесты (K2): отдать из общей копии, когда освободится плечо. */
-        val shared: Boolean = false,
-    )
-
-    private val pending = LinkedHashMap<String, Pending>()
-    private val waiting = LinkedHashMap<String, Waiting>()
+    private val pending = LinkedHashMap<String, PendingRequest>()
+    private val waiting = LinkedHashMap<String, WaitingRequest>()
     /** Кто, по моим сведениям, раздаёт файл: ключ группы+хэша → узлы (автор - всегда первым). */
     private val seeds = object : LinkedHashMap<String, LinkedHashSet<String>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LinkedHashSet<String>>?): Boolean =
@@ -175,12 +147,18 @@ class GroupFileSwarm @Inject constructor(
         check(inspected.sizeBytes > 0L) { "Пустой файл" }
         val input = resolver.openInputStream(source) ?: throw IllegalArgumentException("Не удалось открыть файл")
         input.use { store.put(groupId, inspected.sha256, inspected.displayName, it) }
-        GroupFileMarker.Info(
+        val info = GroupFileMarker.Info(
             sha256 = inspected.sha256,
             sizeBytes = inspected.sizeBytes,
             mediaType = inspected.mediaType,
             displayName = inspected.displayName,
         )
+        // Миниатюра фото: полная копия умрёт по сроку передачи, а картинка
+        // в пузыре должна жить, пока живо само сообщение.
+        if (GroupFileMarker.isStaticImage(info)) {
+            store.file(groupId, info.sha256)?.let { previewStore.generateNow(info.sha256, it) }
+        }
+        info
     }
 
     /**
@@ -250,6 +228,18 @@ class GroupFileSwarm @Inject constructor(
     /** Авторская копия файла (для превью картинки в карточке автора). */
     fun authorCopy(groupId: String, sha256: String): File? =
         runCatching { store.file(groupId, sha256) }.getOrNull()
+
+    /**
+     * Миниатюра фото для карточки: готовая — сразу; нет — запланировать
+     * генерацию из живого полного файла ([received] принятый или авторская
+     * копия), по одному разу на хэш за процесс. Вызывается из отрисовки
+     * карточки, поэтому работа только фоновая и идемпотентная.
+     */
+    fun previewThumbFor(groupId: String, sha256: String, received: File?): File? =
+        previewStore.thumbOrSchedule(
+            sha256,
+            received?.takeIf { it.isFile } ?: authorCopy(groupId, sha256),
+        )
 
     /**
      * Группу покинули или удалили (этап 11): мои копии её файлов и просьбы
@@ -325,7 +315,7 @@ class GroupFileSwarm @Inject constructor(
         val entry = mutex.withLock {
             val existing = pending[key]
             if (existing != null && !manual) return
-            val fresh = Pending(groupId, info.sha256, messageId, info, now, manual)
+            val fresh = PendingRequest(groupId, info.sha256, messageId, info, now, manual)
             if (existing != null) {
                 // Ручной повтор: круг сидов заново, но не чаще раза в полминуты.
                 if (now - existing.askedAtMs < MANUAL_REASK_MIN_MS) return
@@ -362,7 +352,7 @@ class GroupFileSwarm @Inject constructor(
             for (record in records) {
                 val key = GroupFileMarker.key(record.groupId, record.info.sha256)
                 if (pending.containsKey(key)) continue
-                val entry = Pending(record.groupId, record.info.sha256, record.messageId, record.info, record.startedAtMs, record.manual)
+                val entry = PendingRequest(record.groupId, record.info.sha256, record.messageId, record.info, record.startedAtMs, record.manual)
                 entry.attempts = record.attempts
                 entry.askedSeed = record.askedSeed.ifBlank { null }
                 entry.askedAtMs = record.askedAtMs
@@ -401,7 +391,7 @@ class GroupFileSwarm @Inject constructor(
         return !metered || info.sizeBytes <= AUTO_FETCH_METERED_BYTES
     }
 
-    private suspend fun ask(entry: Pending, now: Long) {
+    private suspend fun ask(entry: PendingRequest, now: Long) {
         val me = myId() ?: return
         val key = GroupFileMarker.key(entry.groupId, entry.sha256)
         val knownSeeds = mutex.withLock { seeds[key]?.toList().orEmpty() }
@@ -503,7 +493,7 @@ class GroupFileSwarm @Inject constructor(
 
 
     /** Сколько сидов файла известно, кроме меня. */
-    private suspend fun knownSeedCount(entry: Pending): Int {
+    private suspend fun knownSeedCount(entry: PendingRequest): Int {
         val me = myId()
         return mutex.withLock { seeds[GroupFileMarker.key(entry.groupId, entry.sha256)]?.count { it != me } ?: 0 }
     }
@@ -715,7 +705,7 @@ class GroupFileSwarm @Inject constructor(
         }
         val enqueue = mutex.withLock {
             if (waiting.size >= MAX_WAITING) return@withLock false
-            waiting[serveKey] = Waiting(group.id, packet.sha256, packet.messageId, senderId, now)
+            waiting[serveKey] = WaitingRequest(group.id, packet.sha256, packet.messageId, senderId, now)
             true
         }
         if (!enqueue) return
@@ -756,7 +746,7 @@ class GroupFileSwarm @Inject constructor(
                 // Все плечи заняты: в очередь, serveWaiting дойдёт до него.
                 val serveKey = GroupFileMarker.key(groupId, packet.sha256) + "|" + requester
                 mutex.withLock {
-                    if (waiting.size < MAX_WAITING) waiting[serveKey] = Waiting(groupId, packet.sha256, packet.messageId, requester, now, shared = true)
+                    if (waiting.size < MAX_WAITING) waiting[serveKey] = WaitingRequest(groupId, packet.sha256, packet.messageId, requester, now, shared = true)
                 }
                 Shared.BUSY
             }
@@ -834,7 +824,7 @@ class GroupFileSwarm @Inject constructor(
         if (free <= 0 && freeShared <= 0) return
         val batch = mutex.withLock {
             waiting.entries.removeIf { now - it.value.sinceMs > WAITING_TTL_MS }
-            val picked = ArrayList<Waiting>()
+            val picked = ArrayList<WaitingRequest>()
             val iterator = waiting.entries.iterator()
             while (iterator.hasNext()) {
                 val item = iterator.next().value
@@ -857,7 +847,7 @@ class GroupFileSwarm @Inject constructor(
     private suspend fun activeSeeding(now: Long): Int =
         transferDao.getActiveOutgoing(now).count { it.transferId in seeded || isGroupChat(it.chatId) }
 
-    private suspend fun serve(item: Waiting, now: Long): Boolean {
+    private suspend fun serve(item: WaitingRequest, now: Long): Boolean {
         if (!mayServeFile(item.groupId, item.requester)) return false
         if (item.shared) {
             val packet = GroupWire.Packet.FileWant(item.groupId, item.sha256, item.messageId, ByteArray(0), groupCapable = true)
