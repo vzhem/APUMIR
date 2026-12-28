@@ -614,7 +614,7 @@
     <string name="blocklist_confirm_title">Block this person?</string>
     <string name="blocklist_confirm_body">Their private messages, calls, reactions and stories will stop arriving. Existing correspondence stays.</string>
     <string name="blocklist_cannot_send">This contact is on your blocklist</string>
-    <string name="blocklist_chat_notice">You blocked this contact — their messages, calls, reactions and stories don't arrive.</string>
+    <string name="blocklist_chat_notice">You blocked this contact — their messages, calls, reactions and stories never arrive.</string>
     <string name="blocklist_empty_title">Blocklist is empty</string>
     <string name="blocklist_empty_hint">You can block someone from their profile or from the menu of their chat.</string>
     <string name="blocklist_blocked_at">Blocked: %1$s</string>
