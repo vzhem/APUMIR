@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -45,6 +46,12 @@ import javax.inject.Inject
 enum class InboxSection(@StringRes val labelRes: Int) {
     All(R.string.inbox_all),
     Unread(R.string.inbox_unread),
+    /**
+     * Заявки на вступление, которые этот телефон может решить (владелец
+     * или администратор с правом приглашать). Появляется только когда
+     * такие заявки есть — как «Не прочитано» (владелец, 2026-12-28).
+     */
+    JoinRequests(R.string.inbox_join_requests),
     Chats(R.string.inbox_chats),
     Groups(R.string.inbox_groups),
     Channels(R.string.inbox_channels),
@@ -54,48 +61,7 @@ enum class InboxSection(@StringRes val labelRes: Int) {
     Archive(R.string.inbox_archive),
 }
 
-/** Группа в общем списке главного экрана. */
-data class InboxGroup(
-    val id: String,
-    val title: String,
-    val preview: String?,
-    val timeMs: Long?,
-    val unreadCount: Int,
-    val memberCount: Int,
-    val isPublic: Boolean,
-    /** OWNER | ADMIN | MEMBER - роль этого телефона. */
-    val myRole: String,
-    /** Канал открывается лентой постов, группа - общим чатом. */
-    val isChannel: Boolean = false,
-    /** Whether this conversation is pinned on the home inbox. */
-    val isPinned: Boolean = false,
-    val pinnedAtMs: Long? = null,
-    /** р249: группа или канал убраны в архив. */
-    val isArchived: Boolean = false,
-    /** р249: звук выключен до этого времени (0 - звук включён). */
-    val mutedUntilMs: Long = 0L,
-) {
-    /** р249: звук выключен прямо сейчас. */
-    fun isMuted(nowMs: Long = System.currentTimeMillis()): Boolean = mutedUntilMs > nowMs
-}
-
-/** Строка общего списка: личный чат или группа. */
-sealed interface InboxItem {
-    /** Last activity time, used to order unpinned rows and break pin-time ties. */
-    val sortKey: Long
-    val isPinned: Boolean
-    val pinnedAtMs: Long?
-
-    data class Personal(val chat: Chat, override val sortKey: Long) : InboxItem {
-        override val isPinned: Boolean get() = chat.isPinned
-        override val pinnedAtMs: Long? get() = chat.pinnedAtMs
-    }
-
-    data class Group(val group: InboxGroup, override val sortKey: Long) : InboxItem {
-        override val isPinned: Boolean get() = group.isPinned
-        override val pinnedAtMs: Long? get() = group.pinnedAtMs
-    }
-}
+// Модели строк (InboxGroup, InboxItem) вынесены в InboxItems.kt рядом.
 
 data class ChatListUiState(
     val chats: List<Chat>        = emptyList(),
@@ -150,6 +116,10 @@ data class ChatListUiState(
     val canLoadMore: Boolean = false,
     /** Количество чатов/групп/каналов с непрочитано >0 — бейдж вкладки «Не прочитано». */
     val unreadCount: Int = 0,
+    /** Заявки на вступление, которые этот телефон вправе решить сам (вкладка «Заявки»). */
+    val joinRequests: List<InboxJoinRequest> = emptyList(),
+    /** Сколько таких заявок — бейдж вкладки «Заявки». */
+    val pendingJoinCount: Int = 0,
 )
 
 @kotlinx.coroutines.FlowPreview
@@ -291,14 +261,27 @@ class ChatListViewModel @Inject constructor(
         val unreadCombined = combine(unreadChatsFlow, unreadGroupsFlow) { uc, ug -> Pair(uc, ug) }
             .flowOn(Dispatchers.IO)
 
+        // Заявки по всем группам: подписка зависит от моего узла, поэтому
+        // поток едет от myIdFlow. Пока узел не известен — заявок нет:
+        // вкладка «Заявки» появится кадром позже вместе с ролями.
+        val joinFlow = myIdFlow
+            .flatMapLatest { me ->
+                if (me.isBlank()) {
+                    flowOf(me to emptyList<com.vladimir.messenger.data.local.dao.PendingJoinRow>())
+                } else {
+                    groupDao.observePendingJoinRequestsAcrossGroups(me).map { me to it }
+                }
+            }
+            .flowOn(Dispatchers.IO)
+
         viewModelScope.launch {
             combine(
                 sourcesFlow,
                 unreadCombined,
                 section,
-                myIdFlow,
                 com.vladimir.messenger.data.folder.ChatFolderStore.folders,
-            ) { src, unreadPair, current, _, folders ->
+                joinFlow,
+            ) { src, unreadPair, current, folders, join ->
                 val groups = toInboxGroups(src.groups)
                 val unreadGroups = toInboxGroups(unreadPair.second)
                 Snapshot(
@@ -311,6 +294,8 @@ class ChatListViewModel @Inject constructor(
                     unreadChats = unreadPair.first,
                     unreadGroups = unreadGroups,
                     folders = folders,
+                    me = join.first,
+                    joinRows = join.second,
                 )
             }
                 // Сборка разделов, поиск и сортировка - на рабочем потоке.
@@ -346,6 +331,8 @@ class ChatListViewModel @Inject constructor(
                             loadedWindow = built.window,
                             canLoadMore = built.canLoadMore,
                             unreadCount = built.unreadCount,
+                            joinRequests = built.joinRequests,
+                            pendingJoinCount = built.pendingJoinCount,
                             isLoading = false,
                             error = null,
                         )
@@ -365,6 +352,8 @@ class ChatListViewModel @Inject constructor(
         val unreadChats: List<Chat>,
         val unreadGroups: List<InboxGroup>,
         val folders: List<com.vladimir.messenger.data.folder.ChatFolder> = emptyList(),
+        val me: String = "",
+        val joinRows: List<com.vladimir.messenger.data.local.dao.PendingJoinRow> = emptyList(),
     )
 
     /** То, что пришло из базы за один заход. */
@@ -392,6 +381,8 @@ class ChatListViewModel @Inject constructor(
         val window: Int,
         val canLoadMore: Boolean,
         val unreadCount: Int,
+        val joinRequests: List<InboxJoinRequest>,
+        val pendingJoinCount: Int,
     )
 
     /** Роли считаем один раз на пересчёт, а не на каждую строку списка. */
@@ -447,7 +438,19 @@ class ChatListViewModel @Inject constructor(
     private fun buildState(snap: Snapshot): Built {
         val query = snap.query.trim()
         val unreadCount = snap.unreadChats.size + snap.unreadGroups.size
-        val sections = sectionsFor(snap.chats, snap.groups, unreadCount)
+        // Заявки, которые я вправе решить: вкладка и бейдж — по полному
+        // числу, список — отфильтрованный поиском, как «Не прочитано».
+        val joinAll = decidableJoinRequests(snap.joinRows, snap.me)
+        val joinRequests = if (query.isBlank()) {
+            joinAll
+        } else {
+            joinAll.filter {
+                it.groupTitle.contains(query, ignoreCase = true) ||
+                    it.displayName.contains(query, ignoreCase = true) ||
+                    it.note.contains(query, ignoreCase = true)
+            }
+        }
+        val sections = sectionsFor(snap.chats, snap.groups, unreadCount, joinAll.size)
         // Во время поиска показываем «Все»: человек ищет собеседника, а не
         // раздел, и находка в группах не должна прятаться только потому, что
         // открыта вкладка «Чаты».
@@ -502,7 +505,7 @@ class ChatListViewModel @Inject constructor(
         val unreadGroupsRaw = filteredUnreadGroups
             .map { InboxItem.Group(it, it.timeMs ?: 0L) }
             .sortedWith { left, right -> compareInboxItems(left, right) }
-        val unreadMerged = merge(unreadPersonal, unreadGroupsRaw)
+        val unreadMerged = mergeInboxItems(unreadPersonal, unreadGroupsRaw)
 
         // р249: архив - те же строки, что и в обычных разделах, только
         // отфильтрованные по флагу: отдельного хранилища у него нет.
@@ -516,14 +519,16 @@ class ChatListViewModel @Inject constructor(
         val bySection = mutableMapOf<InboxSection, List<InboxItem>>()
         for (target in sections) {
             bySection[target] = when (target) {
-                InboxSection.All -> merge(personal, groupItems)
+                InboxSection.All -> mergeInboxItems(personal, groupItems)
                 InboxSection.Unread -> unreadMerged
+                // Страница «Заявки» рисует не строки чатов, а список заявок.
+                InboxSection.JoinRequests -> emptyList()
                 InboxSection.Chats -> personal
                 InboxSection.Groups -> plainGroups
                 InboxSection.Channels -> channels
                 InboxSection.AdminGroups -> plainGroups.filter { manages(it.group) }
                 InboxSection.AdminChannels -> channels.filter { manages(it.group) }
-                InboxSection.Archive -> merge(archivedPersonal, archivedGroupItems)
+                InboxSection.Archive -> mergeInboxItems(archivedPersonal, archivedGroupItems)
             }
         }
 
@@ -573,54 +578,25 @@ class ChatListViewModel @Inject constructor(
             window = snap.window,
             canLoadMore = canLoadMore,
             unreadCount = unreadCount,
+            joinRequests = joinRequests,
+            pendingJoinCount = joinAll.size,
         )
     }
 
-    /** Main-inbox order: pinned conversations first, then activity time. */
-    private fun compareInboxItems(left: InboxItem, right: InboxItem): Int {
-        if (left.isPinned != right.isPinned) return if (left.isPinned) -1 else 1
-
-        val leftPrimary = if (left.isPinned) left.pinnedAtMs ?: 0L else left.sortKey
-        val rightPrimary = if (right.isPinned) right.pinnedAtMs ?: 0L else right.sortKey
-        val primaryOrder = rightPrimary.compareTo(leftPrimary)
-        if (primaryOrder != 0) return primaryOrder
-
-        val activityOrder = right.sortKey.compareTo(left.sortKey)
-        if (activityOrder != 0) return activityOrder
-        return stableInboxKey(left).compareTo(stableInboxKey(right))
-    }
-
-    private fun stableInboxKey(item: InboxItem): String = when (item) {
-        is InboxItem.Personal -> "chat:" + item.chat.id
-        is InboxItem.Group -> "group:" + item.group.id
-    }
-
-    /**
-     * Merge two already ordered lists with the same pinned/activity comparator.
-     * This avoids sorting the combined list a second time.
-     */
-    private fun merge(a: List<InboxItem>, b: List<InboxItem>): List<InboxItem> {
-        if (a.isEmpty()) return b
-        if (b.isEmpty()) return a
-        val out = ArrayList<InboxItem>(a.size + b.size)
-        var i = 0
-        var j = 0
-        while (i < a.size && j < b.size) {
-            if (compareInboxItems(a[i], b[j]) <= 0) out.add(a[i++]) else out.add(b[j++])
-        }
-        while (i < a.size) out.add(a[i++])
-        while (j < b.size) out.add(b[j++])
-        return out
-    }
+    // Порядок и слияние строк вынесены в InboxOrdering.kt рядом.
 
     /** Админские разделы - только тому, у кого есть своя группа или канал. */
     private fun sectionsFor(
         chats: List<Chat>,
         groups: List<InboxGroup>,
         unreadCount: Int,
+        pendingJoinCount: Int = 0,
     ): List<InboxSection> {
         val sections = mutableListOf(InboxSection.All)
         if (unreadCount > 0) sections += InboxSection.Unread
+        // «Заявки» — рядом с «Не прочитано»: обе вкладки про то, что ждёт
+        // моего решения. Появляется только когда есть что решать.
+        if (pendingJoinCount > 0) sections += InboxSection.JoinRequests
         sections += listOf(
             InboxSection.Chats,
             InboxSection.Groups,
@@ -651,6 +627,20 @@ class ChatListViewModel @Inject constructor(
                 section = target,
                 items = state.itemsBySection[target].orEmpty(),
             )
+        }
+    }
+
+    /**
+     * Одобрить или отклонить заявку из вкладки «Заявки».
+     *
+     * Тот же вызов, что у экранов группы: решение пишется в базу и
+     * рассылается просителю, строка из вкладки уходит сама следующим
+     * кадром состояния (а с ней — и бейдж).
+     */
+    fun decideJoinRequest(groupId: String, nodeId: String, approve: Boolean, stamp: Long) {
+        viewModelScope.launch {
+            groupRepository.decideJoinRequest(groupId, nodeId, approve, stamp)
+                .onFailure { e -> Log.w(TAG, "join decision failed: ${e.message}") }
         }
     }
 

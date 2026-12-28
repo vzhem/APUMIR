@@ -43,6 +43,8 @@
     <string name="folder_type_group">Группа</string>
     <string name="folder_type_channel">Канал</string>
     <string name="inbox_unread">Не прочитано</string>
+    <string name="inbox_join_requests">Заявки</string>
+    <string name="inbox_join_requests_hint">Здесь появятся заявки на вступление в ваши группы и каналы — их можно одобрить или отклонить прямо отсюда.</string>
     <string name="inbox_chats">Чаты</string>
     <string name="inbox_groups">Группы</string>
     <string name="inbox_channels">Каналы</string>

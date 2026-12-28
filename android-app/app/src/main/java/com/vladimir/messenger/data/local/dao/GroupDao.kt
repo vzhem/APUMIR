@@ -46,6 +46,28 @@ data class SenderStatRow(
     val messageCount: Int,
 )
 
+/**
+ * Ожидающая заявка вместе с группой и моей строкой участника.
+ *
+ * Нужна вкладке «Заявки» главного экрана: право решить заявку считается там
+ * же, что и в [GroupDao.resolveJoin] (`canManageInvites` + строка участника),
+ * поэтому здесь лежат все нужные для проверки поля, а не готовый вердикт.
+ */
+data class PendingJoinRow(
+    val groupId: String,
+    val nodeId: String,
+    val displayName: String,
+    val note: String,
+    val requestedAtMs: Long,
+    val groupTitle: String,
+    val isChannel: Boolean,
+    val ownerId: String,
+    val groupIsLeft: Boolean,
+    val myRole: String?,
+    val myPermissions: Long?,
+    val myBanned: Boolean?,
+)
+
 @Dao
 interface GroupDao {
     /** Повторно сверяем владельца и состав внутри той же транзакции, что и запись. */
@@ -820,6 +842,26 @@ interface GroupDao {
 
     @Query("SELECT COUNT(*) FROM group_join_requests WHERE groupId = :groupId AND status = 'PENDING'")
     suspend fun countPendingRequests(groupId: String): Int
+
+    /**
+     * Все ожидающие заявки всех групп вместе с моей ролью в каждой: вкладка
+     * «Заявки» главного экрана отбирает из них те, что мне по праву решить.
+     */
+    @Query(
+        """
+        SELECT r.groupId AS groupId, r.nodeId AS nodeId, r.displayName AS displayName,
+               r.note AS note, r.requestedAtMs AS requestedAtMs,
+               g.title AS groupTitle, g.isChannel AS isChannel, g.ownerId AS ownerId,
+               g.isLeft AS groupIsLeft, m.role AS myRole, m.permissions AS myPermissions,
+               m.isBanned AS myBanned
+        FROM group_join_requests r
+        JOIN groups g ON g.id = r.groupId
+        LEFT JOIN group_members m ON m.groupId = r.groupId AND m.nodeId = :me
+        WHERE r.status = 'PENDING'
+        ORDER BY r.requestedAtMs DESC
+        """,
+    )
+    fun observePendingJoinRequestsAcrossGroups(me: String): Flow<List<PendingJoinRow>>
 
     @Query("SELECT * FROM group_join_requests WHERE groupId = :groupId AND nodeId = :nodeId")
     suspend fun getJoinRequest(groupId: String, nodeId: String): GroupJoinRequestEntity?

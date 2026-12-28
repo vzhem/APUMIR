@@ -10,6 +10,8 @@
 
     <string name="inbox_all">All</string>
     <string name="inbox_unread">Unread</string>
+    <string name="inbox_join_requests">Requests</string>
+    <string name="inbox_join_requests_hint">Join requests to your groups and channels will appear here — you can approve or reject them right from this tab.</string>
     <string name="inbox_chats">Chats</string>
     <string name="inbox_groups">Groups</string>
     <string name="inbox_channels">Channels</string>

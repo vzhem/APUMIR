@@ -90,7 +90,6 @@ import com.vladimir.messenger.util.OwnInvite
 import com.vladimir.messenger.data.link.ShortShare
 import com.vladimir.messenger.ui.components.InviteAttachDialog
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
-import com.vladimir.messenger.ui.components.ApuPremiumContentButton
 import com.vladimir.messenger.ui.components.ApuPremiumFloatingActionButton
 private data class NotificationMuteTarget(
     val id: String,
@@ -349,7 +348,11 @@ fun ChatListScreen(
                         pagerScope.launch { pagerState.scrollToPageWithMotion(index) }
                     },
                     badges = uiState.sections.map { sec ->
-                        if (sec == InboxSection.Unread) uiState.unreadCount else 0
+                        when (sec) {
+                            InboxSection.Unread -> uiState.unreadCount
+                            InboxSection.JoinRequests -> uiState.pendingJoinCount
+                            else -> 0
+                        }
                     } + uiState.folders.map { uiState.folderUnread[it.id] ?: 0 },
                 )
             }
@@ -449,6 +452,8 @@ fun ChatListScreen(
                         },
                         isSearchActive = uiState.searchQuery.isNotEmpty(),
                         vipPeerIds = uiState.vipPeerIds,
+                        joinRequests = uiState.joinRequests,
+                        onDecideJoinRequest = viewModel::decideJoinRequest,
                         onChatClick = onChatClick,
                         onSavedClick = onSavedClick,
                         onAddContactClick = onAddContactClick,
@@ -903,6 +908,10 @@ private fun SectionPage(
      * страница лишь рисует строки.
      */
     vipPeerIds: Set<String>,
+    /** Заявки, которые я могу решить сам: страница вкладки «Заявки» (не строки чатов). */
+    joinRequests: List<InboxJoinRequest> = emptyList(),
+    /** Одобрить/отклонить заявку из вкладки «Заявки». */
+    onDecideJoinRequest: (groupId: String, nodeId: String, approve: Boolean, stamp: Long) -> Unit = { _, _, _, _ -> },
     onChatClick: (chatId: String, contactName: String, contactId: String) -> Unit,
     /** «Избранное» - постоянный личный контакт в разделах с личными чатами. */
     onSavedClick: () -> Unit,
@@ -990,6 +999,19 @@ private fun SectionPage(
 
     Box(modifier = Modifier.fillMaxSize()) {
         when {
+            // Вкладка «Заявки»: строки здесь не чаты, а заявки, которые я
+            // могу одобрить или отклонить сам (владелец, 2026-12-28).
+            section == InboxSection.JoinRequests -> {
+                JoinRequestsList(
+                    requests = joinRequests,
+                    isSearchActive = isSearchActive,
+                    onDecide = onDecideJoinRequest,
+                    onOpenGroupAdmin = onGroupAdminClick,
+                    onAddContact = onAddContactClick,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
             // В разделе каналов пусто - объясняем, где их взять.
             items.isEmpty() && section == InboxSection.Channels -> {
                 HintBubble(
@@ -1345,65 +1367,6 @@ private fun SearchTextField(
 }
 
 // Заглушка для пустого списка
-@Composable
-private fun EmptyChatList(
-    isSearchActive: Boolean,
-    onAddContact: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Раунд 48: пустое состояние тоже в пузыре HintBubble - на обоях и в ночной
-    // теме текст цвета onSurfaceVariant читался плохо.
-    HintBubble(
-        modifier = modifier.padding(32.dp),
-    ) {
-        if (isSearchActive) {
-            Icon(
-                Icons.Default.SearchOff,
-                contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint     = HintBubbleMutedColor,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                stringResource(R.string.chat_nothing_found),
-                style = MaterialTheme.typography.titleMedium,
-                color = HintBubbleTextColor,
-            )
-        } else {
-            Icon(
-                Icons.Default.Forum,
-                contentDescription = null,
-                modifier = Modifier.size(80.dp),
-                tint     = HintBubbleMutedColor,
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                stringResource(R.string.chat_no_chats),
-                style     = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color     = HintBubbleTextColor,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                stringResource(R.string.chat_add_contact_hint),
-                style     = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                color     = HintBubbleMutedColor,
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-            ApuPremiumContentButton(
-                onClick = onAddContact,
-                style = DiagnosticsActionStyle.PRIMARY,
-            ) {
-                Icon(Icons.Default.PersonAdd, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.chat_add_contact))
-            }
-        }
-    }
-
-}
-
 /**
  * «Избранное» - не сетевой собеседник, а личное хранилище. В главном списке
  * выглядит как отдельный контакт, чтобы открыть заметки/файлы можно было тем
