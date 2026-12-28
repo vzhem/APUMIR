@@ -14,7 +14,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.folder.ChatFolder
 import com.vladimir.messenger.data.folder.ChatFolderStore
+import com.vladimir.messenger.ui.components.ApuBubbleField
 import com.vladimir.messenger.ui.components.ApuPremiumCheckbox
 import com.vladimir.messenger.ui.components.ApuPremiumFloatingActionButton
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
@@ -51,6 +54,7 @@ internal fun FolderPickerDialog(chatKey: String, onDismiss: () -> Unit) {
     remember { ChatFolderStore.load(context) }
     val folders by ChatFolderStore.folders.collectAsStateWithLifecycle()
     val custom = folders.filter { it.rule == ChatFolder.Rule.CUSTOM }
+    var renaming by remember { mutableStateOf<ChatFolder?>(null) }
 
     ApuSettingsDialog(
         onDismissRequest = onDismiss,
@@ -81,6 +85,14 @@ internal fun FolderPickerDialog(chatKey: String, onDismiss: () -> Unit) {
                                 Text(
                                     stringResource(R.string.folder_chat_count, folder.chatKeys.size),
                                     style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            IconButton(onClick = { renaming = folder }) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = stringResource(R.string.chat_rename),
+                                    tint = Color(0xFF7A8494),
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
                             if (included) {
@@ -115,6 +127,12 @@ internal fun FolderPickerDialog(chatKey: String, onDismiss: () -> Unit) {
             ApuTextAction(label = stringResource(R.string.action_close), onClick = onDismiss)
         },
     )
+
+    renaming?.let { target ->
+        folders.find { it.id == target.id }?.let { fresh ->
+            FolderRenameDialog(folder = fresh, onDismiss = { renaming = null })
+        }
+    }
 }
 
 /** Кнопка «+» на вкладке ручной папки: открывает состав папки для правки. */
@@ -143,10 +161,22 @@ internal fun FolderAddChatsDialog(folder: ChatFolder, onDismiss: () -> Unit) {
     val current = folders.find { it.id == folder.id } ?: folder
     val viewModel: ChatFoldersViewModel = hiltViewModel()
     val options by viewModel.options.collectAsStateWithLifecycle()
+    var renameOpen by remember { mutableStateOf(false) }
 
     ApuSettingsDialog(
         onDismissRequest = onDismiss,
-        title = { Text(current.name) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(current.name)
+                IconButton(onClick = { renameOpen = true }) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = stringResource(R.string.chat_rename),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        },
         text = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                 items(options, key = { it.key }) { option ->
@@ -186,6 +216,49 @@ internal fun FolderAddChatsDialog(folder: ChatFolder, onDismiss: () -> Unit) {
         },
         confirmButton = {
             ApuTextAction(label = stringResource(R.string.action_close), onClick = onDismiss)
+        },
+    )
+
+    if (renameOpen) {
+        FolderRenameDialog(folder = current, onDismiss = { renameOpen = false })
+    }
+}
+
+/**
+ * Переименование папки по тапу на карандаш (задача 48): имя применяется
+ * сразу и одинаково видно и во вкладках главного экрана, и в настройках.
+ * Пустое имя сохраняет прежнее — папка без имени не остаётся.
+ */
+@Composable
+internal fun FolderRenameDialog(folder: ChatFolder, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var name by remember(folder.id) { mutableStateOf(folder.name) }
+    ApuSettingsDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.chat_rename)) },
+        text = {
+            ApuBubbleField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = { Text(stringResource(R.string.folder_name_hint)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            ApuTextAction(
+                label = stringResource(R.string.action_save),
+                onClick = {
+                    val trimmed = name.trim()
+                    if (trimmed.isNotEmpty() && trimmed != folder.name) {
+                        ChatFolderStore.update(context, folder.copy(name = trimmed))
+                    }
+                    onDismiss()
+                },
+            )
+        },
+        dismissButton = {
+            ApuTextAction(label = stringResource(R.string.action_cancel), onClick = onDismiss)
         },
     )
 }
