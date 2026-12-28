@@ -290,6 +290,7 @@ fun ChatDetailScreen(
     // Карточка собеседника: открывается тапом по имени в шапке.
     var showPeerProfile by remember { mutableStateOf(false) }
     var showNotificationMuteDialog by remember { mutableStateOf(false) }
+    var confirmBlockPeer by remember { mutableStateOf(false) } // чёрный список: подтверждение блокировки из меню чата (не нашлась владельцем в v648 — кнопки не было в этом меню)
 
     DirectPeerProfileDialogs(
         visible = showPeerProfile,
@@ -312,6 +313,10 @@ fun ChatDetailScreen(
             messageSelection.clear()
         },
     )
+    // Чёрный список: блокировка из меню чата — с подтверждением, как в профиле.
+    BlockPeerConfirmDialog(visible = confirmBlockPeer, onDismiss = { confirmBlockPeer = false }, onConfirm = {
+        com.vladimir.messenger.data.block.BlocklistStore.block(context, contactId, contactName); confirmBlockPeer = false
+    })
 
     // Подложка на весь экран, в том числе под верхней панелью.
     Box(
@@ -409,6 +414,9 @@ fun ChatDetailScreen(
                     ApuAction(title = stringResource(if (notificationsMuted) R.string.chat_change_mute else R.string.menu_mute),
                         icon = if (notificationsMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
                         onClick = { showNotificationMuteDialog = true }),
+                    // Чёрный список в меню чата: разблокировка — сразу, блокировка — через подтверждение выше.
+                    if (contactId.isNotBlank() && !uiState.isSelfChat) ApuAction(title = stringResource(if (peerBlocked) R.string.blocklist_unblock else R.string.blocklist_block), icon = Icons.Default.Block, destructive = !peerBlocked,
+                        onClick = { if (peerBlocked) com.vladimir.messenger.data.block.BlocklistStore.unblock(context, contactId) else confirmBlockPeer = true }) else null,
                 ),
             )
             }
@@ -1099,28 +1107,10 @@ fun ChatDetailScreen(
         )
     }
 
-    // Подтверждение удаления у всех, включая прочитанные сообщения.
-    // Для недоступного собеседника запрос сохраняется и повторяется.
-    deleteForAllTarget?.let { target ->
-        ApuSettingsDialog(
-            onDismissRequest = { deleteForAllTarget = null },
-            title = { Text(stringResource(R.string.chat_delete_for_all_title)) },
-            text = { Text(stringResource(R.string.chat_delete_for_all_text)) },
-            confirmButton = {
-                ApuTextAction(
-                    label = stringResource(R.string.action_delete),
-                    onClick = {
-                    deleteForAllTarget = null
-                    viewModel.deleteMessageForAll(target.id); deleteEffect.play(target.id)
-                },
-                    danger = true,
-                )
-            },
-            dismissButton = {
-                ApuTextAction(label = stringResource(R.string.action_cancel), onClick = { deleteForAllTarget = null })
-            },
-        )
-    }
+    // Подтверждение удаления у всех, включая прочитанные сообщения (диалог — в DirectMessageSelectionDeleteDialog.kt).
+    DeleteForAllConfirmDialog(target = deleteForAllTarget, onDismiss = { deleteForAllTarget = null }, onConfirm = { target ->
+        deleteForAllTarget = null; viewModel.deleteMessageForAll(target.id); deleteEffect.play(target.id)
+    })
 
     selectTextOf?.let { body ->
         com.vladimir.messenger.ui.components.SelectTextDialog(

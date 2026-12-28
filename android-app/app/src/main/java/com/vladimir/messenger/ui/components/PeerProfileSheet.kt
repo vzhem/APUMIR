@@ -551,21 +551,30 @@ fun PeerProfileSheet(
                                 icon = Icons.Default.Edit,
                             )
                         }
-                        // Чёрный список: blocked — «убрать» одним нажатием,
-                        // block — сначала подтверждение ниже.
-                        if (!isSelf && contactId.isNotBlank()) {
-                            ApuTextAction(
-                                label = stringResource(if (peerBlocked) R.string.blocklist_unblock else R.string.blocklist_block),
-                                onClick = {
-                                    if (peerBlocked) {
-                                        com.vladimir.messenger.data.block.BlocklistStore.unblock(blockContext, contactId)
-                                    } else {
-                                        confirmBlock = true
-                                    }
-                                },
-                                icon = Icons.Default.Block,
-                            )
-                        }
+                    }
+                }
+
+                // Чёрный список — отдельной строкой на всю ширину: в общем
+                // ряду с «Позвонить»/«Переименовать» кнопка уезжала за правый
+                // край диалога и не была видна (владелец, 2026-12-28).
+                // blocked — «убрать» одним нажатием, block — сначала подтверждение.
+                if (!isSelf && contactId.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        ApuTextAction(
+                            label = stringResource(if (peerBlocked) R.string.blocklist_unblock else R.string.blocklist_block),
+                            onClick = {
+                                if (peerBlocked) {
+                                    com.vladimir.messenger.data.block.BlocklistStore.unblock(blockContext, contactId)
+                                } else {
+                                    confirmBlock = true
+                                }
+                            },
+                            icon = Icons.Default.Block,
+                        )
                     }
                 }
             }

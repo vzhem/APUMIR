@@ -1334,7 +1334,7 @@ private fun SettingsTabContent(
                 }
             }
             // Чёрный список: карточка вынесена соседним файлом (потолок god-файла).
-            item { BlocklistSettingsCard() }
+            item { BlocklistSettingsCard(onOpen = { onSectionChange(SettingsSection.Blocklist) }) }
             item { SettingsSectionTitle(stringResource(R.string.section_exit)) }
             item {
                 SettingsCard {
@@ -1359,6 +1359,9 @@ private fun SettingsTabContent(
                 }
             }
 
+            }
+            if (section == SettingsSection.Blocklist) {
+            item { BlocklistSectionContent() }
             }
             if (section == SettingsSection.Hearts) {
             item {
@@ -2126,7 +2129,7 @@ private fun SettingsSection.resetCategory(): SettingsResetCategory? = when (this
     SettingsSection.Network -> SettingsResetCategory.NETWORK
     SettingsSection.Files -> SettingsResetCategory.FILES
     SettingsSection.Hearts -> SettingsResetCategory.HEARTS
-    SettingsSection.Updates, SettingsSection.Help, SettingsSection.Features -> null
+    SettingsSection.Updates, SettingsSection.Help, SettingsSection.Features, SettingsSection.Blocklist -> null
 }
 
 /** Разделы настроек: корень показывает список, пункт - свой подэкран. */
@@ -2141,6 +2144,7 @@ private enum class SettingsSection(val titleRes: Int) {
     Updates(R.string.settings_nav_updates),
     Help(R.string.settings_nav_help),
     Features(R.string.settings_nav_features),
+    Blocklist(R.string.section_blocklist),
 }
 
 @Composable

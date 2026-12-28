@@ -20,18 +20,38 @@ import com.vladimir.messenger.ui.components.ApuSettingsSectionTitle
 import com.vladimir.messenger.ui.components.ApuTextAction
 
 /**
- * Карточка «Чёрный список» раздела «Безопасность» (владелец, 2026-12-28).
+ * «Чёрный список» в разделе «Безопасность» (владелец, 2026-12-28).
  *
- * Сами блокировки ставятся из профиля собеседника и меню чата; здесь —
- * список и снятие в одном месте. Вынесена отдельным файлом: `SettingsScreen`
- * на потолке god-файла.
+ * Карточка — строка со стрелкой: открывает отдельный подраздел со списком
+ * (владелец попросил заходить внутрь, а не видеть всё на месте, v649).
+ * Сами блокировки ставятся из профиля собеседника и меню чата.
+ * Вынесено отдельным файлом: `SettingsScreen` на потолке god-файла.
  */
 @Composable
-internal fun BlocklistSettingsCard() {
-    val context = LocalContext.current
+internal fun BlocklistSettingsCard(onOpen: () -> Unit) {
     val entries by BlocklistStore.entries.collectAsStateWithLifecycle()
 
     ApuSettingsSectionTitle(stringResource(R.string.section_blocklist))
+    SettingsCard {
+        SettingsItem(
+            icon = Icons.Default.PersonOff,
+            title = stringResource(R.string.section_blocklist),
+            subtitle = if (entries.isEmpty()) {
+                stringResource(R.string.blocklist_empty_hint)
+            } else {
+                stringResource(R.string.blocklist_count, entries.size)
+            },
+            onClick = onOpen,
+        )
+    }
+}
+
+/** Подраздел «Чёрный список»: список заблокированных или пустое состояние. */
+@Composable
+internal fun BlocklistSectionContent() {
+    val context = LocalContext.current
+    val entries by BlocklistStore.entries.collectAsStateWithLifecycle()
+
     SettingsCard {
         if (entries.isEmpty()) {
             SettingsItem(

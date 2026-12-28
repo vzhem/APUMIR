@@ -618,6 +618,7 @@
     <string name="blocklist_empty_title">Blocklist is empty</string>
     <string name="blocklist_empty_hint">You can block someone from their profile or from the menu of their chat.</string>
     <string name="blocklist_blocked_at">Blocked: %1$s</string>
+    <string name="blocklist_count">Blocked subscribers: %1$d</string>
     <string name="blocklist_note">Blocking covers private messages, calls, reactions and stories. In groups and channels the person remains a member — there an admin ban is needed. Messages received while blocked are not restored.</string>
     <string name="admin_approve">Approve</string>
     <string name="admin_reject">Reject</string>

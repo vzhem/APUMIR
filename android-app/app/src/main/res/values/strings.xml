@@ -711,6 +711,7 @@
     <string name="blocklist_empty_title">Чёрный список пуст</string>
     <string name="blocklist_empty_hint">Заблокировать человека можно в его профиле или в меню его чата.</string>
     <string name="blocklist_blocked_at">Заблокирован: %1$s</string>
+    <string name="blocklist_count">Заблокировано абонентов: %1$d</string>
     <string name="blocklist_note">Блокировка действует на личные сообщения, звонки, реакции и истории. В группах и каналах этот человек по-прежнему участник — там нужен бан администратора. Сообщения, пришедшие во время блокировки, не восстанавливаются.</string>
     <string name="admin_approve">Одобрить</string>
     <string name="admin_reject">Отклонить</string>
