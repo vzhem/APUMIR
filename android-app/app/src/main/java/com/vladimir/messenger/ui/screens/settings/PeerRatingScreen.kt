@@ -63,8 +63,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vladimir.messenger.R
+import com.vladimir.messenger.data.diagnostics.DiagnosticsReport
 import com.vladimir.messenger.data.peer.PeerRatingStore
 import com.vladimir.messenger.data.peer.PeerStats
+import com.vladimir.messenger.data.peer.directLinkStale
 import com.vladimir.messenger.data.swarm.StoragePolicy
 import com.vladimir.messenger.ui.components.ApuGold
 import com.vladimir.messenger.ui.components.ApuGoldDeep
@@ -399,8 +401,16 @@ private fun PeerRatingCard(
     else stringResource(R.string.peer_no_data)
     val delivery = if (peer.delivered + peer.failed > 0) percent(peer.reliability)
     else stringResource(R.string.peer_no_data)
-    val direct = if (peer.hasPublicAddress) stringResource(R.string.peer_yes)
-    else stringResource(R.string.peer_only_via)
+    // Флаг прямого адреса исторический: давно не виденный узел честно
+    // показываем с возрастом наблюдения, а не голым «есть» (диаг 2026-12-28).
+    val direct = when {
+        !peer.hasPublicAddress -> stringResource(R.string.peer_only_via)
+        directLinkStale(peer.lastSeenMs, nowMs) -> stringResource(
+            R.string.peer_direct_seen_tpl,
+            DiagnosticsReport.formatDuration(nowMs - peer.lastSeenMs),
+        )
+        else -> stringResource(R.string.peer_yes)
+    }
     val relaySpace = if (peer.offeredBytes > 0) {
         stringResource(
             R.string.peer_storage_value,

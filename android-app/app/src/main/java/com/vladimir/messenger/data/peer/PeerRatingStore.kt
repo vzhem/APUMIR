@@ -455,3 +455,14 @@ object PeerRatingStore {
         return root.toString()
     }
 }
+
+/**
+ * Порог свежести наблюдения о прямом адресе узла для экрана рейтинга
+ * (диаг 2026-12-28, @server10): «Прямая связь: есть» без срока выглядело как
+ * «доступен прямо сейчас», хотя флаг исторический (`hasPublicAddress` не
+ * сбрасывается). Старше порога экран добавляет «виден N назад».
+ */
+internal const val DIRECT_STALE_MS = 10 * 60_000L
+
+internal fun directLinkStale(lastSeenMs: Long, nowMs: Long): Boolean =
+    lastSeenMs > 0L && nowMs - lastSeenMs > DIRECT_STALE_MS

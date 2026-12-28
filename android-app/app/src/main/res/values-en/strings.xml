@@ -784,7 +784,7 @@
     <string name="peer_routing_details">How the score works</string>
     <string name="peer_routing_hide">Hide explanation</string>
     <string name="peer_summary_nodes">Nodes</string>
-    <string name="peer_summary_direct">Direct</string>
+    <string name="peer_summary_direct">Direct address</string>
     <string name="peer_summary_average">Average score</string>
     <string name="peer_availability">Availability</string>
     <string name="peer_filter_all">All</string>
@@ -1765,6 +1765,8 @@
     </plurals>
     <string name="diag_report_failed">report collection did not finish (%1$s) — tap “%2$s”</string>
     <string name="peer_nodes_online_tpl">%1$d connected — open rating</string>
+    <string name="peer_nodes_lastknown_tpl">%1$d connected at last check — open rating</string>
+    <string name="peer_direct_seen_tpl">yes · seen %1$s ago</string>
     <string name="swarm_limits_tpl">up to %1$d packets per minute, %2$d at a time</string>
     <string name="settings_seed_priority_body">Contacts, verified and stable nodes go first, then everyone else. In normal and economy modes on mobile data, and when the battery is below %1$d %%, the pace is halved.</string>
     <string name="settings_forward_space_title">Space for forwarding: %1$s</string>

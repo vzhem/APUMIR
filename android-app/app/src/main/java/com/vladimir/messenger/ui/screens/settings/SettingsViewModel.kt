@@ -43,6 +43,8 @@ data class SettingsUiState(
     val inviteLink: String = "",
     val connectionStatus: NetworkStatus = NetworkStatus.Disconnected,
     val connectedPeers: Int = 0,
+    /** Счётчик пиров ядра — последнее известное, а не живое (нет соединения). */
+    val connectedPeersStale: Boolean = false,
     val publicIp: String? = null,
     val connectionMode: String = "Unknown",
     val appVersion: String = "0.1.0",
@@ -996,6 +998,11 @@ class SettingsViewModel @Inject constructor(
                     inviteLink       = invite,
                     connectionStatus = networkStatus,
                     connectedPeers   = peers,
+                    // Без соединения connectedPeers ядра — последнее известное:
+                    // подпись «на связи» без этой оговорки читается как обман
+                    // рядом с «Нет соединения» (диаг 2026-12-28, @server10).
+                    connectedPeersStale = networkStatus == NetworkStatus.Disconnected ||
+                        networkStatus == NetworkStatus.Connecting,
                     connectionMode   = "P2P / QUIC",
                     appVersion       = appVersion,
                     rustCoreVersion  = coreLine,

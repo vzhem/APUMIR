@@ -1423,7 +1423,7 @@ private fun SettingsTabContent(
                         // Вход в подробности: кто держит сеть и через кого
                         // данные идут первыми.
                         title    = stringResource(R.string.peer_nodes_title),
-                        subtitle = stringResource(R.string.peer_nodes_online_tpl, uiState.connectedPeers),
+                        subtitle = stringResource(if (uiState.connectedPeersStale) R.string.peer_nodes_lastknown_tpl else R.string.peer_nodes_online_tpl, uiState.connectedPeers),
                         onClick  = onPeerRatingClick,
                     )
                     ApuSettingsDivider()
