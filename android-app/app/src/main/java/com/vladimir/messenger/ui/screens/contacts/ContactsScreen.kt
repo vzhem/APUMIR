@@ -561,7 +561,8 @@ private fun InviteToGroupsDialog(
                             // серыми в которых абонент уже состоит» — строка
                             // видна, но выбрать её нельзя.
                             val member = group.alreadyMember
-                            val checked = selected.contains(group.id)
+                            // Уже состоит — серая галочка, а не пустой квадрат (v653).
+                            val checked = member || selected.contains(group.id)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

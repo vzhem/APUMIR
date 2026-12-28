@@ -287,7 +287,8 @@ private fun ProfileCommunityInviteDialog(
                         items(list, key = { it.group.id }) { row ->
                             val group = row.group
                             val member = row.peerIsMember
-                            val checked = group.id in selected
+                            // Уже состоит — серая галочка, а не пустой квадрат (v653).
+                            val checked = member || group.id in selected
                             val enabled = !sending && !member &&
                                 (checked || selected.size < MAX_CHAT_COMMUNITY_INVITES)
                             val toggle = { if (!member) selected = toggleCommunitySelection(selected, group.id) }

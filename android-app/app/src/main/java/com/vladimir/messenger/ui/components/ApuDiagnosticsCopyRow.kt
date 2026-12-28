@@ -2,7 +2,7 @@ package com.vladimir.messenger.ui.components
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -37,26 +37,27 @@ fun ApuDiagnosticsCopyRow(report: String) {
         }
     }
 
-    Row(
+    // Столбиком на всю ширину: втроём в ряд подписи «Только …» обрезались (v652, жалоба владельца).
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ApuPremiumChip(
             label = stringResource(R.string.diag_copy_errors),
             selected = false,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth(),
             onClick = { copyVariant(diagReportErrors(report)) },
         )
         ApuPremiumChip(
             label = stringResource(R.string.diag_copy_journal),
             selected = false,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth(),
             onClick = { copyVariant(diagReportSection(report, DiagnosticsReport.SECTION_JOURNAL)) },
         )
         ApuPremiumChip(
             label = stringResource(R.string.diag_copy_logcat),
             selected = false,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth(),
             onClick = { copyVariant(diagReportSection(report, DiagnosticsReport.SECTION_LOGCAT)) },
         )
     }
