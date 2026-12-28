@@ -7,6 +7,8 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -42,6 +44,10 @@ internal fun personalChatMenuActions(
     onToggleReadState: (chatId: String) -> Unit,
     onClear: (Chat) -> Unit,
     onDelete: (Chat) -> Unit,
+    /** Ручная папка открытой вкладки, если чат сейчас в ней (пункт «Убрать из папки»). */
+    currentFolder: com.vladimir.messenger.data.folder.ChatFolder? = null,
+    /** Открыть выбор папки по ключу чата (диалог живёт на экране списка). */
+    onFolderPicker: (String) -> Unit = {},
 ): List<BubbleMenuAction> {
     // Чёрный список: состояние собеседника и само действие — здесь же в меню.
     val context = LocalContext.current
@@ -97,6 +103,23 @@ internal fun personalChatMenuActions(
         title = stringResource(R.string.menu_clear_chat),
         icon = Icons.Default.CleaningServices,
         onClick = { onClear(chat) },
+    ),
+    // Папки: в ручной папке открытой вкладки чат можно убрать в один тап;
+    // «В папку…» открывает выбор папки (добавить/убрать по галочкам).
+    if (currentFolder != null && currentFolder.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM &&
+        com.vladimir.messenger.data.folder.ChatFolder.personalKey(chat.id) in currentFolder.chatKeys
+    ) BubbleMenuAction(
+        title = stringResource(R.string.folder_menu_remove),
+        icon = Icons.Default.FolderOpen,
+        onClick = {
+            com.vladimir.messenger.data.folder.ChatFolderStore.setChatIncluded(context, currentFolder.id, com.vladimir.messenger.data.folder.ChatFolder.personalKey(chat.id), false)
+            android.widget.Toast.makeText(context, context.getString(R.string.folder_removed_toast, currentFolder.name), android.widget.Toast.LENGTH_SHORT).show()
+        },
+    ) else null,
+    BubbleMenuAction(
+        title = stringResource(R.string.folder_menu_add),
+        icon = Icons.Default.Folder,
+        onClick = { onFolderPicker(com.vladimir.messenger.data.folder.ChatFolder.personalKey(chat.id)) },
     ),
     BubbleMenuAction(
         title = stringResource(if (blocked) R.string.blocklist_unblock else R.string.blocklist_block),

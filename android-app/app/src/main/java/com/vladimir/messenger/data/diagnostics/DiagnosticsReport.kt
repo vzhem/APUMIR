@@ -672,6 +672,8 @@ object DiagnosticsPrivacy {
 object DiagnosticsReport {
     /** Версия формата отчёта: по ней видно, что файл разобран теми же правилами. */
     const val SCHEMA = "apu-diag/6"
+    const val SECTION_JOURNAL = "[журнал]" // заголовки разделов: окно «Логи» вырезает по ним части отчёта
+    const val SECTION_LOGCAT = "[лог процесса]"
 
     private const val MAX_JOURNAL_LINES = 240
 

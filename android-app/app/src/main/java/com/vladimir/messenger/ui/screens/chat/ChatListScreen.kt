@@ -371,7 +371,10 @@ fun ChatListScreen(
             )
         },
         floatingActionButton = {
-            // FAB-карандаш: открывает фирменное меню создания чата, группы и канала.
+            // FAB-карандаш: меню создания; на вкладке ручной папки над ним — «плюс» состава папки.
+            val fabFolder = uiState.folders.getOrNull(pagerState.currentPage - uiState.sections.size)?.takeIf { pagerState.currentPage >= uiState.sections.size && it.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                fabFolder?.let { FolderAddFab(it) }
             Box {
                 ApuPremiumFloatingActionButton(
                     onClick = { fabMenuExpanded = true },
@@ -399,6 +402,7 @@ fun ChatListScreen(
                         ),
                     ),
                 )
+            }
             }
         },
     ) { paddingValues ->
@@ -436,6 +440,7 @@ fun ChatListScreen(
                         ?: if (folder != null) InboxSection.All else return@HorizontalPager
                     SectionPage(
                         section = section,
+                        currentFolder = folder,
                         onAddStory = { if (viewModel.canPublishStory()) storyComposer = true else viewModel.onStoryLocked() },
                         onDeleteStory = viewModel::deleteStory,
                         // Отклики на истории: значки и комментарии зрителей.
@@ -943,6 +948,7 @@ private fun SectionPage(
     onToggleGroupMute: (InboxGroup) -> Unit = {},
     /** Прокрутка подошла к концу загруженного - пора досыпать страницу. */
     onLoadMore: () -> Unit = {},
+    currentFolder: com.vladimir.messenger.data.folder.ChatFolder? = null, // ручная папка страницы (меню папок)
 ) {
     val storiesAll by com.vladimir.messenger.data.story.StoryStore.items.collectAsStateWithLifecycle()
     val storiesNow = remember(storiesAll) { com.vladimir.messenger.data.story.StoryStore.active() }
@@ -959,6 +965,10 @@ private fun SectionPage(
             onStoryShown = onStoryShown,
         )
     }
+    // Папки: один выбор папки из меню чата на страницу списка.
+    var folderPickerKey by remember { mutableStateOf<String?>(null) }
+    folderPickerKey?.let { key -> FolderPickerDialog(chatKey = key, onDismiss = { folderPickerKey = null }) }
+    val folderContext = LocalContext.current
     val openAdmin = section == InboxSection.AdminGroups ||
         section == InboxSection.AdminChannels
     // «Избранное» ведёт на отдельное личное хранилище, поэтому логично живёт
@@ -1232,6 +1242,8 @@ private fun SectionPage(
                                     onToggleReadState = onMarkChatRead,
                                     onClear = onClearChat,
                                     onDelete = onDeleteChat,
+                                    currentFolder = currentFolder,
+                                    onFolderPicker = { folderPickerKey = it },
                                 ),
                             )
 
@@ -1298,6 +1310,29 @@ private fun SectionPage(
                                                 title = stringResource(R.string.menu_manage),
                                                 icon = Icons.Default.Settings,
                                                 onClick = { onGroupAdminClick(item.group.id) },
+                                            )
+                                        )
+                                    }
+                                    // Папки: убрать из открытой ручной папки / выбрать папку.
+                                    if (currentFolder != null && currentFolder.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM) {
+                                        val groupKey = com.vladimir.messenger.data.folder.ChatFolder.groupKey(item.group.id)
+                                        if (groupKey in currentFolder.chatKeys) {
+                                            add(
+                                                BubbleMenuAction(
+                                                    title = stringResource(R.string.folder_menu_remove),
+                                                    icon = Icons.Default.FolderOpen,
+                                                    onClick = {
+                                                        com.vladimir.messenger.data.folder.ChatFolderStore.setChatIncluded(folderContext, currentFolder.id, groupKey, false)
+                                                        android.widget.Toast.makeText(folderContext, folderContext.getString(R.string.folder_removed_toast, currentFolder.name), android.widget.Toast.LENGTH_SHORT).show()
+                                                    },
+                                                )
+                                            )
+                                        }
+                                        add(
+                                            BubbleMenuAction(
+                                                title = stringResource(R.string.folder_menu_add),
+                                                icon = Icons.Default.Folder,
+                                                onClick = { folderPickerKey = groupKey },
                                             )
                                         )
                                     }

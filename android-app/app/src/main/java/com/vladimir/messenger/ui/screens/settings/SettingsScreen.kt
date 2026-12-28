@@ -38,6 +38,7 @@ import com.vladimir.messenger.ui.components.ApuDiagnosticsActionButton
 import com.vladimir.messenger.ui.components.ApuDiagnosticsEventList
 import com.vladimir.messenger.ui.components.ApuDiagnosticsHero
 import com.vladimir.messenger.ui.components.ApuDiagnosticsPrivacyStrip
+import com.vladimir.messenger.ui.components.ApuDiagnosticsCopyRow
 import com.vladimir.messenger.ui.components.ApuDiagnosticsReportCard
 import com.vladimir.messenger.ui.components.ApuDiagnosticsStatusCard
 import com.vladimir.messenger.ui.components.ApuDiagnosticsWarningsCard
@@ -1885,6 +1886,7 @@ private fun SettingsTabContent(
                         text = reportText.ifBlank { stringResource(R.string.settings_collecting_report) },
                         maxHeight = 260.dp,
                     )
+                    ApuDiagnosticsCopyRow(report = reportText)
                 }
             },
             confirmButton = {

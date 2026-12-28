@@ -2508,6 +2508,14 @@ The file is not on this phone</string>
     <string name="folder_type_chat">Personal chat</string>
     <string name="folder_type_group">Group</string>
     <string name="folder_type_channel">Channel</string>
+    <string name="folder_menu_add">Add to folder…</string>
+    <string name="folder_menu_remove">Remove from folder</string>
+    <string name="folder_picker_empty">No custom folders yet. Create one below or in Settings > Chat folders.</string>
+    <string name="folder_removed_toast">Removed from folder %1$s</string>
+    <string name="diag_copy_errors">Errors only</string>
+    <string name="diag_copy_journal">Journal only</string>
+    <string name="diag_copy_logcat">Process log only</string>
+    <string name="diag_variant_empty">Nothing here yet to copy</string>
     <string name="invite_privacy_title">Who can invite you to groups and channels</string>
     <string name="invite_privacy_hint">An invitation arrives as a card in a personal chat. From those who are not allowed to invite you, nothing shows up at all: no card in the chat, no notification, no unread badge — complete silence, as if nothing ever came. The sender, however, gets a notification that the invitation was not delivered and why. You can always join by a link you pasted yourself, whatever the setting.</string>
     <string name="invite_privacy_all">Everyone</string>
