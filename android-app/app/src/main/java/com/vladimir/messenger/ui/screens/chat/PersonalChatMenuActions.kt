@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Markunread
@@ -19,6 +20,9 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.R
@@ -53,6 +57,11 @@ internal fun personalChatMenuActions(
     val context = LocalContext.current
     val blockedIds by com.vladimir.messenger.data.block.BlocklistStore.blockedIds.collectAsState()
     val blocked = chat.contactId in blockedIds
+    // Приглашение собеседника в группу/канал — тот же сценарий, что в открытом чате.
+    var inviteOpen by remember(chat.id) { mutableStateOf(false) }
+    if (inviteOpen) {
+        ChatCommunityInviteFlow(chat.id, chat.contactId, chat.contactName) { inviteOpen = false }
+    }
     return listOfNotNull(
     BubbleMenuAction(
         title = if (chat.isPinned) stringResource(R.string.menu_unpin) else stringResource(R.string.menu_pin),
@@ -79,6 +88,11 @@ internal fun personalChatMenuActions(
         icon = Icons.Default.Share,
         onClick = { onShareContact(chat) },
     ),
+    if (!blocked && chat.contactId.isNotBlank()) BubbleMenuAction(
+        title = stringResource(R.string.contacts_invite_to_group_or_channel),
+        icon = Icons.Default.GroupAdd,
+        onClick = { inviteOpen = true },
+    ) else null,
     // Архив и беззвучный режим переключаются; подпись показывает следующий шаг.
     BubbleMenuAction(
         title = if (chat.isArchived) stringResource(R.string.menu_unarchive) else stringResource(R.string.menu_archive),
