@@ -1,14 +1,13 @@
 package com.vladimir.messenger.ui.navigation
 
 import android.content.Context
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.swarm.NetworkPathSettings
-import com.vladimir.messenger.ui.screens.settings.MessagesNetworkDialog
+import com.vladimir.messenger.ui.screens.settings.MessagesNetworkControls
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -32,7 +31,9 @@ class MessagesNetworkDialogInstrumentedTest {
     @Test fun ipv6SwitchIsHiddenWithoutChangingSavedPolicy() {
         originalExists; original
         prefs.edit().putBoolean("network_ipv6_enabled", false).commit()
-        compose.setContent { MessagesNetworkDialog("Network", "", LocalClipboardManager.current, {}) }
+        // Диалог «Сеть сообщений» растворён в экран сети (2026-12-28) —
+        // те же строки теперь рендерит MessagesNetworkControls.
+        compose.setContent { MessagesNetworkControls() }
         compose.onNodeWithText(context.getString(R.string.settings_network_ipv6_title)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.settings_network_ipv6_sub)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.settings_network_relay_only_title)).assertExists()

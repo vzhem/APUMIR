@@ -739,8 +739,7 @@ private fun SettingsTabContent(
             },
         )
     }
-    var showMqttDialog by remember { mutableStateOf(false) }
-    // Безопасный отчёт о сети, ядре и передачах: сводка для человека плюс
+    // Безопасный отчёт о сети, ядре и передаче: сводка для человека плюс
     // текст, который копируют целиком (TransferDiagnostics.collect).
     var showTransferLogsDialog by remember { mutableStateOf(false) }
     var transferLogsRefresh by remember { mutableIntStateOf(0) }
@@ -1388,13 +1387,14 @@ private fun SettingsTabContent(
                     )
                     ApuSettingsDivider()
                     // Раунд 190: человекочитаемая строка брокерной линии; если
-                    // разбор не удался - сырая, как раньше.
+                    // разбор не удался - сырая, как раньше. Отдельного диалога
+                    // больше нет (2026-12-28): состояние — здесь, техника — в
+                    // «Логах», выборы пути — строки ниже в этой же карточке.
                     if (uiState.mqttLink.isNotBlank()) {
                         SettingsItem(
                             icon     = Icons.Default.NetworkCheck,
                             title    = stringResource(R.string.settings_network_messages),
                             subtitle = uiState.mqttHuman.ifBlank { uiState.mqttLink },
-                            onClick  = { showMqttDialog = true },
                         )
                         ApuSettingsDivider()
                     }
@@ -1432,6 +1432,10 @@ private fun SettingsTabContent(
                         title    = stringResource(R.string.settings_public_ip),
                         subtitle = uiState.publicIp ?: stringResource(R.string.settings_public_ip_unknown),
                     )
+                    ApuSettingsDivider()
+                    // Выборы пути доставки — в этой же карточке, без диалога
+                    // (2026-12-28). Сам блок вынесен отдельным файлом.
+                    MessagesNetworkControls()
                 }
             }
             item { PhoneBackgroundModeCard() }
@@ -1792,17 +1796,6 @@ private fun SettingsTabContent(
                     onClick = { viewModel.restoreAddressBookNow() },
                 )
             },
-        )
-    }
-
-    if (showMqttDialog) {
-        // Диалог вынесен отдельным файлом (AGENTS.md п. 8: этот файл на
-        // потолке god-файлов). Там же — переключатели пути доставки.
-        MessagesNetworkDialog(
-            mqttHuman = uiState.mqttHuman,
-            mqttLink = uiState.mqttLink,
-            clipboard = mqttClipboard,
-            onDismiss = { showMqttDialog = false },
         )
     }
 

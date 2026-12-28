@@ -514,6 +514,13 @@ object DiagnosticsPrivacy {
         return DiagnosticsLogcatLevels(warnings, errors)
     }
 
+    /** E/F любого нашего тега — в выборку (она по нашему PID); файловые — нет: могут нести имена файлов (диаг 2026-12-28). */
+    fun logcatErrorPasses(line: String, fileTags: List<String>): Boolean {
+        val severity = logcatSeverity(line)
+        if (severity != "E" && severity != "F") return false
+        return fileTags.none { line.contains(it) }
+    }
+
     /**
      * Берёт самый свежий queue counter из текущего запуска ядра.
      */

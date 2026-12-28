@@ -1071,14 +1071,8 @@ object TransferDiagnostics {
         return null
     }
 
-    private val safeErrorLogTags = setOf(
-        "p2p_core",
-        "ApuDiagnostics",
-        "NetworkMonitor",
-        "NetworkChange",
-        "CoreServerService",
-        "ProxyAutopilot",
-    )
+    // Файловые теги: E/F от них не пропускаем вслепую — сообщения могут нести имена файлов.
+    private val fileLogTags = listOf("FileTransfer", "FileTransferReceiver", "FileTransferRouter", "File HELLO")
 
     private val knownLogTags = listOf(
         "p2p_core",
@@ -1146,13 +1140,12 @@ object TransferDiagnostics {
     )
 
     private fun isRelevantProcessLog(line: String): Boolean {
+        // E/F любого нашего тега (кроме файловых) — всегда: выборка только
+        // нашего PID, а прежний белый список из шести тегов прятал ошибки
+        // остальных (диаг 2026-12-28). redact() и scrubbing всё равно идут
+        // перед отбором ниже по конвейеру.
+        if (DiagnosticsPrivacy.logcatErrorPasses(line, fileLogTags)) return true
         if (knownLogTags.none { line.contains(it) }) return false
-        val severity = DiagnosticsPrivacy.logcatSeverity(line)
-        val safeErrorTag = safeErrorLogTags.any { line.contains(it) }
-        // Keep process E/F diagnostics even when their message has no keyword
-        // match, but only for network/core tags (not file-name-bearing transfer
-        // logs). redact() and payload scrubbing still run before selection.
-        if ((severity == "E" || severity == "F") && safeErrorTag) return true
         return relevantLogWords.any { line.contains(it) }
     }
 

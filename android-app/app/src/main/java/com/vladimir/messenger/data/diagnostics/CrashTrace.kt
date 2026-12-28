@@ -74,10 +74,19 @@ object CrashTrace {
         // и без этой строки непонятно, краш это, ANR или внешнее убийство.
         val exitLine = lastExitLine(context)
         if (text.isNullOrBlank()) return if (exitLine.isEmpty()) "" else "$exitLine\n"
-        val body = text.lineSequence()
+        // Старый след старше недели не показываем целиком: в каждом отчёте
+        // владельца ездила полная трасса Compose-падения от 2026-11-19, не
+        // имеющая отношения к текущей сборке (диаг 2026-12-28). Заголовок с
+        // датой и первая строка остаются; свежее падение — по-прежнему целиком.
+        val ageMs = System.currentTimeMillis() - file.lastModified()
+        val clipped = text.lineSequence()
             .map { DiagnosticsPrivacy.clipLogcatLine(DiagnosticsPrivacy.redact(it)) }
-            .take(REPORT_LINES)
-            .joinToString("\n")
+        val body = if (traceIsFresh(ageMs)) {
+            clipped.take(REPORT_LINES).joinToString("\n")
+        } else {
+            clipped.firstOrNull().orEmpty() +
+                "\n(след старше 7 дней — полная трасса скрыта; свежее падение будет показано целиком)"
+        }
         val stamp = runCatching {
             java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
                 .format(java.util.Date(file.lastModified()))
@@ -136,3 +145,9 @@ object CrashTrace {
         if (!trace.isNullOrBlank()) write(context, trace)
     }
 }
+
+/** Порог свежести следа падения в отчёте: старше — только заголовок и первая строка. */
+internal const val TRACE_FRESH_MS = 7L * 24 * 60 * 60 * 1000
+
+/** Свежий ли след заданного возраста; отрицательный возраст (перевод часов) — свежий. */
+internal fun traceIsFresh(ageMs: Long): Boolean = ageMs <= TRACE_FRESH_MS

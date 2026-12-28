@@ -907,8 +907,10 @@ class DiagnosticsContractsTest(unittest.TestCase):
             "DiagnosticsPrivacy.prioritizeLogcatErrors(",
             "queueOwnEvictions = evictionScan.count",
             "private fun isRelevantProcessLog(line: String)",
-            'severity == "E" || severity == "F"',
-            "safeErrorTag",
+            # 2026-12-28: проверка уровня переехала в чистый помощник
+            # logcatErrorPasses (любой тег нашего PID, кроме файловых);
+            # прежний белый список safeErrorTag прятал ошибки остальных тегов.
+            "DiagnosticsPrivacy.logcatErrorPasses(line, fileLogTags)",
             "UpdateDiagnosticsStore.snapshot(context)",
             "queueRecipients = queueStat(all, \"получателей=\")",
             "stunFailedCycles = all.count",

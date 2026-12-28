@@ -244,8 +244,8 @@ need(
 need(
     SETTINGS_SCREEN,
     settings_screen,
-    "MessagesNetworkDialog(",
-    "диалог «Сеть сообщений» должен оставаться вынесенным (потолок god-файла)",
+    "MessagesNetworkControls(",
+    "управление путём доставки должно оставаться вынесенным (потолок god-файла)",
 )
 
 # ── 7. Часть 3: kill-switch IPv6 (не откатить молча) ────────────────────────

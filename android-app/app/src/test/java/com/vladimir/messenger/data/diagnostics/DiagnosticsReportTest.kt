@@ -1432,6 +1432,22 @@ class DiagnosticsReportTest {
         assertEquals("W", DiagnosticsPrivacy.logcatSeverity(safe))
     }
 
+    @Test fun errorLinesFromAnyOurTagPassButFileTagsDoNot() {
+        // Диаг 2026-12-28: счётчик E/F показывал 7, а строк ошибок в выборке
+        // не было — короткий белый список тегов резал их до prioritize.
+        // Выборка читается по нашему PID: ошибка любого нашего тега видна,
+        // кроме файловых (могут нести имена файлов — отчёт их не обещает).
+        val fileTags = listOf("FileTransfer", "FileTransferRouter")
+        fun line(level: String, tag: String) =
+            "12-28 09:38:41.061  1234  5678 $level $tag: boom"
+        assertTrue(DiagnosticsPrivacy.logcatErrorPasses(line("E", "SomeWorker"), fileTags))
+        assertTrue(DiagnosticsPrivacy.logcatErrorPasses(line("F", "AndroidRuntime"), fileTags))
+        assertFalse(DiagnosticsPrivacy.logcatErrorPasses(line("E", "FileTransferRouter"), fileTags))
+        assertFalse(DiagnosticsPrivacy.logcatErrorPasses(line("W", "SomeWorker"), fileTags))
+        assertFalse(DiagnosticsPrivacy.logcatErrorPasses(line("I", "p2p_core"), fileTags))
+        assertFalse(DiagnosticsPrivacy.logcatErrorPasses("без уровня вообще", fileTags))
+    }
+
     @Test fun uuidIdentityFieldsDoNotLeakTheirDashedTails() {
         val id = "1234abcd-5678-4abc-9def-123456789abc"
         for (field in listOf("msgId", "msg", "sender", "peer", "recipient", "from", "to")) {
