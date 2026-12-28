@@ -141,9 +141,10 @@ fun CallRemoteFrame(
     val bmp by produceState<Bitmap?>(null, packed) {
         value = withContext(Dispatchers.Default) { packed?.let(::decodeRemoteJpeg) }
     }
-    if (bmp != null) {
+    val current = bmp
+    if (current != null) {
         Image(
-            bitmap = bmp.asImageBitmap(),
+            bitmap = current.asImageBitmap(),
             contentDescription = null,
             modifier = modifier,
             contentScale = ContentScale.Crop,

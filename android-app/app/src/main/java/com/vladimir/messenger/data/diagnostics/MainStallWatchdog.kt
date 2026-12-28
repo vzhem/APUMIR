@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.core.util.AtomicFile
+import android.util.AtomicFile
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -97,10 +97,12 @@ object MainStallWatchdog {
                     source.inputStream().use { readBoundedDiagnosticText(it, 32_768) }
                 }.orEmpty()
                 val trimmed = trimStalls(previous + line + "\n", MAX_LINES)
-                // Протокол AtomicFile: finishWrite/failWrite обязательны, просто
-                // закрыть поток — temp-файл останется, базовый не обновится.
-                val output = file.openWrite()
+                // Протокол AtomicFile (как OperationalDiagnostics): startWrite +
+                // finishWrite/failWrite обязательны, просто закрыть поток —
+                // temp-файл останется, базовый не обновится.
+                val output = file.startWrite()
                 try {
+                    file.baseFile.parentFile?.mkdirs()
                     output.write(trimmed.toByteArray(Charsets.UTF_8))
                     file.finishWrite(output)
                 } catch (error: Exception) {
