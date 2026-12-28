@@ -167,6 +167,9 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         }.onFailure { Log.w("MessengerApp", "same-device identity cleanup skipped", it) }
         ApplicationStartupDiagnostics.progress.advance(ApplicationStartupProgress.Phase.AFTER_CLEANUP)
         com.vladimir.messenger.data.diagnostics.OperationalDiagnostics.install(this)
+        // Сторож главного потока: зависание интерфейса (ANR без падения)
+        // оставляет след со стеком — CrashTrace такое не ловит (диаг 2026-12-28).
+        com.vladimir.messenger.data.diagnostics.MainStallWatchdog.install(this)
         // Мёртвый провал прошлого процесса (убили/выключили/остановили, а
         // сторож не поднял): долговечный счётчик для отчёта «Логи».
         com.vladimir.messenger.data.diagnostics.OperationalDiagnostics.noteSurvivalCheck(

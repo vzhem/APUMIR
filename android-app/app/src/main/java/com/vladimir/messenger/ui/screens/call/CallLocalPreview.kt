@@ -30,9 +30,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -131,7 +134,13 @@ fun CallRemoteFrame(
     packed: ByteArray?,
     modifier: Modifier = Modifier,
 ) {
-    val bmp = remember(packed) { packed?.let(::decodeRemoteJpeg) }
+    // Декод JPEG — НЕ в композиции главного потока (диаг 2026-12-28): на слабом
+    // телефоне каждый кадр собеседника добавлял главному потоку миллисекунды
+    // работы на каждый кадр; produceState декодирует на Default и отменяет
+    // устаревший кадр при новом.
+    val bmp by produceState<Bitmap?>(null, packed) {
+        value = withContext(Dispatchers.Default) { packed?.let(::decodeRemoteJpeg) }
+    }
     if (bmp != null) {
         Image(
             bitmap = bmp.asImageBitmap(),

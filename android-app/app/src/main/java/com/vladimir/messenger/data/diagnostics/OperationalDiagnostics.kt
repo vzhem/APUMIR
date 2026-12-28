@@ -238,7 +238,8 @@ object OperationalDiagnostics {
                 appendLine("мёртвые_провалы(>15 мин без службы и без плановой остановки)=$deadGapCount · последний=${DiagnosticsReport.formatDuration(deadGapLastMs)} · максимум=${DiagnosticsReport.formatDuration(deadGapMaxMs)}")
                 appendLine("Провал = процесс убили, телефон выключили или приложение остановили вручную, и подъём по будильнику/загрузке не сработал за 15 минут. Плановая остановка в push-режиме провалом не считается; до первой разблокировки после перезагрузки приложение молчит по ограничению Android (данные закрыты).")
             }
-            appendLine("AtomicFile + coalesced writer; последнее событие перед убийством может не сохраниться. Нет трасс, текстов и идентификаторов.")
+            appendLine("главный поток: ${MainStallWatchdog.reportLine()}")
+            appendLine("AtomicFile + coalesced writer; последнее событие перед убийством может не сохраниться. В фазах нет трасс и идентификаторов; в строке главного потока — только имена классов/методов стека.")
         }
     }
 
