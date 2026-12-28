@@ -130,6 +130,13 @@ internal object DurableStorySender {
             if (attempted > 0 && System.currentTimeMillis() - now >= MAX_PUMP_MS) break
             attempted++
             if (!synchronized(lock) { queue.contains(entry) }) continue
+            // Чёрный список: запись заблокированному не шлём и снимаем её —
+            // иначе насос крутил бы её вечно. Разблокировка историю не вернёт:
+            // она живёт сутки, к тому моменту ей всё равно конец.
+            if (com.vladimir.messenger.data.block.BlocklistStore.isBlocked(entry.peer)) {
+                synchronized(lock) { queue.remove(entry); save() }
+                continue
+            }
             val packets = packetCache.getOrPut(entry.storyId + if (entry.revoke) ":revoke" else ":publish") {
                 // Сборка пакетов может отказать (неканонический base64 снимка,
                 // пакет больше 16 КиБ). Раньше такое исключение вылетало из

@@ -54,7 +54,12 @@ fun MessagesNetworkControls() {
     var ownBroker by remember { mutableStateOf(BrokerSettings.text(context)) }
     var editingBroker by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Отступы как у соседних SettingsItem (16 кросс × 12 верт): карточка
+    // сама по себе без полей, и голый Column прилипал к краям (2026-12-28).
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Text(
             text = stringResource(R.string.settings_network_path_section),
             fontSize = 12.sp,

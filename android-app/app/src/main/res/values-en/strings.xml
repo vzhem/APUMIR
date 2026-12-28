@@ -606,6 +606,19 @@
     <string name="admin_perms_title">Admin permissions</string>
     <string name="admin_make_admin">Make admin</string>
     <string name="admin_no_requests">No new requests</string>
+    <!-- Blocklist (owner, 2026-12-28) -->
+    <string name="section_blocklist">Blocklist</string>
+    <string name="blocklist_block">Block</string>
+    <string name="blocklist_unblock">Unblock</string>
+    <string name="blocklist_badge">Blocked</string>
+    <string name="blocklist_confirm_title">Block this person?</string>
+    <string name="blocklist_confirm_body">Their private messages, calls, reactions and stories will stop arriving. Existing correspondence stays.</string>
+    <string name="blocklist_cannot_send">This contact is on your blocklist</string>
+    <string name="blocklist_chat_notice">You blocked this contact — their messages, calls, reactions and stories don't arrive.</string>
+    <string name="blocklist_empty_title">Blocklist is empty</string>
+    <string name="blocklist_empty_hint">You can block someone from their profile or from the menu of their chat.</string>
+    <string name="blocklist_blocked_at">Blocked: %1$s</string>
+    <string name="blocklist_note">Blocking covers private messages, calls, reactions and stories. In groups and channels the person remains a member — there an admin ban is needed. Messages received while blocked are not restored.</string>
     <string name="admin_approve">Approve</string>
     <string name="admin_reject">Reject</string>
     <string name="admin_approval_only">Join only after approval</string>

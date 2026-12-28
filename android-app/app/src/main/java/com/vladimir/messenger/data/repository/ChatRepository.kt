@@ -173,6 +173,12 @@ class ChatRepository @Inject constructor(
             val chat = chatDao.getChatById(chatId)
             val actualRecipientId = OutboxRecipient.normalize(recipientId.ifBlank { chat?.contactId.orEmpty() })
             if (actualRecipientId.isBlank()) return Result.failure(IllegalArgumentException(context.getString(com.vladimir.messenger.R.string.cd_recipient_missing)))
+            // Чёрный список: новое сообщение заблокированному не шлём и не
+            // кладём в очередь. Экран чата показывает это раньше, но очередь
+            // и зеркало идут мимо экрана — страж обязан жить здесь.
+            if (com.vladimir.messenger.data.block.BlocklistStore.isBlocked(context, actualRecipientId)) {
+                return Result.failure(IllegalStateException(context.getString(com.vladimir.messenger.R.string.blocklist_cannot_send)))
+            }
 
             // р226: это устройство - зеркало и активный партнёр в сети.
             // Шифросессия у узла одна, поэтому отправляет партнёр, а строка
@@ -547,6 +553,14 @@ class ChatRepository @Inject constructor(
             TextColorSettingsStore.rememberPeerNameColor(context, senderId, receivedNameColor)
         }
         if (com.vladimir.messenger.data.schedule.DeferredInboxStore.isCancelled(context, senderId, messageId) || com.vladimir.messenger.data.chatclear.ChatClearRegistry.isCleared(context, senderId, messageId)) return false
+        // Чёрный список (владелец, 2026-12-28): от заблокированного не
+        // принимаем ничего — ни сообщений, ни историй, ни служебного
+        // («печатает…», ACK). Раньше веток историй: иначе история и отклики
+        // на мои истории от него всё равно легли бы в ленту.
+        if (com.vladimir.messenger.data.block.BlocklistStore.isBlocked(context, senderId)) {
+            Log.i(TAG, "blocked sender dropped silently")
+            return false
+        }
         // История: пакет контакта сохраняем в ленту историй, в переписку не пускаем.
         if (com.vladimir.messenger.data.story.StoryStore.isStoryPacket(cleanContent)) {
             if (cleanContent.toByteArray(Charsets.UTF_8).size > 16 * 1024) return false
@@ -1182,7 +1196,9 @@ class ChatRepository @Inject constructor(
                 com.vladimir.messenger.data.diagnostics.TransferDiagnostics.recordWarning("story", "локальное сохранение истории не подтверждено; отправка не начата")
                 false
             } else {
+                // Заблокированные мои истории не видят: их нет среди получателей.
                 val peers = directContactIds()
+                    .filterNot { com.vladimir.messenger.data.block.BlocklistStore.isBlocked(context, it) }
                 if (!revoke && !storyVideos.register(story, peers)) false
                 else DurableStorySender.enqueue(context, story, peers, revoke).also {
                     if (it) com.vladimir.messenger.service.OutgoingPiggybackCoordinator.onUserOutgoing()

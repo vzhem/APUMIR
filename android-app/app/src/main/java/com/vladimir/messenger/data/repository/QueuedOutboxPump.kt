@@ -50,7 +50,8 @@ internal class QueuedOutboxPump(
                     null
                 } else {
                     val peer = OutboxRecipient.forMessage(row, chats.getChatById(row.chatId)?.contactId)
-                    if (!peer.startsWith("pk_")) {
+                    // Чёрный список: поставленное до блокировки не шлём — строка ждёт разблокировки.
+                    if (!peer.startsWith("pk_") || com.vladimir.messenger.data.block.BlocklistStore.isBlocked(peer)) {
                         null
                     } else {
                         // Ask the other phone to come online before the retry: the

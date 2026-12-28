@@ -1333,6 +1333,8 @@ private fun SettingsTabContent(
                     )
                 }
             }
+            // Чёрный список: карточка вынесена соседним файлом (потолок god-файла).
+            item { BlocklistSettingsCard() }
             item { SettingsSectionTitle(stringResource(R.string.section_exit)) }
             item {
                 SettingsCard {

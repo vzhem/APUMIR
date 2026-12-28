@@ -257,6 +257,7 @@ class CallManager @Inject constructor(
     private suspend fun onOfferPacket(senderId: String, offer: CallWire.Packet.Offer) {
         val now = nowMs()
         // Живой звонок: просроченный offer из relay-очереди = пропущенный, не зажигаем.
+        if (com.vladimir.messenger.data.block.BlocklistStore.isBlocked(appContext, senderId)) return // чёрный список: offer гасим молча, звонка не было
         if (now - offer.tsMs > CallWire.OFFER_FRESH_MS) {
             Log.i(TAG, "stale offer ignored (missed call) from $senderId")
             return
@@ -264,9 +265,8 @@ class CallManager @Inject constructor(
         var ringResend = false
         synchronized(this) {
             val current = machine
-            // ДУБЛЬ offer ТЕКУЩЕГО звонка (ретрай звонящего каждые 3 с или повтор
-            // из relay): никогда не «занято» — это ОН и есть. Если ещё звоним —
-            // шлём ring повторно, в остальных фазах молча глотаем.
+            // ДУБЛЬ offer ТЕКУЩЕГО звонка (ретрай каждые 3 с или повтор из relay): никогда не «занято».
+            // Если ещё звоним — шлём ring повторно, в остальных фазах молча глотаем.
             if (current != null && current.callId == offer.callId) {
                 if (!current.outgoing && current.phase == CallStateMachine.Phase.INCOMING) {
                     ringResend = true
@@ -706,6 +706,7 @@ class CallManager @Inject constructor(
         val now = nowMs()
         // Ранг (CallRankGate, есть и deep link). Входящие не ограничены.
         if (rejectByRank(peerId, peerName, video)) return
+        if (com.vladimir.messenger.data.block.BlocklistStore.isBlocked(appContext, peerId)) return // чёрный список: исходящий не начинаем
         synchronized(this) {
             val current = machine
             if (current != null && current.phase != CallStateMachine.Phase.IDLE &&

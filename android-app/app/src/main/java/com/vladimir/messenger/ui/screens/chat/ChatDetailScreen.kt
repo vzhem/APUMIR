@@ -83,6 +83,7 @@ fun ChatDetailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val peerContactActions: PeerContactActionsViewModel = hiltViewModel()
     val peerContactIds by peerContactActions.contactIds.collectAsStateWithLifecycle()
+    val peerBlocked = contactId.isNotBlank() && contactId in com.vladimir.messenger.data.block.BlocklistStore.blockedIds.collectAsStateWithLifecycle().value // чёрный список: плашка вместо ввода, звонки в шапке выключены
     var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }; val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, !uiState.isLoading && uiState.historyError == null)
     val deleteEffect = com.vladimir.messenger.ui.components.rememberMessageDeleteEffect(chatId); com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
     var showWallpaper by remember { mutableStateOf(false) }; var showCommunityInvite by remember(chatId) { mutableStateOf(false) }
@@ -384,9 +385,9 @@ fun ChatDetailScreen(
                     ApuAction(title = stringResource(R.string.action_search), icon = Icons.Default.Search,
                         onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }),
                     ApuAction(title = stringResource(R.string.menu_call), icon = Icons.Default.Call,
-                        enabled = canCall && uiState.canCall, onClick = { onCallClick(contactId, contactName) }),
+                        enabled = canCall && uiState.canCall && !peerBlocked, onClick = { onCallClick(contactId, contactName) }),
                     ApuAction(title = stringResource(R.string.menu_video_call), icon = Icons.Default.Videocam,
-                        enabled = canCall && uiState.canVideoCall, onClick = { onVideoCallClick(contactId, contactName) }),
+                        enabled = canCall && uiState.canVideoCall && !peerBlocked, onClick = { onVideoCallClick(contactId, contactName) }),
                     if (contactId.isNotBlank() && !uiState.isSelfChat) ApuAction(title = stringResource(R.string.contacts_invite_to_group_or_channel), icon = Icons.Default.GroupAdd, onClick = { showCommunityInvite = true }) else null, if (contactId.isNotBlank()) ApuAction(title = stringResource(R.string.chat_rename),
                         icon = Icons.Default.Edit, onClick = { onRenameClick(contactId, contactName) }) else null,
                     ApuAction(title = stringResource(R.string.conversation_wallpaper), icon = Icons.Default.Wallpaper,
@@ -413,7 +414,9 @@ fun ChatDetailScreen(
             }
         },
         bottomBar = {
-            if (selectedMessageIds.isNotEmpty()) {
+            if (peerBlocked && selectedMessageIds.isEmpty()) {
+                BlockedComposerNotice(contactId = contactId)
+            } else if (selectedMessageIds.isNotEmpty()) {
                 Spacer(Modifier.height(0.dp))
             } else {
             // р252: кнопка опроса — одна и та же для открытого и закрытого ранга.

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Send
@@ -115,6 +116,12 @@ fun PeerProfileSheet(
     isSelf: Boolean = false,
 ) {
     val avatars by AvatarStore.avatars.collectAsState()
+    // Чёрный список: состояние этого собеседника живёт в BlocklistStore;
+    // профиль лишь отражает его и даёт переключить (владелец, 2026-12-28).
+    val blocklistIds by com.vladimir.messenger.data.block.BlocklistStore.blockedIds.collectAsState()
+    val peerBlocked = !isSelf && contactId.isNotBlank() && contactId in blocklistIds
+    val blockContext = androidx.compose.ui.platform.LocalContext.current
+    var confirmBlock by remember { mutableStateOf(false) }
     val viewedStories by com.vladimir.messenger.data.story.StoryStore.seen.collectAsState()
     val profileStories by com.vladimir.messenger.data.story.StoryStore.items.collectAsState()
     val unseenStory = profileStories.any {
@@ -218,7 +225,17 @@ fun PeerProfileSheet(
                     },
                 )
 
-                if (onAddContact != null || onMessage != null) {
+                if (peerBlocked) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.blocklist_badge),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                if (onAddContact != null || (onMessage != null && !peerBlocked)) {
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -239,7 +256,7 @@ fun PeerProfileSheet(
                                 )
                             }
                         }
-                        if (onMessage != null) {
+                        if (onMessage != null && !peerBlocked) {
                             ApuPremiumContentButton(
                                 onClick = onMessage,
                                 modifier = Modifier.weight(1f),
@@ -507,20 +524,20 @@ fun PeerProfileSheet(
                     }
                 }
 
-                if (onRename != null || onCall != null || onStoryClick != null) {
+                if (onRename != null || onCall != null || onStoryClick != null || !isSelf) {
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
-                        if (onStoryClick != null) {
+                        if (onStoryClick != null && !peerBlocked) {
                             ApuTextAction(
                                 label = stringResource(R.string.story_open),
                                 onClick = onStoryClick,
                                 icon = Icons.Default.Star,
                             )
                         }
-                        if (onCall != null) {
+                        if (onCall != null && !peerBlocked) {
                             ApuTextAction(
                                 label = stringResource(R.string.menu_call),
                                 onClick = onCall,
@@ -534,11 +551,47 @@ fun PeerProfileSheet(
                                 icon = Icons.Default.Edit,
                             )
                         }
+                        // Чёрный список: blocked — «убрать» одним нажатием,
+                        // block — сначала подтверждение ниже.
+                        if (!isSelf && contactId.isNotBlank()) {
+                            ApuTextAction(
+                                label = stringResource(if (peerBlocked) R.string.blocklist_unblock else R.string.blocklist_block),
+                                onClick = {
+                                    if (peerBlocked) {
+                                        com.vladimir.messenger.data.block.BlocklistStore.unblock(blockContext, contactId)
+                                    } else {
+                                        confirmBlock = true
+                                    }
+                                },
+                                icon = Icons.Default.Block,
+                            )
+                        }
                     }
                 }
             }
         },
     )
+
+    // Подтверждение блокировки: действие меняет доставку, а не только вид.
+    if (confirmBlock) {
+        ApuSettingsDialog(
+            onDismissRequest = { confirmBlock = false },
+            title = { Text(stringResource(R.string.blocklist_confirm_title)) },
+            text = { Text(stringResource(R.string.blocklist_confirm_body)) },
+            confirmButton = {
+                ApuTextAction(
+                    label = stringResource(R.string.blocklist_block),
+                    onClick = {
+                        com.vladimir.messenger.data.block.BlocklistStore.block(blockContext, contactId, name)
+                        confirmBlock = false
+                    },
+                )
+            },
+            dismissButton = {
+                ApuTextAction(label = stringResource(R.string.action_close), onClick = { confirmBlock = false })
+            },
+        )
+    }
 }
 
 /** Время окончания предупреждения по-человечески: «14:35». */

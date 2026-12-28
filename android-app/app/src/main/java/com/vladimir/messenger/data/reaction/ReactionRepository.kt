@@ -68,6 +68,9 @@ class ReactionRepository @Inject constructor(
      */
     suspend fun toggle(chatId: String, messageId: String, emoji: String) {
         withContext(Dispatchers.IO) {
+            // Чёрный список: ставить реакции заблокированному собеседнику нельзя.
+            val peerId = chatDao.getChatById(chatId)?.contactId
+            if (peerId != null && com.vladimir.messenger.data.block.BlocklistStore.isBlocked(peerId)) return@withContext
             val now = System.currentTimeMillis()
             val mine = reactionDao.getAllForUser(messageId, SELF)
             val added = when {
@@ -208,6 +211,11 @@ class ReactionRepository @Inject constructor(
             return true
         }
         if (senderId.isBlank()) return true
+        // Чёрный список: реакции в личных чатах от заблокированного гасим.
+        // В группах не трогаем — там человек по-прежнему участник группы.
+        if (groupDao.getGroupById(packet.chatId) == null &&
+            com.vladimir.messenger.data.block.BlocklistStore.isBlocked(senderId)
+        ) return true
         withContext(Dispatchers.IO) {
             if (packet.added) {
                 // У отправителя тоже не больше пяти разных значков: шестой от

@@ -95,6 +95,8 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         com.vladimir.messenger.data.diagnostics.ThermalCpuDiagnostics.setForeground(false)
         super.onCreate()
         com.vladimir.messenger.data.swarm.ServerMode.init(this)
+        // Чёрный список — до службы: отсечения на приёме сообщений читают его с первых минут.
+        com.vladimir.messenger.data.block.BlocklistStore.init(this)
         ApplicationStartupDiagnostics.progress.advance(ApplicationStartupProgress.Phase.PREPARING)
         // Политика пути доставки и kill-switch IPv6 — ДО старта службы: ядро
         // применяет запомненное в момент привязки сокетов, а не после первого

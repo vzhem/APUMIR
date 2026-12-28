@@ -699,6 +699,19 @@
     <string name="admin_perms_title">Разрешения администратора</string>
     <string name="admin_make_admin">Назначить администратором</string>
     <string name="admin_no_requests">Новых заявок нет</string>
+    <!-- Чёрный список (владелец, 2026-12-28) -->
+    <string name="section_blocklist">Чёрный список</string>
+    <string name="blocklist_block">Заблокировать</string>
+    <string name="blocklist_unblock">Разблокировать</string>
+    <string name="blocklist_badge">В чёрном списке</string>
+    <string name="blocklist_confirm_title">Заблокировать этого человека?</string>
+    <string name="blocklist_confirm_body">Его личные сообщения, звонки, реакции и истории перестанут приходить. Уже полученная переписка останется.</string>
+    <string name="blocklist_cannot_send">Собеседник в вашем чёрном списке</string>
+    <string name="blocklist_chat_notice">Вы заблокировали этого собеседника — его сообщения, звонки, реакции и истории не приходят.</string>
+    <string name="blocklist_empty_title">Чёрный список пуст</string>
+    <string name="blocklist_empty_hint">Заблокировать человека можно в его профиле или в меню его чата.</string>
+    <string name="blocklist_blocked_at">Заблокирован: %1$s</string>
+    <string name="blocklist_note">Блокировка действует на личные сообщения, звонки, реакции и истории. В группах и каналах этот человек по-прежнему участник — там нужен бан администратора. Сообщения, пришедшие во время блокировки, не восстанавливаются.</string>
     <string name="admin_approve">Одобрить</string>
     <string name="admin_reject">Отклонить</string>
     <string name="admin_approval_only">Вход только после одобрения</string>
