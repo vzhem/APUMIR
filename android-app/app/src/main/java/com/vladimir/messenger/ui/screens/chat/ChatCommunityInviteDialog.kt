@@ -84,7 +84,8 @@ internal fun InviteCommunityDialog(
                             // серыми в которых абонент уже состоит» — строка
                             // видна, но выбрать её нельзя.
                             val member = row.peerIsMember
-                            val checked = group.id in selected
+                            // Уже состоит — серая галочка, а не пустой квадрат (v653).
+                            val checked = member || group.id in selected
                             val enabled = !sending && !member && (checked || selected.size < MAX_CHAT_COMMUNITY_INVITES)
                             val toggle = { if (!member) selected = toggleCommunitySelection(selected, group.id) }
                             Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = toggle).padding(vertical = 4.dp),

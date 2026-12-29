@@ -148,6 +148,29 @@ class DiagnosticsContractsTest(unittest.TestCase):
         self.assertIn("DeliveryAssurance.startService(context)", service)
         self.assertIn("if (requestedReceiveService) return@launch", service)
 
+    def test_survival_after_kill_is_visible_in_the_report(self):
+        """Выживание после убийства/перезагрузки обязано быть видно в отчёте.
+
+        Без долговечных счётчиков «приложение убили и оно не поднялось»
+        неотличимо от «всё работало»: трекер умирает вместе с процессом,
+        поэтому загрузка телефона, обновление APK, плановая остановка и
+        мёртвые провалы живут в устойчивом журнале OperationalDiagnostics.
+        """
+        diag = source(DIAG / "OperationalDiagnostics.kt")
+        for marker in ("noteBootReceived", "noteSurvivalCheck", "мёртвые_провалы",
+                       "загрузок_телефона", "survivalStarts", "deadGapCount"):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, diag)
+        receiver = source(MAIN / "service/EmergencyKeepAlive.kt")
+        self.assertIn("noteBootReceived(replaced = false)", receiver)
+        self.assertIn("noteBootReceived(replaced = true)", receiver)
+        self.assertIn("notePlannedStop", receiver)
+        app = source(MAIN / "MessengerApplication.kt")
+        self.assertIn("noteSurvivalCheck(", app)
+        assurance = source(MAIN / "service/DeliveryAssurance.kt")
+        self.assertIn("fun plannedStopMs", assurance)
+        self.assertIn("fun notePlannedStop", assurance)
+
     def test_a_failed_registration_names_the_step_that_stopped(self):
         """«фаза=failed» обязана сопровождаться причиной, иначе отчёт бесполезен.
 
@@ -884,8 +907,10 @@ class DiagnosticsContractsTest(unittest.TestCase):
             "DiagnosticsPrivacy.prioritizeLogcatErrors(",
             "queueOwnEvictions = evictionScan.count",
             "private fun isRelevantProcessLog(line: String)",
-            'severity == "E" || severity == "F"',
-            "safeErrorTag",
+            # 2026-12-28: проверка уровня переехала в чистый помощник
+            # logcatErrorPasses (любой тег нашего PID, кроме файловых);
+            # прежний белый список safeErrorTag прятал ошибки остальных тегов.
+            "DiagnosticsPrivacy.logcatErrorPasses(line, fileLogTags)",
             "UpdateDiagnosticsStore.snapshot(context)",
             "queueRecipients = queueStat(all, \"получателей=\")",
             "stunFailedCycles = all.count",

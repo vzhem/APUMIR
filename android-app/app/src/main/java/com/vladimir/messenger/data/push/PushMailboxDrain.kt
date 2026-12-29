@@ -4,6 +4,7 @@ import java.util.concurrent.CancellationException
 import java.util.logging.Logger
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Bounded mailbox traversal, deliberately disconnected from Firebase, storage,
@@ -139,10 +140,17 @@ internal class PushMailboxDrain(
             // Бюджет прохода: мёртвый воркер не должен держать фоновую задачу
             // минутами (см. KDoc `budgetMs`). Аренда остаётся, поэтому
             // следующий тик продолжит с того же курсора.
-            if (elapsedMs() - startedAtMs >= budgetMs) return Result.Retry
+            val remainingMs = budgetMs - (elapsedMs() - startedAtMs)
+            if (remainingMs <= 0) return Result.Retry
             if (pages >= maxScanPages) return Result.Restart
             if (!live()) return Result.Retry
-            val pulled = pull(after)
+            // Остаток бюджета действует и на САМ запрос, а не только на проверку
+            // перед ним: одна страница при мёртвом воркере ждала полный
+            // callTimeout транспорта (15 с), и проход мог заметно пережить
+            // свой бюджет (@server7 v11.74.642: `pushwakerecovery` одним
+            // заходом 16088 мс — это один такой запрос до отмены).
+            // Отмена корутины доходит до транспорта и гасит вызов.
+            val pulled = withTimeoutOrNull(remainingMs) { pull(after) } ?: return Result.Retry
             currentCoroutineContext().ensureActive()
             val page = when (pulled) {
                 is PushMailboxHttpClient.PullResult.Page -> pulled
@@ -191,7 +199,13 @@ internal class PushMailboxDrain(
                 if (!live()) return Result.Retry
                 // The restricted signer/Worker require sorted unique ids.
                 val sorted = receipts.sortedBy { it.id }
-                val acknowledged = ack(sorted)
+                // ACK — тот же бюджет прохода: не дождались ответа до его
+                // конца — Retry без продвижения курсора. Повторный проход
+                // перекоммитит идемпотентно (ALREADY_COMMITTED) и повторит
+                // ACK; дубль ACK серверу безвреден (квитанции по id).
+                val ackRemainingMs = budgetMs - (elapsedMs() - startedAtMs)
+                if (ackRemainingMs <= 0) return Result.Retry
+                val acknowledged = withTimeoutOrNull(ackRemainingMs) { ack(sorted) } ?: return Result.Retry
                 currentCoroutineContext().ensureActive()
                 if (acknowledged != PushMailboxHttpClient.AckResult.ACCEPTED) return Result.Retry
                 if (!live()) return Result.Retry

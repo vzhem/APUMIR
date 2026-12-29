@@ -46,7 +46,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vladimir.messenger.domain.model.Chat
 import com.vladimir.messenger.domain.model.Contact
+import com.vladimir.messenger.ui.screens.chat.ChatClearDialog
+import com.vladimir.messenger.ui.screens.chat.FolderPickerDialog
+import com.vladimir.messenger.ui.screens.chat.personalChatMenuActions
 import com.vladimir.messenger.ui.components.BubbleKind
 import com.vladimir.messenger.ui.components.BubbleMenuAction
 import com.vladimir.messenger.ui.components.ContactCard
@@ -70,6 +74,7 @@ fun ContactsScreen(
     onAddContactClick: () -> Unit,
     onRenameContactClick: (contactId: String, currentName: String) -> Unit = { _, _ -> },
     onCallContactClick: (contactId: String, contactName: String) -> Unit = { _, _ -> },
+    onVideoCallContactClick: (contactId: String, contactName: String) -> Unit = { _, _ -> },
     /**
      * Нижняя панель разделов. Приходит снаружи, из навигации: экран не знает
      * маршрутов и не должен их знать. Пустая по умолчанию, чтобы превью и
@@ -99,6 +104,9 @@ fun ContactsScreen(
     var showInviteShare by remember { mutableStateOf(false) }
     // Раунд 175: «Поделиться контактом» - сначала выбор пути (в APU / наружу).
     var shareTarget by remember { mutableStateOf<Contact?>(null) }
+    // Меню контакта — то же, что у личного чата на главной (задача 60): очистка и папка спрашивают здесь.
+    var confirmClearChat by remember { mutableStateOf<Chat?>(null) }
+    var folderPickerKey by remember { mutableStateOf<String?>(null) }
 
     // Подложка на весь экран, в том числе под верхней панелью.
     Box(
@@ -234,35 +242,32 @@ fun ContactsScreen(
                                 lastSeenAtMs = contact.lastSeenAtMs,
                                 labels = presenceLabels(),
                             ),
-                            menuActions = listOf(
-                                BubbleMenuAction(
-                                    title = stringResource(R.string.contacts_write),
-                                    icon = Icons.Default.Forum,
-                                    onClick = { viewModel.openChatWith(contact) { id -> onContactClick(id, contact) } },
-                                ),
-                                BubbleMenuAction(
-                                    title = stringResource(R.string.menu_call),
-                                    icon = Icons.Default.Call,
-                                    onClick = {
-                                        onCallContactClick(contact.id, contact.displayName)
-                                    },
-                                ),
+                            // Меню контакта = меню личного чата с главной (задача 60):
+                            // закрепить, открыть, звонки, архив, без звука, непрочитанное,
+                            // очистка, папка, блок — плюс свои переименование и удаление контакта.
+                            menuActions = personalChatMenuActions(
+                                chat = row.chat,
+                                onOpenChat = { _, _, _ ->
+                                    viewModel.openChatWith(contact) { id -> onContactClick(id, contact) }
+                                },
+                                onCall = { id, name -> onCallContactClick(id, name) },
+                                onVideoCall = { id, name -> onVideoCallContactClick(id, name) },
+                                onShareContact = { shareTarget = contact },
+                                onTogglePin = { viewModel.togglePin(it) },
+                                onToggleArchive = { viewModel.setChatArchived(it.id, !it.isArchived) },
+                                onToggleMute = { viewModel.setChatMuted(it.id, !it.isMuted()) },
+                                onToggleReadState = { viewModel.toggleChatReadState(it) },
+                                onClear = { confirmClearChat = it },
+                                onDelete = {},
+                                onFolderPicker = { folderPickerKey = it },
+                                includeDeleteChat = false,
+                            ) + listOf(
                                 BubbleMenuAction(
                                     title = stringResource(R.string.chat_rename),
                                     icon = Icons.Default.Edit,
                                     onClick = {
                                         onRenameContactClick(contact.id, contact.displayName)
                                     },
-                                ),
-                                BubbleMenuAction(
-                                    title = stringResource(R.string.contacts_invite_to_group_or_channel),
-                                    icon = Icons.Default.GroupAdd,
-                                    onClick = { inviteFor = contact },
-                                ),
-                                BubbleMenuAction(
-                                    title = stringResource(R.string.menu_share_contact),
-                                    icon = Icons.Default.Share,
-                                    onClick = { shareTarget = contact },
                                 ),
                                 BubbleMenuAction(
                                     title = stringResource(R.string.contacts_delete),
@@ -300,6 +305,19 @@ fun ContactsScreen(
                 ApuTextAction(label = stringResource(R.string.action_cancel), onClick = { confirmDelete = null })
             },
         )
+    }
+
+    // Очистка переписки из меню контакта: тот же диалог, что на главной.
+    confirmClearChat?.let { chat ->
+        ChatClearDialog(chat = chat, onDismiss = { confirmClearChat = null }) { both ->
+            viewModel.clearChatHistory(chat.id, both)
+            confirmClearChat = null
+        }
+    }
+
+    // «В папку…» из меню контакта: тот же выбор папок, что на главной.
+    folderPickerKey?.let { key ->
+        FolderPickerDialog(chatKey = key, onDismiss = { folderPickerKey = null })
     }
 
     // Раунд 200: перед отправкой приглашения спрашиваем про APK.
@@ -561,7 +579,8 @@ private fun InviteToGroupsDialog(
                             // серыми в которых абонент уже состоит» — строка
                             // видна, но выбрать её нельзя.
                             val member = group.alreadyMember
-                            val checked = selected.contains(group.id)
+                            // Уже состоит — серая галочка, а не пустой квадрат (v653).
+                            val checked = member || selected.contains(group.id)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

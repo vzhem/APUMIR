@@ -36,7 +36,7 @@ import kotlinx.coroutines.sync.Mutex
 @Singleton
 class FileTransferRouter @Inject constructor(
     @ApplicationContext context: Context,
-    private val transferDao: FileTransferDao,
+    internal val transferDao: FileTransferDao,
     private val peerStore: FileExchangePeerStore,
     private val chatRepository: ChatRepository,
     private val mirrorFileMetaApplier: MirrorFileMetaApplier,
@@ -72,10 +72,10 @@ class FileTransferRouter @Inject constructor(
     private val storyVideos: com.vladimir.messenger.data.story.StoryVideoDelivery,
     private val stickerLibrary: com.vladimir.messenger.data.sticker.StickerLibrary,
 ) {
-    private val appContext: Context
+    internal val appContext: Context
     private val routerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Serializes sender pumps with explicit replacement/re-preparation of one outgoing message. */
-    private val outgoingTransferMutex = Mutex()
+    internal val outgoingTransferMutex = Mutex()
     private val expirySweepMutex = Mutex()
     private val sender: FileTransferSender
     private val receiver: FileTransferReceiver
@@ -153,11 +153,11 @@ class FileTransferRouter @Inject constructor(
             OperationalDiagnostics.tracker.routeResult("", TransferRoute.BINARY, delivered)
             delivered
         }
-    private lateinit var chunkStore: FileTransferChunkStore
-    private val receivedStore: ReceivedFileStore
+    internal lateinit var chunkStore: FileTransferChunkStore
+    internal val receivedStore: ReceivedFileStore
     /** р230: нужны и вне init - отдача байтов исходящей передачи партнёру. */
-    private lateinit var crypto: FileCryptoGateway
-    private lateinit var keyVault: TransferKeyVaultAccess
+    internal lateinit var crypto: FileCryptoGateway
+    internal lateinit var keyVault: TransferKeyVaultAccess
     /** р230: о каких исходящих передачах уже рассказали партнёрскому устройству. */
     private val mirrorAnnounced = java.util.Collections.synchronizedSet(HashSet<String>())
     private val lastHelloAt = HashMap<String, Long>()
@@ -397,9 +397,7 @@ class FileTransferRouter @Inject constructor(
                             }
                         }.getOrDefault(false)
                         OperationalDiagnostics.tracker.routeResult(recipientId, TransferRoute.BROKER, viaBroker)
-                        if (viaBroker) {
-                            lastDirectMode[recipientId] = "broker"
-                        }
+                        if (viaBroker) { lastDirectMode[recipientId] = "broker"; TransferDiagnostics.count(Counters.FILE_BROKER_CUSTODY_ACCEPTED) }
                         viaBroker
                     }
                 }
@@ -464,6 +462,7 @@ class FileTransferRouter @Inject constructor(
                 // байтами общего манифеста.
                 preparation.get().wrapGroupKey(transferIdHex, requester)
             },
+            keepCompletedForever = { FileRetentionSettings.keepCompletedForever(appContext) },
             mayServe = { row, requester ->
                 if (row.chatId == com.vladimir.messenger.data.update.ApkUpdate.CHAT_ID) {
                     // Рой APK (docs/UPDATE_SEEDING.md): «членства в группе»
@@ -1087,11 +1086,27 @@ class FileTransferRouter @Inject constructor(
         if (!force && nowMs - lastExpiredSweepAt < EXPIRED_SWEEP_INTERVAL_MS) return 0 to 0
         lastExpiredSweepAt = nowMs
 
+        // Вечный режим (владелец): завершённое и раздачу роя уборка не трогает —
+        // данные на телефоне живут, пока владелец сам не удалит или не почистит.
+        val keepForever = FileRetentionSettings.keepCompletedForever(appContext)
+        // Избранное владельца (задача 36): положенный в «Избранное» файл уборка
+        // не трогает ни в одном режиме, пока жива сама запись.
+        val savedIds = if (keepForever) {
+            emptySet()
+        } else {
+            runCatching { transferDao.getSavedLinkedTransferIds().toHashSet() }.getOrDefault(emptySet())
+        }
         // 1) Незавершённые просроченные: забираем строками, чтобы убрать и куски.
-        val stale = runCatching { transferDao.getExpiredIncomplete(nowMs, EXPIRED_PURGE_BATCH) }
-            .getOrDefault(emptyList())
+        val stale = runCatching {
+            if (keepForever) {
+                transferDao.getExpiredIncompleteExcludingSeeding(nowMs, EXPIRED_PURGE_BATCH)
+            } else {
+                transferDao.getExpiredIncomplete(nowMs, EXPIRED_PURGE_BATCH)
+            }
+        }.getOrDefault(emptyList())
         var removedRows = 0
         for (row in stale) {
+            if (row.transferId in savedIds) continue
             if (row.direction == "OUTGOING") {
                 runCatching { chatRepository.markOutgoingFileExpired(row.messageId) }
             }
@@ -1121,6 +1136,10 @@ class FileTransferRouter @Inject constructor(
             // состояния и отпускание хранителем, здесь его не трогаем.
             if (row.direction == "CUSTODY") continue
             if (row.state != "COMPLETE") continue
+            if (transferId in savedIds) continue
+            // Вечный режим: куски завершённого — данные владельца (и раздача
+            // новичкам), срок годности к ним не применяется.
+            if (keepForever) continue
             if (row.expiresAtMs > nowMs) continue
             if (chunkStore.deleteTransfer(transferId)) freedCopies++
         }
@@ -1137,49 +1156,6 @@ class FileTransferRouter @Inject constructor(
             )
         }
         return removedRows to freedCopies
-    }
-
-    /**
-     * Пользовательская «очистка зависших» (настройки → Передача файлов): отменяет все
-     * незавершённые ИСХОДЯЩИЕ передачи (передатчик больше не пытается их докачать) и
-     * удаляет их локальные зашифрованные куски. Входящие и завершённые не трогает.
-     * @return число отменённых передач.
-     */
-    suspend fun cancelStalledOutgoing(): Int = withContext(Dispatchers.IO) {
-        outgoingTransferMutex.lock()
-        try {
-            val cancelled = transferDao.cancelAllOutgoing(System.currentTimeMillis())
-            val rows = transferDao.getCancelled()
-            var cleanedFiles = 0
-            for (row in rows) {
-                runCatching { FileTransferKeyVault.deleteKey(appContext, row.transferId) }
-                if (row.direction == "OUTGOING") deleteOutgoingPreview(row.transferId)
-                if (runCatching { chunkStore.deleteTransfer(row.transferId) }.getOrDefault(false)) {
-                    cleanedFiles++
-                }
-            }
-            Log.i(TAG, "Cancelled $cancelled stalled outgoing transfers (files cleaned: $cleanedFiles)")
-            cancelled
-        } finally {
-            outgoingTransferMutex.unlock()
-        }
-    }
-
-    /**
-     * Освобождает место: удаляет локальные файлы (куски и принятые копии) завершённых
-     * передач и их строки истории. Принятые файлы, уже сохранённые пользователем в папку,
-     * остаются у него.
-     * @return число очищенных передач.
-     */
-    suspend fun purgeCompletedTransfers(): Int {
-        val completed = transferDao.getCompleted()
-        for (row in completed) {
-            runCatching { chunkStore.deleteTransfer(row.transferId) }
-            runCatching { receivedStore.deleteTransfer(row.transferId) }
-            transferDao.deleteTransfer(row.transferId)
-        }
-        Log.i(TAG, "Purged ${completed.size} completed transfers")
-        return completed.size
     }
 
     /**
@@ -1637,7 +1613,7 @@ class FileTransferRouter @Inject constructor(
     /** р249: как часто повторять просьбу о байтах одного и того же файла. */
     private val MIRROR_ASK_GAP_MS = 60_000L
 
-    private fun deleteOutgoingPreview(transferId: String) {
+    internal fun deleteOutgoingPreview(transferId: String) {
         if (!transferId.matches(Regex("^[0-9a-f]{32}$"))) return
         val directory = File(appContext.noBackupFilesDir, "file_preview/v1")
         for (suffix in listOf(".jpg", ".gif")) {

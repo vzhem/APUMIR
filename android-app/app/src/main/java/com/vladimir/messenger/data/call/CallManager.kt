@@ -151,6 +151,8 @@ class CallManager @Inject constructor(
     private val ringPlayer = CallRingPlayer(appContext)
     @Volatile private var videoWanted = false
     private var videoSeqIndex = 0L
+    /** Адаптация нашего видео по потерям у собеседника (п. V): он шлёт fbk, мы убавляем кадры/качество. */
+    val videoAdaptation = CallVideoAdaptation { permille -> machine?.callId?.let { id -> sendLinkControl(CallWire.buildFeedback(id, permille)) } }
     private var sendVideoCrypto: CallMediaCrypto? = null
     private var recvVideoCrypto: CallMediaCrypto? = null
     private var tickJob: Job? = null
@@ -229,6 +231,7 @@ class CallManager @Inject constructor(
             }
             // Пробы ходят только по UDP; с durable-пути — мусор.
             is CallWire.Packet.Probe -> Unit
+            is CallWire.Packet.Feedback -> if (matchesCall(packet.callId)) videoAdaptation.onRemoteFeedback(packet.lossPermille)
             is CallWire.Packet.MediaFlag -> synchronized(this) {
                 if (matchesCall(packet.callId)) {
                     applyVideoFlag(packet.video, packet.screen)
@@ -254,6 +257,7 @@ class CallManager @Inject constructor(
     private suspend fun onOfferPacket(senderId: String, offer: CallWire.Packet.Offer) {
         val now = nowMs()
         // Живой звонок: просроченный offer из relay-очереди = пропущенный, не зажигаем.
+        if (com.vladimir.messenger.data.block.BlocklistStore.isBlocked(appContext, senderId)) return // чёрный список: offer гасим молча, звонка не было
         if (now - offer.tsMs > CallWire.OFFER_FRESH_MS) {
             Log.i(TAG, "stale offer ignored (missed call) from $senderId")
             return
@@ -261,9 +265,8 @@ class CallManager @Inject constructor(
         var ringResend = false
         synchronized(this) {
             val current = machine
-            // ДУБЛЬ offer ТЕКУЩЕГО звонка (ретрай звонящего каждые 3 с или повтор
-            // из relay): никогда не «занято» — это ОН и есть. Если ещё звоним —
-            // шлём ring повторно, в остальных фазах молча глотаем.
+            // ДУБЛЬ offer ТЕКУЩЕГО звонка (ретрай каждые 3 с или повтор из relay): никогда не «занято».
+            // Если ещё звоним — шлём ring повторно, в остальных фазах молча глотаем.
             if (current != null && current.callId == offer.callId) {
                 if (!current.outgoing && current.phase == CallStateMachine.Phase.INCOMING) {
                     ringResend = true
@@ -482,13 +485,10 @@ class CallManager @Inject constructor(
     private fun sendLinkControl(text: String): Boolean {
         val link = brokerLink
         val udp = udpChannel
-        val viaLink = link != null && link.isOpen()
-        val viaUdp = udp != null && udp.isOpen()
+        val viaLink = link != null && link.isOpen(); val viaUdp = udp != null && udp.isOpen()
         if (!viaLink && !viaUdp) return false
         val packet = buildLinkControl(text) ?: return false
-        var sent = false
-        if (viaUdp) sent = udp!!.send(packet)
-        if (viaLink) sent = link!!.send(packet) || sent
+        var sent = false; if (viaUdp) sent = udp!!.send(packet); if (viaLink) sent = link!!.send(packet) || sent
         return sent
     }
 
@@ -537,6 +537,7 @@ class CallManager @Inject constructor(
                     is CallWire.Packet.Reject -> feedMachine { it.onReject(signal.reason, nowMs()) }
                     is CallWire.Packet.Bye -> feedMachine { it.onBye(signal.reason, nowMs()) }
                     is CallWire.Packet.MediaFlag -> applyVideoFlag(signal.video, signal.screen)
+                    is CallWire.Packet.Feedback -> videoAdaptation.onRemoteFeedback(signal.lossPermille)
                     else -> Unit
                 }
             }
@@ -574,6 +575,7 @@ class CallManager @Inject constructor(
         is CallWire.Packet.Candidates -> signal.callId
         is CallWire.Packet.Probe -> signal.callId
         is CallWire.Packet.MediaFlag -> signal.callId
+        is CallWire.Packet.Feedback -> signal.callId
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -704,6 +706,7 @@ class CallManager @Inject constructor(
         val now = nowMs()
         // Ранг (CallRankGate, есть и deep link). Входящие не ограничены.
         if (rejectByRank(peerId, peerName, video)) return
+        if (com.vladimir.messenger.data.block.BlocklistStore.isBlocked(appContext, peerId)) return // чёрный список: исходящий не начинаем
         synchronized(this) {
             val current = machine
             if (current != null && current.phase != CallStateMachine.Phase.IDLE &&
@@ -1102,14 +1105,11 @@ class CallManager @Inject constructor(
         }
     }
 
-    /**
-     * Прямой QUIC с рубильником: пока он мёртв, каждая попытка стоит до 5 с
-     * блокировки потока (приёмка 2026-09-01 22:23: весь вечер QUIC не поднялся,
-     * сигналы плелись 8-25 с). После 2 промахов подряд — 45 с шлём только по
-     * брокерному крюку, затем пробуем QUIC снова.
-     */
+    /** Рубильники медиа: QUIC (попытка = до 5 с блока) и MQTT-фолбэк голоса
+     *  (новая сессия на пачку). После 2 промахов — пауза 45 с / 5 с. */
     private var quicFailStreak = 0
     @Volatile private var quicOpenUntilMs = 0L
+    private val mqttAudioBreaker = CallMqttAudioBreaker()
 
     private fun sendQuic(peerId: String, payload: String): Boolean {
         if (nowMs() < quicOpenUntilMs) return false
@@ -1385,18 +1385,17 @@ class CallManager @Inject constructor(
                 }
                 val text = runCatching { CallWire.buildAudioBatch(current.callId, batch, codec) }
                     .getOrNull() ?: continue
-                // Через sendMessageMqtt строка уходит КАК ЕСТЬ, а приёмник ядра
-                // режет её на четыре поля sender|messageId|chatId|text. Голый
-                // APUCALL1|ab|… у собеседника разбирался как сообщение от узла
-                // «APUCALL1» с обрывком пакета вместо текста - так рождался
-                // контакт-призрак «Contact APUCALL1» (владелец, 2026-09-13), а
-                // голос по этому пути не доходил вовсе. Конверт - как у прямого
-                // QUIC (send_direct_payload): свой узел, детерминированный id,
-                // область «direct». Кадры уже под медиа-ключом, доп. печать не нужна.
+                // Конверт обязателен (голый APUCALL1|… рождал контакт-призрака,
+                // 2026-09-13): приёмник ядра режет sender|messageId|chatId|text.
+                // Свои узел, детерминированный id, область «direct»; печать не
+                // нужна — кадры уже под медиа-ключом.
                 val myId = RustBridge.nodeId()?.takeIf { it.startsWith("pk_") } ?: continue
                 val wire = myId + "|" + CallWire.audioBatchMessageId(current.callId, batch.first().seq) +
                     "|" + TEXT_FALLBACK_SCOPE + "|" + text
-                runCatching { RustBridge.sendMessageMqtt(current.peerId, wire) }
+                if (mqttAudioBreaker.allows(nowMs())) {
+                    val ok = runCatching { RustBridge.sendMessageMqtt(current.peerId, wire) }.getOrDefault(false)
+                    mqttAudioBreaker.onResult(ok, nowMs())
+                }
             }
         }
     }
@@ -1813,6 +1812,7 @@ class CallManager @Inject constructor(
         if (!isFreshCallMediaSequence(seq, lastVideoSeq + 1, emptySet())) return false
         val crypto = recvVideoCrypto ?: return false
         val plain = crypto.decrypt(seq, cipher) ?: return false
+        videoAdaptation.onRemoteVideoSeq(seq, nowMs())
         lastVideoSeq = seq
         _remoteVideo.value = plain
         return true

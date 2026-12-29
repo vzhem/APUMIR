@@ -22,14 +22,23 @@ object Ipv6Feature {
 
     /**
      * Использовать ли IPv6 в транспорте вообще (кандидаты, STUN, mDNS, привязка
-     * сокетов, DNS). Временно выключено решением владельца 2026-12-22:
-     * «ipv6 нужно везде временно убрать, так как не пользуемся совсем».
+     * сокетов, DNS).
      *
-     * Тот же принцип «выключатель, а не удаление кода»: ядро (`set_ipv6_enabled`),
-     * сбор адресов звонков и файлов, dual-stack сокеты остаются на месте и
-     * возвращаются одним значением.
+     * История: выключено решением владельца 2026-12-22 («временно убрать, так
+     * как не пользуемся совсем»), включено обратно 2026-12-27 после анализа
+     * применительно к России: все четыре мобильных оператора держат абонентов
+     * за CGNAT по IPv4, но у заметной части SIM есть глобальный IPv6
+     * (Google меряет ~30% пользователей RU через v6; APN у МТС/Т2 нередко
+     * IPv4v6 dual-stack) — а с глобальным v6 прямой канал заводится без NAT
+     * там, где по IPv4 он невозможен в принципе. Условие владельца «чтобы не
+     * дёргалось» обеспечено в ядре: v6-цели пробуются, только когда у телефона
+     * есть глобальный IPv6 (`dual_stack::is_global_ipv6` — ULA/link-local
+     * дорогу не открывают), а мёртвый UDP по-прежнему давит публичные пробы
+     * (STUN+PEX suppression, задача 38). Человеческий opt-out остаётся:
+     * настройка `network_ipv6_enabled` (по умолчанию включено) в
+     * [com.vladimir.messenger.data.swarm.NetworkPathSettings].
      */
-    const val TRANSPORT_ENABLED: Boolean = false
+    const val TRANSPORT_ENABLED: Boolean = true
 
     /** Only controls the direct-transport switch in the network dialog; it does not change IPv6 routing. */
     const val SHOW_DIRECT_TRANSPORT_SWITCH: Boolean = false

@@ -119,7 +119,7 @@ fun GroupAdminScreen(
             (it in listOf(AdminTab.Requests, AdminTab.Invites) && !uiState.canManageInvites) || (it == AdminTab.Permissions && !uiState.canChangeInfo)
         }
     } else {
-        listOf(AdminTab.Overview, AdminTab.Members)
+        listOf(AdminTab.Overview, AdminTab.Members, AdminTab.Media, AdminTab.Files)
     }
     var tab by remember { mutableStateOf(AdminTab.Overview) }
     // Права могли измениться (сняли администратора) - уходим на доступную вкладку.
@@ -274,6 +274,8 @@ fun GroupAdminScreen(
                     lastResyncLabel = uiState.lastResyncLabel,
                 )
 
+                AdminTab.Media -> GroupSharedMediaTab()
+                AdminTab.Files -> GroupSharedFilesTab()
                 AdminTab.Requests -> RequestsTab(requests = uiState.requests, onDecide = viewModel::decideRequest)
 
                 AdminTab.Invites -> InvitesTab(

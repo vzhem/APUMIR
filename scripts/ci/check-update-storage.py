@@ -52,7 +52,7 @@ class UpdateStorageContract(unittest.TestCase):
         self.assertIn("updateStorageMaintenance().cleanup()", worker)
         self.assertIn("updateStorage.cleanup()", vm)
         self.assertIn("updateStorage.report()", vm)
-        self.assertIn("FileTransferSettingsCards(viewModel)", read("ui/screens/settings/SettingsScreen.kt"))
+        self.assertIn("FileTransferSettingsCards(viewModel, onOpenMediaLibrary)", read("ui/screens/settings/SettingsScreen.kt"))
         self.assertIn("viewModel.refreshUpdateStorage()", cards)
         self.assertIn("viewModel::onCleanUpdateStorage", cards)
 

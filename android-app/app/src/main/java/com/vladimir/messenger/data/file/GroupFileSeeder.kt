@@ -55,6 +55,11 @@ class GroupFileSeeder(
      * забанен). Спрашивается, когда плечо поднимается не по просьбе роя (он
      * проверяет сам), а по подтверждению или инвентарю после перезапуска.
      */
+    /**
+     * Вечный режим владельца: просроченная строка всё ещё раздаёт общую копию
+     * (данные на телефоне живут, пока владелец сам не удалит).
+     */
+    private val keepCompletedForever: () -> Boolean = { false },
     private val mayServe: suspend (row: FileTransferEntity, requester: String) -> Boolean = { _, _ -> true },
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
@@ -115,7 +120,8 @@ class GroupFileSeeder(
     suspend fun canSeed(transfer: FileTransferEntity, keyReady: (String) -> Boolean): Boolean {
         val seedRow = (transfer.direction == "OUTGOING" && transfer.state == "SEEDING") ||
             (transfer.direction == "INCOMING" && transfer.state == "COMPLETE")
-        if (!seedRow || transfer.expiresAtMs <= nowMs()) return false
+        if (!seedRow) return false
+        if (transfer.expiresAtMs <= nowMs() && !keepCompletedForever()) return false
         val manifest = runCatching { chunkStore.readManifest(transfer.transferId) }.getOrNull() ?: return false
         if (!isGroupManifest(manifest)) return false
         if (!keyReady(transfer.transferId)) return false

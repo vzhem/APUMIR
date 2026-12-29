@@ -33,6 +33,9 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
     /** Привязка профиля к физическому устройству и автоотзыв дублей после переустановки. */
     @javax.inject.Inject lateinit var deviceIdentities:
         com.vladimir.messenger.data.security.DeviceIdentityCoordinator
+    /** Записи о завершённых звонках в личных чатах (кто звонил, длительность, пропущенные). */
+    @javax.inject.Inject lateinit var callHistory:
+        com.vladimir.messenger.data.call.CallHistoryRecorder
 
     /**
      * Задачи WorkManager идут через обёртку, которая называет каждый запуск.
@@ -92,6 +95,8 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         com.vladimir.messenger.data.diagnostics.ThermalCpuDiagnostics.setForeground(false)
         super.onCreate()
         com.vladimir.messenger.data.swarm.ServerMode.init(this)
+        // Чёрный список — до службы: отсечения на приёме сообщений читают его с первых минут.
+        com.vladimir.messenger.data.block.BlocklistStore.init(this)
         ApplicationStartupDiagnostics.progress.advance(ApplicationStartupProgress.Phase.PREPARING)
         // Политика пути доставки и kill-switch IPv6 — ДО старта службы: ядро
         // применяет запомненное в момент привязки сокетов, а не после первого
@@ -115,6 +120,8 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         avatarVideos.start()
         // Якорь физического устройства и синхронизация подсказки профиля в APU_VAULT.
         deviceIdentities.start()
+        // История звонков: наблюдатель завершённых звонков пишет записи в личные чаты.
+        callHistory.start()
         // Отклики на истории (значки и комментарии) живут своим снимком и
         // поднимаются вместе с лентой: до attach книга откликов пуста.
         com.vladimir.messenger.data.story.StoryFeedbackStore.attach(this)
@@ -162,6 +169,16 @@ class MessengerApplication : Application(), coil.ImageLoaderFactory, androidx.wo
         }.onFailure { Log.w("MessengerApp", "same-device identity cleanup skipped", it) }
         ApplicationStartupDiagnostics.progress.advance(ApplicationStartupProgress.Phase.AFTER_CLEANUP)
         com.vladimir.messenger.data.diagnostics.OperationalDiagnostics.install(this)
+        // Сторож главного потока: зависание интерфейса (ANR без падения)
+        // оставляет след со стеком — CrashTrace такое не ловит (диаг 2026-12-28).
+        com.vladimir.messenger.data.diagnostics.MainStallWatchdog.install(this)
+        // Мёртвый провал прошлого процесса (убили/выключили/остановили, а
+        // сторож не поднял): долговечный счётчик для отчёта «Логи».
+        com.vladimir.messenger.data.diagnostics.OperationalDiagnostics.noteSurvivalCheck(
+            com.vladimir.messenger.service.DeliveryAssurance.lastAliveMs(this),
+            com.vladimir.messenger.service.DeliveryAssurance.plannedStopMs(this),
+            System.currentTimeMillis(),
+        )
         com.vladimir.messenger.data.diagnostics.RuntimeDiagnostics.install(this)
         // След последнего падения: рано, чтобы поймать падение любого экрана.
         com.vladimir.messenger.data.diagnostics.CrashTrace.install(this)

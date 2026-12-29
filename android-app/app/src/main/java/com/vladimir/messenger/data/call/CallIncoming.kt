@@ -8,6 +8,9 @@ import android.util.Log
 import com.vladimir.messenger.MainActivity
 import com.vladimir.messenger.ui.navigation.NavCallEntryPoint
 import dagger.hilt.android.EntryPointAccessors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Входящий звонок на спящем и заблокированном телефоне: экран, CallStyle,
@@ -51,12 +54,18 @@ object CallIncoming {
 class IncomingCallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != CallIncoming.ACTION_DECLINE) return
-        runCatching {
-            EntryPointAccessors.fromApplication(
-                context.applicationContext,
-                NavCallEntryPoint::class.java,
-            ).callManager().hangupOrReject()
-        }.onFailure { Log.w("CallIncoming", "decline: ${it.message}") }
+        // onReceive — главный поток с лимитом ~10 с: остановка медиа внутри
+        // hangupOrReject (AudioRecord/AudioTrack, Binder) там не место
+        // (диаг 2026-12-28). Менеджер глобален и переживёт этот receiver.
+        val app = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                EntryPointAccessors.fromApplication(
+                    app,
+                    NavCallEntryPoint::class.java,
+                ).callManager().hangupOrReject()
+            }.onFailure { Log.w("CallIncoming", "decline: ${it.message}") }
+        }
     }
 }
 

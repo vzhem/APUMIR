@@ -9,7 +9,6 @@ import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.R
 import androidx.compose.ui.platform.LocalContext
 import com.vladimir.messenger.ui.components.ApuBubbleField
-import com.vladimir.messenger.ui.components.GroupVoiceMessageControls
 import com.vladimir.messenger.ui.components.rememberVoiceRecorder
 import com.vladimir.messenger.ui.components.ApuNotificationBadge
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
@@ -64,8 +63,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Close
@@ -266,9 +263,6 @@ fun GroupChatScreen(
     // Фото из группы: снять камерой или взять из галереи, поправить и подписать —
     // то же, что в личном чате (владелец 2026-12-24: «Нужно сделать и в группах»).
     val photoAttach = com.vladimir.messenger.ui.components.rememberChatPhotoAttach(viewModel::onFileSelected)
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { picked -> if (!photoAttach.openEditorIfImage(picked)) viewModel.onFileSelected(picked) }
-    }
 
     // «Поделиться координатами»: фикс ждёт подтверждения в диалоге.
     var locationFix by remember {
@@ -472,7 +466,7 @@ fun GroupChatScreen(
     }
     // Голосовое сообщение: запись и отправка тем же путём, что у файла.
     val voice = rememberVoiceRecorder { uri -> viewModel.onFileSelected(uri) }
-    var showVoiceMenu by remember { mutableStateOf(false) }
+    // (Меню голосовой записи убрано в задаче 53: запись идёт тапом, как в личном чате.)
     var showVoiceEffectPicker by remember { mutableStateOf(false) }
     var showSendOptions by remember { mutableStateOf(false) }
     val storeContext = LocalContext.current
@@ -1123,6 +1117,7 @@ fun GroupChatScreen(
                             onShare = { f -> viewModel.shareFile(f, card.displayName, card.mediaType) },
                             onFavorite = { viewModel.saveFileToFavorites(it) },
                             servedCount = uiState.servedFiles[GroupFileMarker.key(uiState.groupId, card.sha256)] ?: 0,
+                            previewThumbFor = { sha, tr -> viewModel.previewThumbFor(sha, tr) },
                         )
                     }
                     // Раунд 166: стикер маленький - получатель ТИХО просит
@@ -1382,11 +1377,14 @@ fun GroupChatScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                     }
-                    if (inputFocused) {
+                    // Без топиков поле ввода никто не фокусирует за пользователя:
+                    // лента открывается сразу, и тулбар с микрофоном был
+                    // физически недоступен (владелец 2026-12-26, группа без тем).
+                    if (inputFocused || !hasTopics) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = {
-                                    if (uiState.canAttach) filePicker.launch(arrayOf("*/*")) else viewModel.onAttachLocked()
+                                    if (uiState.canAttach) photoAttach.openMediaPicker() else viewModel.onAttachLocked()
                                 },
                                 enabled = !uiState.isPreparingFile && !uiState.sending,
                                 modifier = Modifier.size(40.dp),
@@ -1401,37 +1399,21 @@ fun GroupChatScreen(
                                     )
                                 }
                             }
-                            com.vladimir.messenger.ui.components.VideoNoteRecordButton(
+                            // Одна кнопка «фото или видео» (задача 55): внутри
+                            // выбор фото (камера) или видео (видеокружок).
+                            com.vladimir.messenger.ui.components.MediaCaptureButton(
+                                onTakePhoto = if (photoAttach.allowed) ({ if (uiState.canAttach) photoAttach.openCamera() else viewModel.onAttachLocked() }) else null,
+                                onRecordVideo = { if (uiState.canAttach) launchVideoNote() else viewModel.onAttachLocked() },
                                 enabled = !uiState.sending && !uiState.isPreparingFile && !voice.recording && !voice.processing && voice.previewUri == null,
                                 available = uiState.canAttach,
-                                onClick = { if (uiState.canAttach) launchVideoNote() else viewModel.onAttachLocked() },
                             )
+                            // Запись голосом — как в личном чате (задача 53):
+                            // один тап запускает, полоса ниже ведёт запись
+                            // (пауза/отмена/отправить/эффект), повторный тап — отправить.
                             IconButton(
-                                onClick = {},
-                                enabled = !uiState.sending && !uiState.isPreparingFile && !voice.processing &&
-                                    voice.previewUri == null,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .pointerInput(uiState.canAttach) {
-                                        detectTapGestures(
-                                            onTap = {
-                                                if (uiState.canAttach) showVoiceMenu = !showVoiceMenu
-                                                else viewModel.onAttachLocked()
-                                            },
-                                            onLongPress = {
-                                                showVoiceMenu = false
-                                                if (uiState.canAttach) voice.startHold()
-                                                else viewModel.onAttachLocked()
-                                            },
-                                            onPress = {
-                                                try {
-                                                    awaitRelease()
-                                                } finally {
-                                                    voice.stopHold()
-                                                }
-                                            },
-                                        )
-                                    },
+                                onClick = { if (uiState.canAttach) voice.toggle() else viewModel.onAttachLocked() },
+                                enabled = !uiState.sending && !uiState.isPreparingFile && !voice.processing,
+                                modifier = Modifier.size(40.dp),
                             ) {
                                 Icon(
                                     Icons.Filled.Mic,
@@ -1538,13 +1520,14 @@ fun GroupChatScreen(
                         placeholder = { Text(stringResource(R.string.group_message_placeholder)) },
                         minLines = 1, maxLines = 6,
                         dictation = true,
-                        onCameraClick = if (photoAttach.allowed) ({ if (uiState.canAttach) photoAttach.openCamera() else viewModel.onAttachLocked() }) else null,
+                        // Камера из поля убрана: фото и видео — одна объединённая
+                        // кнопка в тулбаре выше (задача 55).
+                        onCameraClick = null,
                     )
-                    GroupVoiceMessageControls(
-                        voice, showVoiceMenu,
-                        onMenuDismiss = { showVoiceMenu = false },
-                        onPickEffect = { showVoiceEffectPicker = true },
-                    )
+                    // Та же полоса записи, что в личном чате и канале (задача 53).
+                    if (voice.recording || voice.processing) {
+                        com.vladimir.messenger.ui.components.VoiceRecordBar(voice)
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 val canSend = (uiState.draft.isNotBlank() || uiState.stagedFile != null) &&

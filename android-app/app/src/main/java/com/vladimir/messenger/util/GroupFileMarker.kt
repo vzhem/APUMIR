@@ -70,6 +70,19 @@ object GroupFileMarker {
             info.displayName.trimEnd().endsWith(".webp", ignoreCase = true)
 
     /**
+     * Статичная картинка (jpg/png/bmp/heic): для неё делается долговечная
+     * миниатюра ([com.vladimir.messenger.data.group.GroupFilePreviewStore]),
+     * потому что полная копия умирает по сроку передачи. Гифки/webp/sticker
+     * сюда не входят — им нужна анимация полного файла.
+     */
+    fun isStaticImage(info: Info): Boolean {
+        if (!info.mediaType.startsWith("image/", ignoreCase = true)) return false
+        if (isGif(info) || isSticker(info)) return false
+        val name = info.displayName.trimEnd().lowercase()
+        return listOf(".jpg", ".jpeg", ".png", ".bmp", ".heic", ".heif").any { name.endsWith(it) }
+    }
+
+    /**
      * Раунд 169: это стикер («Стикер.webp» от наших отправителей или любая
      * webp-картинка) - рисуется без пузыря и рамок, анимированной картинкой.
      */

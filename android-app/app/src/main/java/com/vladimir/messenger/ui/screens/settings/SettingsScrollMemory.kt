@@ -97,6 +97,7 @@ class SettingsScrollMemory {
             "Hearts",
             "Updates",
             "Help",
+            "Blocklist",
         )
     }
 }

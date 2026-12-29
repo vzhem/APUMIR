@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -34,6 +35,7 @@ internal fun groupMenuActions(
     onMute: () -> Unit,
     onMarkRead: () -> Unit,
     onLeaveOrDelete: () -> Unit,
+    onMediaLibrary: () -> Unit = {},
 ): List<BubbleMenuAction> = buildList {
     add(
         BubbleMenuAction(
@@ -66,6 +68,13 @@ internal fun groupMenuActions(
             )
         )
     }
+    add(
+        BubbleMenuAction(
+            title = context.getString(R.string.menu_group_media),
+            icon = Icons.Filled.FolderOpen,
+            onClick = onMediaLibrary,
+        )
+    )
     add(
         BubbleMenuAction(
             title = context.getString(R.string.menu_mark_read),

@@ -83,6 +83,7 @@ fun ChatDetailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val peerContactActions: PeerContactActionsViewModel = hiltViewModel()
     val peerContactIds by peerContactActions.contactIds.collectAsStateWithLifecycle()
+    val peerBlocked = contactId.isNotBlank() && contactId in com.vladimir.messenger.data.block.BlocklistStore.blockedIds.collectAsStateWithLifecycle().value // чёрный список: плашка вместо ввода, звонки в шапке выключены
     var wallpaperPulse by remember(chatId) { mutableIntStateOf(0) }; val recentIds = com.vladimir.messenger.ui.components.rememberRecentMessageIds(chatId, remember(uiState.messages) { uiState.messages.takeLast(20).map { it.id } }, com.vladimir.messenger.ui.motion.animationPreferences().sendAppearance, !uiState.isLoading && uiState.historyError == null)
     val deleteEffect = com.vladimir.messenger.ui.components.rememberMessageDeleteEffect(chatId); com.vladimir.messenger.ui.components.TrackOpenChat(chatId)  // этот чат читают: плашку не мигать
     var showWallpaper by remember { mutableStateOf(false) }; var showCommunityInvite by remember(chatId) { mutableStateOf(false) }
@@ -245,7 +246,7 @@ fun ChatDetailScreen(
         )
     }
     // Фото из чата: снять камерой или взять из галереи, поправить, подписать.
-    val photoAttach = com.vladimir.messenger.ui.components.rememberChatPhotoAttach(viewModel::onFileSelected)
+    val photoAttach = com.vladimir.messenger.ui.components.rememberChatPhotoAttach(onReady = viewModel::onFileSelected, onReadyBatch = viewModel::onFilesSelected)
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -289,6 +290,7 @@ fun ChatDetailScreen(
     // Карточка собеседника: открывается тапом по имени в шапке.
     var showPeerProfile by remember { mutableStateOf(false) }
     var showNotificationMuteDialog by remember { mutableStateOf(false) }
+    var confirmBlockPeer by remember { mutableStateOf(false) } // чёрный список: подтверждение блокировки из меню чата (не нашлась владельцем в v648 — кнопки не было в этом меню)
 
     DirectPeerProfileDialogs(
         visible = showPeerProfile,
@@ -311,6 +313,10 @@ fun ChatDetailScreen(
             messageSelection.clear()
         },
     )
+    // Чёрный список: блокировка из меню чата — с подтверждением, как в профиле.
+    BlockPeerConfirmDialog(visible = confirmBlockPeer, onDismiss = { confirmBlockPeer = false }, onConfirm = {
+        com.vladimir.messenger.data.block.BlocklistStore.block(context, contactId, contactName); confirmBlockPeer = false
+    })
 
     // Подложка на весь экран, в том числе под верхней панелью.
     Box(
@@ -384,9 +390,9 @@ fun ChatDetailScreen(
                     ApuAction(title = stringResource(R.string.action_search), icon = Icons.Default.Search,
                         onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" }),
                     ApuAction(title = stringResource(R.string.menu_call), icon = Icons.Default.Call,
-                        enabled = canCall && uiState.canCall, onClick = { onCallClick(contactId, contactName) }),
+                        enabled = canCall && uiState.canCall && !peerBlocked, onClick = { onCallClick(contactId, contactName) }),
                     ApuAction(title = stringResource(R.string.menu_video_call), icon = Icons.Default.Videocam,
-                        enabled = canCall && uiState.canVideoCall, onClick = { onVideoCallClick(contactId, contactName) }),
+                        enabled = canCall && uiState.canVideoCall && !peerBlocked, onClick = { onVideoCallClick(contactId, contactName) }),
                     if (contactId.isNotBlank() && !uiState.isSelfChat) ApuAction(title = stringResource(R.string.contacts_invite_to_group_or_channel), icon = Icons.Default.GroupAdd, onClick = { showCommunityInvite = true }) else null, if (contactId.isNotBlank()) ApuAction(title = stringResource(R.string.chat_rename),
                         icon = Icons.Default.Edit, onClick = { onRenameClick(contactId, contactName) }) else null,
                     ApuAction(title = stringResource(R.string.conversation_wallpaper), icon = Icons.Default.Wallpaper,
@@ -408,12 +414,17 @@ fun ChatDetailScreen(
                     ApuAction(title = stringResource(if (notificationsMuted) R.string.chat_change_mute else R.string.menu_mute),
                         icon = if (notificationsMuted) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
                         onClick = { showNotificationMuteDialog = true }),
+                    // Чёрный список в меню чата: разблокировка — сразу, блокировка — через подтверждение выше.
+                    if (contactId.isNotBlank() && !uiState.isSelfChat) ApuAction(title = stringResource(if (peerBlocked) R.string.blocklist_unblock else R.string.blocklist_block), icon = Icons.Default.Block, destructive = !peerBlocked,
+                        onClick = { if (peerBlocked) com.vladimir.messenger.data.block.BlocklistStore.unblock(context, contactId) else confirmBlockPeer = true }) else null,
                 ),
             )
             }
         },
         bottomBar = {
-            if (selectedMessageIds.isNotEmpty()) {
+            if (peerBlocked && selectedMessageIds.isEmpty()) {
+                BlockedComposerNotice(contactId = contactId)
+            } else if (selectedMessageIds.isNotEmpty()) {
                 Spacer(Modifier.height(0.dp))
             } else {
             // р252: кнопка опроса — одна и та же для открытого и закрытого ранга.
@@ -467,7 +478,7 @@ fun ChatDetailScreen(
                 onCameraClick = if (photoAttach.allowed) ({ if (uiState.canSendAttachments) photoAttach.openCamera() else viewModel.onAttachmentsLocked() }) else null,
                 onAttach     = {
                     if (uiState.canSendAttachments) {
-                        filePicker.launch(arrayOf("*/*"))
+                        photoAttach.openMediaPicker(multiSelect = true)
                     } else {
                         viewModel.onAttachmentsLocked()
                     }
@@ -563,38 +574,20 @@ fun ChatDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    val filteredRows = rememberFilteredChatRows(chatId, chatRows, searchQuery, textColorRevision); val shownRows = filteredRows.rows
-                    val visiblePinned = remember(uiState.pinned, textColorRevision) {
-                        uiState.pinned.filter {
-                            com.vladimir.messenger.data.textcolor.TextColorSettingsStore
-                                .allowsMessage(storeContext, it.textColor)
-                        }
-                    }
+                    val filteredRows = rememberFilteredChatRows(chatId, chatRows, searchQuery, textColorRevision); val shownRows = filteredRows.rows; val albumPlan = remember(shownRows, uiState.reactions, selectedMessageIds.isNotEmpty()) { chatAlbumPlan(shownRows, uiState.reactions.filterValues { it.isNotEmpty() }.keys, allow = selectedMessageIds.isEmpty()) }
+                    val visiblePinned = remember(uiState.pinned, textColorRevision) { uiState.pinned.filter { com.vladimir.messenger.data.textcolor.TextColorSettingsStore.allowsMessage(storeContext, it.textColor) } }
                     if (visiblePinned.isNotEmpty()) {
                         val feedScope = androidx.compose.runtime.rememberCoroutineScope()
                         ApuBubbleCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Icon(
-                                        androidx.compose.material.icons.Icons.Filled.PushPin,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                    Icon(androidx.compose.material.icons.Icons.Filled.PushPin, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        stringResource(R.string.pinned_count, visiblePinned.size, com.vladimir.messenger.data.local.MessagePinPolicy.MAX_PINNED_PER_SCOPE),
-                                        fontWeight = FontWeight.Medium,
-                                    )
+                                    Text(stringResource(R.string.pinned_count, visiblePinned.size, com.vladimir.messenger.data.local.MessagePinPolicy.MAX_PINNED_PER_SCOPE), fontWeight = FontWeight.Medium)
                                 }
                                 visiblePinned.forEach { m ->
                                     val pinnedIndex = shownRows.indexOfFirst { it.message?.id == m.id }
-                                    val rowModifier = if (filteredRows.current && pinnedIndex >= 0) {
-                                        Modifier.fillMaxWidth().clickable {
-                                            feedScope.launch { listState.scrollToItemWithMotion(pinnedIndex) }
-                                        }
-                                    } else {
-                                        Modifier.fillMaxWidth()
-                                    }
+                                    val rowModifier = if (filteredRows.current && pinnedIndex >= 0) Modifier.fillMaxWidth().clickable { feedScope.launch { listState.scrollToItemWithMotion(pinnedIndex) } } else Modifier.fillMaxWidth()
                                     Row(
                                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                         modifier = rowModifier,
@@ -657,6 +650,20 @@ fun ChatDetailScreen(
                                         },
                                     )
                                 }
+                                val albumRun = albumPlan.starts[index]
+                                if (albumRun != null) {
+                                    com.vladimir.messenger.ui.components.ChatMediaAlbumBubble(
+                                        items = albumRun.mapNotNull { memberIndex ->
+                                            val memberRow = shownRows[memberIndex]
+                                            val memberTransfer = memberRow.transfer ?: return@mapNotNull null
+                                            com.vladimir.messenger.ui.components.ChatAlbumMediaItem(memberTransfer, viewModel.previewFileFor(memberTransfer), memberRow.message?.id ?: memberTransfer.messageId)
+                                        },
+                                        isFromMe = transfer.direction == "OUTGOING",
+                                        selectionMode = selectedMessageIds.isNotEmpty(),
+                                        onToggleItem = { messageId -> messageSelection.toggle(messageId) },
+                                        onSwipeReplyItem = { messageId -> shownRows.firstOrNull { it.message?.id == messageId }?.message?.let { viewModel.startReply(it) }; Unit },
+                                    )
+                                } else if (index !in albumPlan.members) {
                                 FileTransferBubble(
                                     transfer = transfer,
                                     isFromMe = transfer.direction == "OUTGOING",
@@ -698,6 +705,7 @@ fun ChatDetailScreen(
                                             )
                                     }?.let { { viewModel.retryFileTransfer(transfer.messageId) } },
                                 )
+                                }
                                 // Реакции файла/гифки - той же строкой под пузырём,
                                 // что и у текстовых сообщений.
                                 row.message?.let { message ->
@@ -755,6 +763,7 @@ fun ChatDetailScreen(
                                 val fwdLocal = remember(message.id, fwdFile?.sha256) {
                                     fwdFile?.let { viewModel.localSwarmFile(it.sha256) }
                                 }
+                                val callLog = remember(message.id, message.content) { com.vladimir.messenger.data.call.CallLogMarker.parse(message.content) }
                                 when {
                                     fwdFile != null -> {
                                         CardForwardHeader()
@@ -811,6 +820,7 @@ fun ChatDetailScreen(
                                         },
                                     )
                                     }
+                                    callLog != null -> com.vladimir.messenger.ui.components.CallLogEntryBubble(entry = callLog, timestampMs = message.timestamp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 2.dp))
                                     else -> MessageBubble(
                                     message = message, bubbleModifier = deleteEffect.bubbleModifier(message.id, if (message.isFromMe) com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOwn else com.vladimir.messenger.ui.theme.LocalMessengerColors.current.messageBubbleOther),
                                     isSelected = activeMessage?.id == message.id,
@@ -887,6 +897,7 @@ fun ChatDetailScreen(
                     val previewText = remember(message.id) {
                         val stripped = com.vladimir.messenger.util.ForwardMarker.stripHeader(com.vladimir.messenger.util.QuietMessage.strip(message.content))
                         when {
+                            com.vladimir.messenger.data.call.CallLogMarker.parse(stripped) != null -> com.vladimir.messenger.util.ChatPreviews.human(stripped) ?: stripped
                             com.vladimir.messenger.data.gif.GifLibrary.isGifRef(stripped) -> context.getString(R.string.cd_gif)
                             else -> com.vladimir.messenger.util.GroupFileMarker.parse(stripped)
                                 ?.let { com.vladimir.messenger.util.GroupFileMarker.caption(it) }
@@ -1096,28 +1107,10 @@ fun ChatDetailScreen(
         )
     }
 
-    // Подтверждение удаления у всех, включая прочитанные сообщения.
-    // Для недоступного собеседника запрос сохраняется и повторяется.
-    deleteForAllTarget?.let { target ->
-        ApuSettingsDialog(
-            onDismissRequest = { deleteForAllTarget = null },
-            title = { Text(stringResource(R.string.chat_delete_for_all_title)) },
-            text = { Text(stringResource(R.string.chat_delete_for_all_text)) },
-            confirmButton = {
-                ApuTextAction(
-                    label = stringResource(R.string.action_delete),
-                    onClick = {
-                    deleteForAllTarget = null
-                    viewModel.deleteMessageForAll(target.id); deleteEffect.play(target.id)
-                },
-                    danger = true,
-                )
-            },
-            dismissButton = {
-                ApuTextAction(label = stringResource(R.string.action_cancel), onClick = { deleteForAllTarget = null })
-            },
-        )
-    }
+    // Подтверждение удаления у всех, включая прочитанные сообщения (диалог — в DirectMessageSelectionDeleteDialog.kt).
+    DeleteForAllConfirmDialog(target = deleteForAllTarget, onDismiss = { deleteForAllTarget = null }, onConfirm = { target ->
+        deleteForAllTarget = null; viewModel.deleteMessageForAll(target.id); deleteEffect.play(target.id)
+    })
 
     selectTextOf?.let { body ->
         com.vladimir.messenger.ui.components.SelectTextDialog(

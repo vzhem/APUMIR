@@ -17,9 +17,11 @@ package com.vladimir.messenger.ui.components
 // может ещё не существовать, и метке не из чего было бы считать середину.
 // =============================================================================
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -58,7 +60,10 @@ import androidx.compose.ui.unit.dp
  * @param offsetFraction смещение листалки от текущей страницы (-1..1).
  * @param onSelect тап по вкладке.
  * @param badges счётчики для вкладок (0 = не показывать). Размер = titles.size.
+ * @param onLongPressTab долгое нажатие по вкладке; null — у вкладок нет
+ *   долгого нажатия (поведение прежнее, только тап).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ApuTabBar(
     titles: List<String>,
@@ -67,6 +72,7 @@ fun ApuTabBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     badges: List<Int> = emptyList(),
+    onLongPressTab: ((Int) -> Unit)? = null,
 ) {
     if (titles.isEmpty()) return
 
@@ -155,7 +161,16 @@ fun ApuTabBar(
                             }
                             .height(34.dp)
                             .clip(RoundedCornerShape(17.dp))
-                            .clickable { onSelect(index) }
+                            .then(
+                                if (onLongPressTab != null) {
+                                    Modifier.combinedClickable(
+                                        onClick = { onSelect(index) },
+                                        onLongClick = { onLongPressTab(index) },
+                                    )
+                                } else {
+                                    Modifier.clickable { onSelect(index) }
+                                }
+                            )
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
                     ) {

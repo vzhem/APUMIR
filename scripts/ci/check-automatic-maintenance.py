@@ -75,12 +75,22 @@ class AutomaticMaintenanceContracts(unittest.TestCase):
 
     def test_file_cleanup_is_fail_closed_and_coordinates_with_receiver_sender(self):
         router = (APP / "data/file/FileTransferRouter.kt").read_text()
-        section = router[router.index("suspend fun purgeExpiredTransfers("):router.index("suspend fun cancelStalledOutgoing")]
+        # Ручная уборка переехала в TransferCleanup.kt (потолок god-файла, задача 35):
+        # секция уборки теперь кончается документацией следующего метода роутера.
+        section = router[router.index("suspend fun purgeExpiredTransfers("):router.index("Куски отданной передачи больше не нужны")]
         self.assertIn("outgoingTransferMutex.tryLock()", section)
         self.assertIn("receiver.tryMaintenance", section)
         self.assertIn("catch (_: Exception) { continue }", section)
         self.assertIn("isOldOrphan", section)
         self.assertNotIn("getTransfer(transferId) }.getOrNull()", section)
+        # Вечное хранение владельца (2026-12-27): уборка просроченного обязана
+        # читать настройку и в её вечном режиме не трогать завершённые копии.
+        self.assertIn("keepCompletedForever", section)
+        cleanup = (APP / "data/file/TransferCleanup.kt").read_text()
+        self.assertIn("fun FileTransferRouter.cancelStalledOutgoing", cleanup)
+        self.assertIn("fun FileTransferRouter.purgeCompletedTransfers", cleanup)
+        self.assertIn("fun FileTransferRouter.deleteCompletedTransfer", cleanup)
+        self.assertIn("outgoingTransferMutex.lock()", cleanup)
         worker = (APP / "worker/MaintenanceWorker.kt").read_text()
         self.assertIn("purgeExpiredTransfers()", worker)
         self.assertNotIn("pumpOutgoing", worker)

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -88,6 +90,7 @@ fun CallScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val remoteVideo by viewModel.remoteVideo.collectAsStateWithLifecycle()
     val captionLines by viewModel.captionLines.collectAsStateWithLifecycle()
+    val videoAdaptation by viewModel.videoAdaptationState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // Микрофон: запрос со входом на экран; «Принять» без разрешения — сначала запрос.
@@ -180,6 +183,7 @@ fun CallScreen(
     val screenCapturer = remember {
         ScreenShareCapturer(context.applicationContext) { viewModel.sendVideoFrame(it) }
     }
+    LaunchedEffect(videoAdaptation) { screenCapturer.adaptation = videoAdaptation }
     val shareLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
@@ -459,6 +463,7 @@ fun CallScreen(
                         send = mediaLive,
                         front = frontCamera,
                         background = callBackground,
+                        adaptation = videoAdaptation,
                         onJpeg = { viewModel.sendVideoFrame(it) },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -601,24 +606,41 @@ private fun CallButtons(
                 // Эффект голоса здесь выбирается ДО соединения: применится с
                 // первого кадра, когда медиа стартует после ответа.
                 if (state.phase != CallStateMachine.Phase.ENDED) {
-                    if (state.video) CameraCallButton(state, onCamera)
-                    LabeledCallChip(
-                        icon = Icons.Default.GraphicEq,
-                        label = stringResource(
-                            R.string.call_voice_effect,
-                            stringResource(state.voiceEffect.labelRes),
-                        ),
-                        active = state.voiceEffect != com.vladimir.messenger.data.voice.VoiceEffect.ORIGINAL,
-                        onClick = onVoiceEffect,
-                    )
-                    SpeakerCallButton(state, onSpeaker)
-                    if (!state.video) RoundCallButton(
-                        background = MaterialTheme.colorScheme.error,
-                        description = stringResource(R.string.call_cancel),
-                        onClick = onRed,
-                        big = true,
+                    // Ряд «голос + динамик + красная трубка» не влезал в узкий
+                    // экран: длинное имя эффекта голоса выталкивало трубку за
+                    // правый край (виден был лишь её срез). Плашка голоса —
+                    // своей строкой с потолком ширины и обрезкой текста,
+                    // кнопки — фиксированной строкой под ней: трубка на месте
+                    // при любом выбранном голосе.
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Icon(Icons.Default.CallEnd, stringResource(R.string.call_cancel), tint = Color.White)
+                        LabeledCallChip(
+                            icon = Icons.Default.GraphicEq,
+                            label = stringResource(
+                                R.string.call_voice_effect,
+                                stringResource(state.voiceEffect.labelRes),
+                            ),
+                            active = state.voiceEffect != com.vladimir.messenger.data.voice.VoiceEffect.ORIGINAL,
+                            onClick = onVoiceEffect,
+                            modifier = Modifier.widthIn(max = 300.dp),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(32.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (state.video) CameraCallButton(state, onCamera)
+                            SpeakerCallButton(state, onSpeaker)
+                            if (!state.video) RoundCallButton(
+                                background = MaterialTheme.colorScheme.error,
+                                description = stringResource(R.string.call_cancel),
+                                onClick = onRed,
+                                big = true,
+                            ) {
+                                Icon(Icons.Default.CallEnd, stringResource(R.string.call_cancel), tint = Color.White)
+                            }
+                        }
                     }
                 }
             }
@@ -691,9 +713,10 @@ private fun LabeledCallChip(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(
                 if (active) MaterialTheme.colorScheme.primary
@@ -714,6 +737,8 @@ private fun LabeledCallChip(
             label,
             color = if (active) MaterialTheme.colorScheme.onPrimary else ApuBubbleMutedColor,
             style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

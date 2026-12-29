@@ -151,6 +151,18 @@ sealed class Screen(val route: String) {
     // Избранное - личное хранилище абонента
     data object Saved : Screen("saved")
 
+    /**
+     * Медиатека телефона: фото, видео и файлы, уже лежащие на устройстве
+     * (владелец, 2026-12-27). Без groupId — всего приложения, с ним — одной
+     * группы. Ходить по [route] нельзя: там шаблон "{groupId}".
+     */
+    data object MediaLibrary : Screen("media_library?groupId={groupId}") {
+        const val plain: String = "media_library"
+
+        fun createRoute(groupId: String): String =
+            "media_library?groupId=" + java.net.URLEncoder.encode(groupId, "UTF-8")
+    }
+
     // Поделиться профилем
     data object ShareProfile : Screen("share_profile")
 
@@ -713,6 +725,7 @@ fun MessengerNavGraph(
                 onSupportClick = { navController.navigate(Screen.Support.route) },
                 onFeedbackClick = { navController.navigate(Screen.Feedback.route) },
                 onFoldersClick = { navController.navigate(Screen.ChatFolders.route) },
+                onOpenMediaLibrary = { navController.navigate(Screen.MediaLibrary.plain) },
                 onOpenChat = { chatId, contactName, contactId ->
                     navController.navigate(Screen.ChatDetail.createRoute(chatId, contactName, contactId))
                 },
@@ -735,6 +748,7 @@ fun MessengerNavGraph(
                     ApuMainTabBar(ApuTab.Profile, mainTabActions(navController))
                 },
                 showProfile = true,
+                onOpenMediaLibrary = { navController.navigate(Screen.MediaLibrary.plain) },
                 onOpenChat = { chatId, contactName, contactId ->
                     navController.navigate(Screen.ChatDetail.createRoute(chatId, contactName, contactId))
                 },
@@ -785,6 +799,24 @@ fun MessengerNavGraph(
         // ------------------------------------------------------------------
         // MTPROTO ПРОКСИ
         // ------------------------------------------------------------------
+        // ------------------------------------------------------------------
+        // МЕДИАТЕКА ТЕЛЕФОНА
+        // ------------------------------------------------------------------
+        composable(
+            route = Screen.MediaLibrary.route,
+            arguments = listOf(
+                navArgument("groupId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
+        ) {
+            com.vladimir.messenger.ui.screens.library.MediaLibraryScreen(
+                onBackClick = { navController.popBackStack() },
+            )
+        }
+
         // ------------------------------------------------------------------
         // ИЗБРАННОЕ
         // ------------------------------------------------------------------
@@ -851,6 +883,9 @@ fun MessengerNavGraph(
                 onCallContactClick = { cId, cName ->
                     navController.navigate(Screen.Call.createOutgoing(cId, cName))
                 },
+                onVideoCallContactClick = { cId, cName ->
+                    navController.navigate(Screen.Call.createOutgoing(cId, cName, video = true))
+                },
             )
         }
         composable(route = Screen.ShareProfile.route) {
@@ -911,6 +946,9 @@ fun MessengerNavGraph(
                     // собирается только когда до неё дойдут.
                     navController.navigate(Screen.Channel.createRoute(channelId))
                     navController.navigate(Screen.GroupChat.createTopicRoute(channelId, topicId))
+                },
+                onGroupMediaClick = { groupId ->
+                    navController.navigate(Screen.MediaLibrary.createRoute(groupId))
                 },
                 onBackClick = { navController.popBackStack() },
                 onGroupAdminClick = { groupId ->

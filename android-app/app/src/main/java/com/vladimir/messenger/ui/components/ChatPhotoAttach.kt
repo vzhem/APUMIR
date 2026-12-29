@@ -5,10 +5,18 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Icon
@@ -19,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +40,8 @@ import com.vladimir.messenger.data.rank.FeatureRankPolicy
 import com.vladimir.messenger.data.rank.RankCapability
 import com.vladimir.messenger.data.referral.ReferralRankStore
 import com.vladimir.messenger.data.story.StoryPhoto
+import com.vladimir.messenger.data.video.VideoQuality
+import com.vladimir.messenger.data.video.VideoTranscoder
 import com.vladimir.messenger.util.PhotoCaption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -62,11 +73,22 @@ class ChatPhotoAttachState internal constructor() {
     internal var onComposed: ((ComposedPhoto) -> Unit)? = null
     /** Есть ли право на фото: ранг «Круг друзей» и выше. */
     internal var allowed by mutableStateOf(false)
+    /** Идёт подготовка пачки из галереи: пережимаем фото и перекодируем видео. */
+    internal var preparing by mutableStateOf(false)
+    /** Открыта ли телеграм-пикер галереи (ChatMediaPickerSheet). */
+    internal var showMediaPicker by mutableStateOf(false)
+    internal var mediaMultiSelect by mutableStateOf(false)
     internal lateinit var context: Context
 
     /** Снять фото: спросит разрешение на камеру, если его ещё нет. */
     fun openCamera() {
         permissionRequest?.invoke()
+    }
+
+    /** Открыть галерею в телеграм-стиле: выбор кадров кружками с порядком. */
+    fun openMediaPicker(multiSelect: Boolean = false) {
+        mediaMultiSelect = multiSelect
+        showMediaPicker = true
     }
 
     /** Поправить выбранное в галерее фото перед отправкой. */
@@ -173,7 +195,8 @@ fun rememberChatPhotoAttach(onReady: (Uri) -> Unit): ChatPhotoAttachState =
 @Composable
 fun rememberChatPhotoAttach(
     onReady: (Uri) -> Unit,
-    onComposed: ((ComposedPhoto) -> Unit)?,
+    onComposed: ((ComposedPhoto) -> Unit)? = null,
+    onReadyBatch: ((List<Uri>) -> Unit)? = null,
 ): ChatPhotoAttachState {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -213,20 +236,25 @@ fun rememberChatPhotoAttach(
         Toast.makeText(context, context.getString(error), Toast.LENGTH_LONG).show()
     }
 
-    ChatPhotoAttachHost(state) { composed ->
-        val custom = state.onComposed
-        if (custom != null) {
-            custom(composed)
-            return@ChatPhotoAttachHost
-        }
-        scope.launch {
-            val uri = withContext(Dispatchers.IO) {
-                runCatching { outgoingUri(context, composed, state.originalUri) }.getOrNull()
+    ChatPhotoAttachHost(
+        state = state,
+        onReady = { ready(it) },
+        onReadyBatch = onReadyBatch,
+        onComposed = { composed ->
+            val custom = state.onComposed
+            if (custom != null) {
+                custom(composed)
+            } else {
+                scope.launch {
+                    val uri = withContext(Dispatchers.IO) {
+                        runCatching { outgoingUri(context, composed, state.originalUri) }.getOrNull()
+                    }
+                    state.originalUri = null
+                    if (uri != null) ready(uri) else state.errorRes = R.string.chat_photo_failed
+                }
             }
-            state.originalUri = null
-            if (uri != null) ready(uri) else state.errorRes = R.string.chat_photo_failed
-        }
-    }
+        },
+    )
     return state
 }
 
@@ -266,9 +294,71 @@ private fun originalBytesIfSmallEnough(context: Context, uri: Uri): ByteArray? {
 
 /** Камера и редактор фото: рисуются поверх экрана, когда их открыли. */
 @Composable
-private fun ChatPhotoAttachHost(state: ChatPhotoAttachState, onComposed: (ComposedPhoto) -> Unit) {
+private fun ChatPhotoAttachHost(
+    state: ChatPhotoAttachState,
+    onReady: (Uri) -> Unit,
+    onReadyBatch: ((List<Uri>) -> Unit)?,
+    onComposed: (ComposedPhoto) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    // Запасной путь пикера без разрешения на медиа: обычный системный выбор.
+    // Картинка — как раньше в редактор, видео пережимаем в высоком качестве
+    // тем же путём, что галерею; документы уходят как есть (это и есть файл).
+    val fileFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !state.openEditorIfImage(uri)) {
+            val isVideo = context.contentResolver.getType(uri).orEmpty().startsWith("video/")
+            if (isVideo) {
+                state.preparing = true
+                scope.launch {
+                    try {
+                        val prepared = withContext(Dispatchers.IO) {
+                            preparedOutgoingUri(context, ChatMediaPick(uri, true, VideoQuality.HIGH))
+                        }
+                        onReady(prepared ?: uri)
+                    } finally {
+                        state.preparing = false
+                    }
+                }
+            } else {
+                onReady(uri)
+            }
+        }
+    }
+
+    if (state.showMediaPicker) {
+        ChatMediaPickerSheet(
+            multiSelect = state.mediaMultiSelect,
+            onDismiss = { state.showMediaPicker = false },
+            onCamera = {
+                state.showMediaPicker = false
+                state.openCamera()
+            },
+            onFile = {
+                state.showMediaPicker = false
+                fileFallback.launch(arrayOf("*/*"))
+            },
+            onPicked = { picks ->
+                state.showMediaPicker = false
+                handleMediaPicks(picks, state, onReady, onReadyBatch, scope)
+            },
+        )
+    }
+
+    if (state.preparing) {
+        Box(Modifier.fillMaxSize().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
+            Row(
+                Modifier.apuBubbleSurface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(10.dp))
+                Text(stringResource(R.string.chat_media_picker_compressing))
+            }
+        }
+    }
 
     if (state.showCamera) {
         StoryCameraDialog(
@@ -307,7 +397,78 @@ private fun ChatPhotoAttachHost(state: ChatPhotoAttachState, onComposed: (Compos
 }
 
 /**
- * Кнопка камеры внутри поля ввода — одна на группу и на канал: экраны под
+ * Выбор из телеграм-галереи: одно фото — в редактор как раньше; пачка —
+ * подготовить каждый кадр (пережать картинку, видео и гифки как есть) и
+ * отдать одним списком; канал берёт первый кадр редактором себе.
+ */
+private fun handleMediaPicks(
+    picks: List<ChatMediaPick>,
+    state: ChatPhotoAttachState,
+    onReady: (Uri) -> Unit,
+    onReadyBatch: ((List<Uri>) -> Unit)?,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    if (picks.isEmpty()) return
+    val single = picks.singleOrNull()
+    if (single != null && !single.isVideo && ChatPhotoAttachState.isImage(state.context, single.uri)) {
+        state.openEditor(single.uri)
+        return
+    }
+    if (state.onComposed != null) {
+        picks.firstOrNull { !it.isVideo }?.let { state.openEditor(it.uri) }
+        return
+    }
+    scope.launch {
+        state.preparing = true
+        try {
+            val prepared = withContext(Dispatchers.IO) {
+                picks.mapNotNull { pick -> preparedOutgoingUri(state.context, pick) }
+            }
+            if (prepared.isEmpty()) {
+                state.errorRes = R.string.chat_photo_failed
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                state.preparing = false
+                if (onReadyBatch != null) onReadyBatch(prepared) else prepared.forEach(onReady)
+            }
+        } finally {
+            state.preparing = false
+        }
+    }
+}
+
+/** Готовый к отправке файл из галереи: картинку пережимаем, видео перекодируем по выбору качества. */
+private fun preparedOutgoingUri(context: Context, pick: ChatMediaPick): Uri? {
+    if (pick.isVideo) {
+        if (pick.videoQuality == VideoQuality.ORIGINAL) return pick.uri
+        // Транспайлер никогда не бросает наружу и возвращает null, если
+        // пережимать нечего или не вышло: тогда уходит исходный файл.
+        return try {
+            VideoTranscoder.transcodeToCache(context, pick.uri, pick.videoQuality) ?: pick.uri
+        } catch (e: Exception) {
+            Log.w("ChatPhotoAttach", "gallery video transcode failed, sending original", e)
+            pick.uri
+        }
+    }
+    val mime = runCatching { context.contentResolver.getType(pick.uri) }.getOrNull().orEmpty()
+    if (mime.equals("image/gif", true)) return pick.uri
+    if (!ChatPhotoAttachState.isImage(context, pick.uri)) return pick.uri
+    val bitmap = runCatching { ChatPhotoEncoder.decodeForEdit(context, pick.uri) }.getOrNull() ?: return pick.uri
+    return try {
+        val bytes = ChatPhotoEncoder.encode(bitmap)
+        ChatPhotoEncoder.writeOutgoing(context, bytes, PhotoCaption.newFileName(null))
+    } catch (e: Exception) {
+        // Не теряем причину молча: контракт silent-catch запрещает голый catch;
+        // исходник при этом всё равно уйдёт как есть (см. вызов выше).
+        Log.w("ChatPhotoAttach", "gallery re-encode failed, sending original", e)
+        null
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+/**\n * Кнопка камеры внутри поля ввода — одна на группу и на канал: экраны под
  * потолком god-файлов, поэтому кнопка живёт здесь, а не в каждом из них.
  */
 @Composable

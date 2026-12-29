@@ -140,7 +140,13 @@ pub fn held_from_envelope(envelope: &str, now_ms: i64) -> Option<HeldEnvelope> {
             if msg_id.is_empty() || recipient.is_empty() || origin.is_empty() {
                 return None;
             }
-            let expires_at_ms = now_ms.saturating_add((ttl_secs as i64).saturating_mul(1_000));
+            // TTL объявляет отправитель: без потолка чужой конверт с огромным
+            // ttl_secs жил бы в храниле фактически вечно и вытеснял настоящую
+            // переписку (отчёт server7: 8451 чужих записей в RAM). Потолок —
+            // недельный relay-TTL системы.
+            let capped_ttl_secs = (ttl_secs as i64)
+                .min(crate::network::relay_queue::DEFAULT_RELAY_TTL.as_secs() as i64);
+            let expires_at_ms = now_ms.saturating_add(capped_ttl_secs.saturating_mul(1_000));
             if expires_at_ms <= now_ms {
                 return None;
             }
@@ -731,6 +737,20 @@ mod tests {
         assert!(hold.contains("m2"));
         assert!(hold.remove("m2"));
         assert_eq!(hold.held_len(), 0);
+    }
+
+    #[test]
+    fn held_ttl_is_capped_at_relay_default() {
+        // Отправитель объявляет TTL сам: огромный срок не должен делать
+        // чужую запись вечной (отчёт server7: 8451 чужих в RAM).
+        let huge = held_from_envelope(&envelope("m1", "pk_recv", "pk_orig", 10_000_000), 1_000).unwrap();
+        assert_eq!(
+            huge.expires_at_ms,
+            1_000 + crate::network::relay_queue::DEFAULT_RELAY_TTL.as_millis() as i64
+        );
+        // Обычный TTL не режется.
+        let normal = held_from_envelope(&envelope("m2", "pk_recv", "pk_orig", 3600), 1_000).unwrap();
+        assert_eq!(normal.expires_at_ms, 1_000 + 3_600_000);
     }
 
     #[test]

@@ -38,6 +38,7 @@ import com.vladimir.messenger.ui.components.ApuDiagnosticsActionButton
 import com.vladimir.messenger.ui.components.ApuDiagnosticsEventList
 import com.vladimir.messenger.ui.components.ApuDiagnosticsHero
 import com.vladimir.messenger.ui.components.ApuDiagnosticsPrivacyStrip
+import com.vladimir.messenger.ui.components.ApuDiagnosticsCopyRow
 import com.vladimir.messenger.ui.components.ApuDiagnosticsReportCard
 import com.vladimir.messenger.ui.components.ApuDiagnosticsStatusCard
 import com.vladimir.messenger.ui.components.ApuDiagnosticsWarningsCard
@@ -149,6 +150,8 @@ fun SettingsScreen(
     onProfileBackupClick: () -> Unit = {},
     /** Экран «Папки с чатами»: папки-вкладки главного списка. */
     onFoldersClick: () -> Unit = {},
+    /** Медиатека телефона: файлы, уже лежащие на устройстве. */
+    onOpenMediaLibrary: () -> Unit = {},
     /**
      * Открыть сразу профиль, а не список настроек.
      *
@@ -237,6 +240,7 @@ fun SettingsScreen(
                     onIdentityBackupClick = onIdentityBackupClick,
                     onDevicesClick = onDevicesClick,
                     onFoldersClick = onFoldersClick,
+                    onOpenMediaLibrary = onOpenMediaLibrary,
                     onProfileBackupClick = onProfileBackupClick,
                     onProfileClick = onProfileClick,
                     onRankBenefits = onRankBenefitsClick,
@@ -710,6 +714,7 @@ private fun SettingsTabContent(
     onIdentityBackupClick: () -> Unit = {},
     onDevicesClick: () -> Unit = {},
     onFoldersClick: () -> Unit = {},
+    onOpenMediaLibrary: () -> Unit = {},
     onProfileBackupClick: () -> Unit = {},
     onProfileClick: () -> Unit = {},
     onRankBenefits: () -> Unit = {},
@@ -735,8 +740,7 @@ private fun SettingsTabContent(
             },
         )
     }
-    var showMqttDialog by remember { mutableStateOf(false) }
-    // Безопасный отчёт о сети, ядре и передачах: сводка для человека плюс
+    // Безопасный отчёт о сети, ядре и передаче: сводка для человека плюс
     // текст, который копируют целиком (TransferDiagnostics.collect).
     var showTransferLogsDialog by remember { mutableStateOf(false) }
     var transferLogsRefresh by remember { mutableIntStateOf(0) }
@@ -1330,6 +1334,8 @@ private fun SettingsTabContent(
                     )
                 }
             }
+            // Чёрный список: карточка вынесена соседним файлом (потолок god-файла).
+            item { BlocklistSettingsCard(onOpen = { onSectionChange(SettingsSection.Blocklist) }) }
             item { SettingsSectionTitle(stringResource(R.string.section_exit)) }
             item {
                 SettingsCard {
@@ -1354,6 +1360,9 @@ private fun SettingsTabContent(
                 }
             }
 
+            }
+            if (section == SettingsSection.Blocklist) {
+            item { BlocklistSectionContent() }
             }
             if (section == SettingsSection.Hearts) {
             item {
@@ -1384,13 +1393,14 @@ private fun SettingsTabContent(
                     )
                     ApuSettingsDivider()
                     // Раунд 190: человекочитаемая строка брокерной линии; если
-                    // разбор не удался - сырая, как раньше.
+                    // разбор не удался - сырая, как раньше. Отдельного диалога
+                    // больше нет (2026-12-28): состояние — здесь, техника — в
+                    // «Логах», выборы пути — строки ниже в этой же карточке.
                     if (uiState.mqttLink.isNotBlank()) {
                         SettingsItem(
                             icon     = Icons.Default.NetworkCheck,
                             title    = stringResource(R.string.settings_network_messages),
                             subtitle = uiState.mqttHuman.ifBlank { uiState.mqttLink },
-                            onClick  = { showMqttDialog = true },
                         )
                         ApuSettingsDivider()
                     }
@@ -1419,7 +1429,7 @@ private fun SettingsTabContent(
                         // Вход в подробности: кто держит сеть и через кого
                         // данные идут первыми.
                         title    = stringResource(R.string.peer_nodes_title),
-                        subtitle = stringResource(R.string.peer_nodes_online_tpl, uiState.connectedPeers),
+                        subtitle = stringResource(if (uiState.connectedPeersStale) R.string.peer_nodes_lastknown_tpl else R.string.peer_nodes_online_tpl, uiState.connectedPeers),
                         onClick  = onPeerRatingClick,
                     )
                     ApuSettingsDivider()
@@ -1428,6 +1438,10 @@ private fun SettingsTabContent(
                         title    = stringResource(R.string.settings_public_ip),
                         subtitle = uiState.publicIp ?: stringResource(R.string.settings_public_ip_unknown),
                     )
+                    ApuSettingsDivider()
+                    // Выборы пути доставки — в этой же карточке, без диалога
+                    // (2026-12-28). Сам блок вынесен отдельным файлом.
+                    MessagesNetworkControls()
                 }
             }
             item { PhoneBackgroundModeCard() }
@@ -1439,7 +1453,7 @@ private fun SettingsTabContent(
             }
             if (section == SettingsSection.Files) {
             item { SettingsSectionTitle(stringResource(R.string.section_file_transfer)) }
-            item { FileTransferSettingsCards(viewModel) }
+            item { FileTransferSettingsCards(viewModel, onOpenMediaLibrary) }
 
             // ----------------------------------------------------------------
             // РАЗДАЧА: темп, в котором телефон рассылает и раздаёт дальше
@@ -1791,17 +1805,6 @@ private fun SettingsTabContent(
         )
     }
 
-    if (showMqttDialog) {
-        // Диалог вынесен отдельным файлом (AGENTS.md п. 8: этот файл на
-        // потолке god-файлов). Там же — переключатели пути доставки.
-        MessagesNetworkDialog(
-            mqttHuman = uiState.mqttHuman,
-            mqttLink = uiState.mqttLink,
-            clipboard = mqttClipboard,
-            onDismiss = { showMqttDialog = false },
-        )
-    }
-
     if (showTransferLogsDialog) {
         // «Нажал на предупреждения — сразу показал, какие»: карточка со списком
         // разворачивается прямо под сводкой по нажатию на плашки в шапке.
@@ -1883,6 +1886,7 @@ private fun SettingsTabContent(
                         text = reportText.ifBlank { stringResource(R.string.settings_collecting_report) },
                         maxHeight = 260.dp,
                     )
+                    ApuDiagnosticsCopyRow(report = reportText)
                 }
             },
             confirmButton = {
@@ -2127,7 +2131,7 @@ private fun SettingsSection.resetCategory(): SettingsResetCategory? = when (this
     SettingsSection.Network -> SettingsResetCategory.NETWORK
     SettingsSection.Files -> SettingsResetCategory.FILES
     SettingsSection.Hearts -> SettingsResetCategory.HEARTS
-    SettingsSection.Updates, SettingsSection.Help, SettingsSection.Features -> null
+    SettingsSection.Updates, SettingsSection.Help, SettingsSection.Features, SettingsSection.Blocklist -> null
 }
 
 /** Разделы настроек: корень показывает список, пункт - свой подэкран. */
@@ -2142,6 +2146,7 @@ private enum class SettingsSection(val titleRes: Int) {
     Updates(R.string.settings_nav_updates),
     Help(R.string.settings_nav_help),
     Features(R.string.settings_nav_features),
+    Blocklist(R.string.section_blocklist),
 }
 
 @Composable

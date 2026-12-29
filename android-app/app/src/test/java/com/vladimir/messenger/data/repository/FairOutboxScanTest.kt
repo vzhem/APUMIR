@@ -214,4 +214,26 @@ class FairOutboxScanTest {
         assertTrue(results.all { it.attempted == 1 && it.moreToScan })
         assertEquals(listOf("m0", "m1", "m2", "m3"), tried)
     }
+
+    @Test fun wallBudgetStopsCycleBetweenAttemptsAndResumesFromCursor() = runBlocking {
+        // Диагностика @server7 (v11.74.642): `op=outbox_pump` одним заходом
+        // 8140 мс — четыре попытки по ~2 с ожидания транспорта. Настенный
+        // бюджет режет цикл МЕЖДУ попытками: начатая отправка доводится,
+        // курсор остаётся на непосещённой строке, следующий цикл идёт дальше.
+        var clock = 0L
+        val rows = (0..5).map { Item("m$it", (it + 1).toLong(), "c$it") }
+        val scan = FairOutboxScan<Item>(wallBudgetMs = 2_500L, nowMs = { clock })
+        val tried = mutableListOf<String>()
+        val attempt: suspend (Item) -> Boolean = { item -> clock += 1_000L; tried += item.id; true }
+
+        val first = scan.run(20, { rows.size }, loader(rows), attempt = attempt)
+        assertEquals(3, first.attempted) // старт в 0/1000/2000 мс; четвёртая — уже за бюджетом
+        assertEquals(3, first.sent)
+        assertTrue(first.moreToScan)
+
+        val second = scan.run(20, { rows.size }, loader(rows), attempt = attempt)
+        assertEquals(listOf("m0", "m1", "m2", "m3", "m4", "m5"), tried)
+        assertEquals(3, second.sent)
+        assertFalse(second.moreToScan)
+    }
 }

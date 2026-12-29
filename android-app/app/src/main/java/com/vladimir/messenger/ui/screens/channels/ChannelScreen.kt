@@ -1353,6 +1353,9 @@ private fun PostEditorDialog(
 ) {
     val pollContext = LocalContext.current
     val voice = com.vladimir.messenger.ui.components.rememberVoiceRecorder { uri -> onVoiceReady?.invoke(uri) }
+    // Видеокружок в объединённой кнопке «фото или видео» (задача 55):
+    // готовый файл идёт в пост тем же путём, что голосовое выше.
+    val launchPostVideoNote = com.vladimir.messenger.ui.components.rememberVideoNoteCaptureAction { uri -> onVoiceReady?.invoke(uri) }
     var showVoiceEffectPicker by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf(initialText) }
     // Уже сжатые картинки (base64) по порядку.
@@ -1451,7 +1454,11 @@ private fun PostEditorDialog(
                             onClick = { picker.launch("image/*") },
                             enabled = !preparing && !creating && images.size < InlineImage.MAX_PHOTOS,
                         )
-                        if (photoAttach.allowed) com.vladimir.messenger.ui.components.ChatPhotoCameraIcon(onClick = { photoAttach.openCamera() })
+                        if (photoAttach.allowed) com.vladimir.messenger.ui.components.MediaCaptureButton(
+                            onTakePhoto = { photoAttach.openCamera() },
+                            onRecordVideo = { launchPostVideoNote() },
+                            enabled = !preparing && !creating,
+                        )
                         if (preparing) {
                             ApuPremiumSpinner(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         }

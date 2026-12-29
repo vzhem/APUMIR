@@ -75,8 +75,13 @@ import kotlin.math.roundToInt
 
 private val FolderRowHeight = 56.dp
 private val FolderAccent = Color(0xFF1F8FE0)
-private val FolderInk = Color(0xFF1E2430)
-private val FolderSubInk = Color(0xFF7A8494)
+// В тёмной теме жёсткие тёмные чернила были нечитаемы на тёмной подложке
+// (владелец 2026-12-26): цвета берём из темы, в светлой они те же по смыслу.
+@Composable
+private fun folderInk(): Color = MaterialTheme.colorScheme.onSurface
+
+@Composable
+private fun folderSubInk(): Color = MaterialTheme.colorScheme.onSurfaceVariant
 
 /**
  * «Папки с чатами» как в Telegram: рекомендованные папки в один тап,
@@ -178,7 +183,7 @@ internal fun ChatFoldersContent(
                     Text(
                         stringResource(R.string.folder_description),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = FolderSubInk,
+                        color = folderSubInk(),
                         modifier = Modifier.padding(horizontal = 24.dp),
                     )
                 }
@@ -192,7 +197,7 @@ internal fun ChatFoldersContent(
                         added = folders.any { it.rule == ChatFolder.Rule.UNREAD },
                         onAdd = { onAddRecommended(ChatFolder.Rule.UNREAD, newFolderName) },
                     )
-                    HorizontalDivider(color = Color(0xFFEDF0F4))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     RecommendedRow(
                         title = stringResource(R.string.folder_personal),
                         description = stringResource(R.string.folder_personal_desc),
@@ -221,17 +226,17 @@ internal fun ChatFoldersContent(
                         Text(
                             stringResource(R.string.folder_all_chats),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = FolderInk,
+                            color = folderInk(),
                         )
                     }
-                    if (folders.isNotEmpty()) HorizontalDivider(color = Color(0xFFEDF0F4))
+                    if (folders.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     FolderRows(
                         folders = folders,
                         onEdit = { editing = it },
                         onDelete = { confirmDelete = it },
                         onMove = onMove,
                     )
-                    HorizontalDivider(color = Color(0xFFEDF0F4))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -321,8 +326,8 @@ private fun RecommendedRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = FolderInk)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = FolderSubInk)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = folderInk())
+            Text(description, style = MaterialTheme.typography.bodySmall, color = folderSubInk())
         }
         if (added) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -359,7 +364,7 @@ private fun FolderRows(
     Column {
         folders.forEachIndexed { index, folder ->
             val isDragging = folder.id == draggingId
-            if (index > 0) HorizontalDivider(color = Color(0xFFEDF0F4))
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -412,7 +417,7 @@ private fun FolderRows(
                     Text(
                         folder.name,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = FolderInk,
+                        color = folderInk(),
                         maxLines = 1,
                     )
                     val subtitle = when (folder.rule) {
@@ -420,12 +425,12 @@ private fun FolderRows(
                         ChatFolder.Rule.PERSONAL -> stringResource(R.string.folder_auto_personal)
                         ChatFolder.Rule.CUSTOM -> stringResource(R.string.folder_chat_count, folder.chatKeys.size)
                     }
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = FolderSubInk, maxLines = 1)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = folderSubInk(), maxLines = 1)
                 }
                 Box {
                     var menuOpen by remember { mutableStateOf(false) }
                     IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_more), tint = FolderSubInk)
+                        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_more), tint = folderSubInk())
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
@@ -524,7 +529,7 @@ private fun FolderEditor(
                             },
                         ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = FolderSubInk,
+                        color = folderSubInk(),
                     )
                 }
             } else {
@@ -534,12 +539,12 @@ private fun FolderEditor(
                             stringResource(R.string.folder_pick_chats),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = FolderInk,
+                            color = folderInk(),
                         )
                         Text(
                             stringResource(R.string.folder_pick_hint),
                             style = MaterialTheme.typography.bodySmall,
-                            color = FolderSubInk,
+                            color = folderSubInk(),
                         )
                     }
                 }
@@ -565,7 +570,7 @@ private fun FolderEditor(
                         )
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(option.title, style = MaterialTheme.typography.bodyLarge, color = FolderInk, maxLines = 1)
+                            Text(option.title, style = MaterialTheme.typography.bodyLarge, color = folderInk(), maxLines = 1)
                             Text(
                                 stringResource(
                                     when {
@@ -575,7 +580,7 @@ private fun FolderEditor(
                                     },
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = FolderSubInk,
+                                color = folderSubInk(),
                             )
                         }
                     }

@@ -45,7 +45,12 @@ object FileTransferRetention {
         if (isHeavy(mediaType, totalBytes)) HEAVY_TTL_MS else LIGHT_TTL_MS
 
     /** Строка для отчёта «Логи»: владелец видит правило, а не догадывается. */
-    fun describe(): String = "срок хранения новых файловых передач: 24 ч"
+    fun describe(): String =
+        if (FileRetentionMode.keepCompletedForever) {
+            "новые передачи: окно приёма 24 ч; завершённые хранятся всегда, пока владелец сам не удалит"
+        } else {
+            "срок хранения завершённых файловых передач: 24 ч (автоочистка включена в настройках)"
+        }
 
     /** Короткое объяснение для журнала, когда уборка что-то убрала. */
     fun describeSweep(removedRows: Int, freedCopies: Int): String =

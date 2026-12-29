@@ -62,6 +62,17 @@ interface MessageDao {
         limit: Int,
     ): List<MessageEntity>
 
+    /**
+     * Сообщения группы с визитками файлов (APUFILE1) — медиатека группы
+     * показывает и то, что ещё не скачано целиком: сначала по визитке
+     * видно, что файл вообще есть (задача 37).
+     */
+    @Query(
+        "SELECT * FROM messages WHERE chatId = :chatId AND content LIKE '%APUFILE1:%' " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit"
+    )
+    suspend fun getGroupFileMarkerMessages(chatId: String, limit: Int): List<MessageEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMessage(message: MessageEntity)
     @Insert(onConflict = OnConflictStrategy.IGNORE)

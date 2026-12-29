@@ -50,7 +50,22 @@ class FileTransferRetentionTest {
     @Test
     fun logsSayTheRuleAndTheSweep() {
         // Владелец должен видеть правило в «Логах», а не догадываться о нём.
-        assertEquals("срок хранения новых файловых передач: 24 ч", FileTransferRetention.describe())
+        // Задача 35 (2026-12-27): по умолчанию завершённое хранится всегда;
+        // старая строка — только при выключенном вечном хранении в настройках.
+        try {
+            com.vladimir.messenger.data.file.FileRetentionMode.keepCompletedForever = true
+            assertEquals(
+                "новые передачи: окно приёма 24 ч; завершённые хранятся всегда, пока владелец сам не удалит",
+                FileTransferRetention.describe(),
+            )
+            com.vladimir.messenger.data.file.FileRetentionMode.keepCompletedForever = false
+            assertEquals(
+                "срок хранения завершённых файловых передач: 24 ч (автоочистка включена в настройках)",
+                FileTransferRetention.describe(),
+            )
+        } finally {
+            com.vladimir.messenger.data.file.FileRetentionMode.keepCompletedForever = true
+        }
         assertEquals(
             "просроченное убрано: строк=3 копий=5",
             FileTransferRetention.describeSweep(3, 5),

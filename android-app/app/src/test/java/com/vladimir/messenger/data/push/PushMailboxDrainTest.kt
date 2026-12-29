@@ -430,4 +430,25 @@ class PushMailboxDrainTest {
         assertEquals(2, pulls)
     }
 
+    @Test fun aHangingPageIsCutOffByTheRemainingBudget() = runBlocking {
+        // Диагностика @server7 (v11.74.642): один заход `pushwakerecovery`
+        // занял 16088 мс — бюджет проверялся только ПЕРЕД запросом, а сам
+        // запрос ждал полный callTimeout транспорта. Теперь остаток бюджета
+        // режет и сам pull (транспорт гасит вызов по отмене корутины).
+        var commits = 0
+        val drain = PushMailboxDrain(
+            pull = { kotlinx.coroutines.delay(5_000L); page(item(1)) },
+            commit = { commits++; PushMailboxDrain.Commit.COMMITTED },
+            ack = { accepted },
+            current = { true },
+            recordFailure = { },
+            budgetMs = 100L,
+        )
+        val startedAt = System.nanoTime()
+        assertEquals(PushMailboxDrain.Result.Retry, drain.run())
+        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+        assertTrue("проход обязан ужаться бюджетом, а не ждать страницу: ${elapsedMs}мс", elapsedMs < 2_000L)
+        assertEquals(0, commits)
+    }
+
 }

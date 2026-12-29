@@ -89,6 +89,29 @@ object ChatFolderStore {
     fun delete(context: Context, id: String) =
         save(context, current(context).filterNot { it.id == id })
 
+    /** Добавить чат в ручную папку или убрать оттуда (меню чата, «плюс» в папке). */
+    fun setChatIncluded(context: Context, folderId: String, key: String, included: Boolean) {
+        val folder = current(context).find { it.id == folderId } ?: return
+        val keys = if (included) folder.chatKeys + key else folder.chatKeys - key
+        if (keys != folder.chatKeys) update(context, folder.copy(chatKeys = keys))
+    }
+
+    /** Новая пустая ручная папка («+» в конце полоски вкладок, задача 58). */
+    fun createEmpty(context: Context, name: String): ChatFolder? {
+        val clean = name.trim()
+        if (clean.isBlank()) return null
+        val folder = ChatFolder(newId(), clean)
+        add(context, folder)
+        return folder
+    }
+
+    /** Новая ручная папка сразу с одним чатом (выбор папки из меню чата). */
+    fun createWithChat(context: Context, name: String, key: String): ChatFolder {
+        val folder = ChatFolder(newId(), name, ChatFolder.Rule.CUSTOM, setOf(key))
+        add(context, folder)
+        return folder
+    }
+
     /** Return the home list to its default without touching chats or messages. */
     fun reset(context: Context) {
         _folders.value = emptyList()

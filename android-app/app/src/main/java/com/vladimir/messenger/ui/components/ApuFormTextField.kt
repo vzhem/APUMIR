@@ -49,6 +49,7 @@ fun ApuFormTextField(
     isError: Boolean = false,
     supportingText: String? = null,
     leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     Column(modifier = modifier) {
@@ -68,6 +69,7 @@ fun ApuFormTextField(
                 )
             },
             leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
             enabled = enabled,
             singleLine = singleLine,
             isError = isError,

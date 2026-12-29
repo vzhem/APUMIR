@@ -135,29 +135,32 @@ object StoryPhoto {
 
     /**
      * Сжать и закодировать: стороны 1280→480, качество 85→40, пока строка влезает
-     * в [MAX_B64]. Порядок важен - сначала уменьшаем сторону, потом качество:
-     * так фото не мылится раньше времени.
+     * в [MAX_B64]. Качество важнее стороны: сначала пробуем 85 и 70 на всех
+     * сторонах, и только потом спускаемся к 55/40 — иначе шумный снимок
+     * получал сторону 1280 при качестве 40 (мыло), хотя на стороне 800
+     * качество 85 влезало в тот же бюджет (тот же урок, что аватар 96x96/70,
+     * только мягче; паттерн — InlineImage.encodeWithinLimit).
      */
     fun encode(bitmap: Bitmap): String {
-        for (side in listOf(1280, 1024, 800, 640, 480)) {
-            val ratio = minOf(1f, side.toFloat() / maxOf(bitmap.width, bitmap.height))
-            val scaled = Bitmap.createScaledBitmap(
-                bitmap,
-                (bitmap.width * ratio).toInt().coerceAtLeast(1),
-                (bitmap.height * ratio).toInt().coerceAtLeast(1),
-                true,
-            )
-            try {
-                for (quality in listOf(85, 70, 55, 40)) {
+        for (quality in listOf(85, 70, 55, 40)) {
+            for (side in listOf(1280, 1024, 800, 640, 480)) {
+                val ratio = minOf(1f, side.toFloat() / maxOf(bitmap.width, bitmap.height))
+                val scaled = Bitmap.createScaledBitmap(
+                    bitmap,
+                    (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                    (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                    true,
+                )
+                try {
                     val bytes = ByteArrayOutputStream().use { out ->
                         scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
                         out.toByteArray()
                     }
                     val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                     if (b64.length <= MAX_B64) return b64
+                } finally {
+                    if (scaled !== bitmap) scaled.recycle()
                 }
-            } finally {
-                if (scaled !== bitmap) scaled.recycle()
             }
         }
         error("Photo too large")

@@ -22,7 +22,12 @@ internal class QueuedOutboxPump(
     private val chats: ChatDao,
     private val send: suspend (String, String, String, String) -> Boolean?,
 ) {
-    private val scan = FairOutboxScan<MessageEntity>()
+    // Настенный бюджет одного цикла: попытка отправки может ждать транспорт
+    // секундами, и цикл из четырёх таких попыток на @server7 (v11.74.642)
+    // держал насос до 8140 мс. Бюджет режет только МЕЖДУ попытками: начатая
+    // отправка доводится, остальные ждут следующего цикла (ритм его ускоряет,
+    // пока очередь не пуста).
+    private val scan = FairOutboxScan<MessageEntity>(wallBudgetMs = CYCLE_WALL_BUDGET_MS)
 
     suspend fun pump(pageSize: Int): OutboxProgress = scan.run(
         pageSize = pageSize,
@@ -45,7 +50,8 @@ internal class QueuedOutboxPump(
                     null
                 } else {
                     val peer = OutboxRecipient.forMessage(row, chats.getChatById(row.chatId)?.contactId)
-                    if (!peer.startsWith("pk_")) {
+                    // Чёрный список: поставленное до блокировки не шлём — строка ждёт разблокировки.
+                    if (!peer.startsWith("pk_") || com.vladimir.messenger.data.block.BlocklistStore.isBlocked(peer)) {
                         null
                     } else {
                         // Ask the other phone to come online before the retry: the
@@ -71,4 +77,8 @@ internal class QueuedOutboxPump(
             }
         },
     )
+
+    private companion object {
+        const val CYCLE_WALL_BUDGET_MS = 2_500L
+    }
 }

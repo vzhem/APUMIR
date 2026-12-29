@@ -263,6 +263,7 @@ class GroupRepository(
             swarmGroup = { group -> groupSwarm(group) },
             toManifest = { row -> toManifest(row) },
             seedRate = seedRate,
+            historyEnabled = { appContext?.let { GroupHistorySettings.enabled(it) } ?: true },
             limits = GroupBackfill.BackfillLimits(
                 postsRequestGapMs = POSTS_REQUEST_GAP_MS,
                 postsRequestSlackMs = POSTS_REQUEST_SLACK_MS,
@@ -840,7 +841,7 @@ class GroupRepository(
     private suspend fun handleAvatar(packet: GroupWire.Packet.Avatar, senderId: String) {
         if (groupAvatars.receive(packet, senderId)) return
         if (packet.ownerId == myId()) return // свой из сети не храним
-        if (packet.dataB64.length > 40_000) return // защита от мусора
+        if (packet.dataB64.length > 64_000) return // защита от мусора; потолок — relay-конверт ядра 64 КБ (AvatarCompress)
         val older = avatarDao.byOwner(packet.ownerId)
         if (older == null || packet.updatedAtMs >= older.updatedAtMs) {
             avatarDao.upsert(

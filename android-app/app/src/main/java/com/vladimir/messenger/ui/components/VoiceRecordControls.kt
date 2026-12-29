@@ -59,6 +59,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 /** Состояние записи голоса: идёт ли запись, сколько секунд, старт/стоп, отмена. */
 class VoiceRecordController(
     val recording: Boolean,
+    /** Запись на паузе: таймер стоит, файл позже продолжится (тап-режим). */
+    val paused: Boolean = false,
+    val togglePause: () -> Unit = {},
     val seconds: Int,
     val toggle: () -> Unit,
     val cancel: () -> Unit,
@@ -85,6 +88,7 @@ fun rememberVoiceRecorder(onReady: (Uri) -> Unit): VoiceRecordController {
     val scope = rememberCoroutineScope()
     val recorder = remember { VoiceRecorder(context) }
     var recording by remember { mutableStateOf(false) }
+    var paused by remember { mutableStateOf(false) }
     var seconds by remember { mutableIntStateOf(0) }
     var effect by remember { mutableStateOf(VoiceEffectPreferences.load(context)) }
     var processing by remember { mutableStateOf(false) }
@@ -100,10 +104,25 @@ fun rememberVoiceRecorder(onReady: (Uri) -> Unit): VoiceRecordController {
     val readyCallback by rememberUpdatedState(onReady)
 
     LaunchedEffect(recording) {
-        seconds = 0
-        while (recording) {
+        if (recording) {
+            seconds = 0
+            paused = false
+        }
+    }
+    // Таймер идёт только когда идёт сама запись: на паузе секунды не тикают.
+    LaunchedEffect(recording, paused) {
+        while (recording && !paused) {
             delay(1000)
             seconds++
+        }
+    }
+
+    fun togglePauseRecording() {
+        if (!recording) return
+        if (paused) {
+            if (recorder.resume()) paused = false
+        } else if (recorder.pause()) {
+            paused = true
         }
     }
     DisposableEffect(recorder) {
@@ -112,6 +131,7 @@ fun rememberVoiceRecorder(onReady: (Uri) -> Unit): VoiceRecordController {
 
     fun stopAndSend() {
         recording = false
+        paused = false
         val result = recorder.stop() ?: return
         val chosen = effect
         if (chosen == VoiceEffect.ORIGINAL) {
@@ -137,6 +157,7 @@ fun rememberVoiceRecorder(onReady: (Uri) -> Unit): VoiceRecordController {
         holdActive = false
         permissionStartRequested = false
         recording = false
+        paused = false
         recorder.cancel()
     }
     fun showPreview(file: File) {
@@ -149,6 +170,7 @@ fun rememberVoiceRecorder(onReady: (Uri) -> Unit): VoiceRecordController {
         holdActive = false
         if (!recording) return
         recording = false
+        paused = false
         val result = recorder.stop() ?: return
         val chosen = effect
         if (chosen == VoiceEffect.ORIGINAL) {
@@ -185,6 +207,8 @@ fun rememberVoiceRecorder(onReady: (Uri) -> Unit): VoiceRecordController {
 
     return VoiceRecordController(
         recording = recording,
+        paused = paused,
+        togglePause = ::togglePauseRecording,
         seconds = seconds,
         toggle = { if (recording) stopAndSend() else startRecording() },
         cancel = { cancelRecording() },
@@ -223,6 +247,7 @@ fun VoiceRecordBar(
     modifier: Modifier = Modifier,
     stopToPreview: Boolean = false,
     showEffectAction: Boolean = true,
+    showPause: Boolean = true,
 ) {
     if (controller.processing) {
         Row(
@@ -243,13 +268,22 @@ fun VoiceRecordBar(
     }
     var showEffectPicker by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth()) {
+        // Кнопки — в две строки (задача 54, скриншот владельца): в одну
+        // «Отмена» + «Пауза/Продолжить» + «Отправить» на узком экране не
+        // влезали, и «Отправить» обрезалась до «Отп…». Верхняя строка —
+        // точка, время и отмена; нижняя — пауза слева, отправить справа.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(8.dp).background(Color(0xFFE5484D), CircleShape))
+            Box(
+                Modifier.size(8.dp).background(
+                    if (controller.paused) Color(0xFF9AA3AF) else Color(0xFFE5484D),
+                    CircleShape,
+                )
+            )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.voice_recording) + " " + formatVoiceTime(controller.seconds),
@@ -258,6 +292,22 @@ fun VoiceRecordBar(
             )
             Spacer(Modifier.weight(1f))
             ApuTextAction(label = stringResource(R.string.voice_cancel), onClick = controller.cancel)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showPause) {
+                ApuTextAction(
+                    label = stringResource(
+                        if (controller.paused) R.string.voice_resume else R.string.voice_pause
+                    ),
+                    onClick = controller.togglePause,
+                )
+            }
+            Spacer(Modifier.weight(1f))
             ApuTextAction(
                 label = stringResource(if (stopToPreview) R.string.voice_finish_recording else R.string.voice_stop),
                 onClick = if (stopToPreview) controller.stopHold else controller.toggle,
@@ -402,7 +452,9 @@ fun GroupVoiceMessageControls(
         VoiceRecordMenu(controller, onMenuDismiss, onPickEffect)
     }
     if (controller.recording || controller.processing) {
-        VoiceRecordBar(controller, stopToPreview = true, showEffectAction = false)
+        // Групповая запись идёт удержанием: палец занят микрофоном, пауза там
+        // не нужна — она есть в тап-режиме личных чатов и каналов.
+        VoiceRecordBar(controller, stopToPreview = true, showEffectAction = false, showPause = false)
     } else if (controller.previewUri != null) {
         VoicePreviewBar(controller)
     }

@@ -43,9 +43,10 @@ object NetworkPathSettings {
      * но маршрута нет (типичная беда мобильных операторов и VPN). По
      * умолчанию включено: выключение — осознанный выбор человека.
      *
-     * Сверху — общий выключатель [com.vladimir.messenger.data.settings.Ipv6Feature.TRANSPORT_ENABLED]:
-     * владелец 2026-12-22 «везде временно убрать, так как не пользуемся совсем».
-     * Пока он выключен, настройка человека не читается и ядро работает по IPv4.
+     * Сверху — общий выключатель [com.vladimir.messenger.data.settings.Ipv6Feature.TRANSPORT_ENABLED]
+     * (2026-12-22 выключен «временно убрать», 2026-12-27 включён обратно после
+     * анализа по России — см. его комментарий). Пока он выключен, настройка
+     * человека не читается и ядро работает по IPv4.
      */
     fun ipv6Enabled(context: Context): Boolean =
         com.vladimir.messenger.data.settings.Ipv6Feature.TRANSPORT_ENABLED &&

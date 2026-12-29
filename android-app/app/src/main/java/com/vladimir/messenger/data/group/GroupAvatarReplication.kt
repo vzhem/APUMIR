@@ -83,7 +83,7 @@ internal class GroupAvatarReplication(
         GroupAuthority.isActiveParticipant(group.ownerId, id, member.role, member.isBanned)
 
     private fun isValid(value: String): Boolean =
-        value.length in 1..40_000 && value.matches(Regex("[A-Za-z0-9+/]+={0,2}"))
+        value.length in 1..64_000 && value.matches(Regex("[A-Za-z0-9+/]+={0,2}"))
 
     private companion object {
         const val PREFIX = "g:"

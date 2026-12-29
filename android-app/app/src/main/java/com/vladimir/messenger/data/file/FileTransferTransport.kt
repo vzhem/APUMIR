@@ -2,6 +2,7 @@ package com.vladimir.messenger.data.file
 
 import android.content.Context
 import com.vladimir.messenger.data.RustBridge
+import com.vladimir.messenger.data.security.EphemeralControl
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import uniffi.p2p_core.FileTransferManifestFfi
@@ -24,6 +25,21 @@ fun interface PacketTransport {
     suspend fun send(messageId: String, chatId: String, recipientNodeId: String, text: String): Boolean
 }
 
+/**
+ * Принят ли пакет файловым транспортом: прямой успех ИЛИ удержание в custody.
+ *
+ * Ядро честно возвращает из sendMessage только прямой успех (постановка в
+ * relay-очередь — QUEUED_OFFLINE, не SENT, и чат на этом не обманывают).
+ * Для пакета это ложный отказ: ядро само предложит его брокеру и соседям
+ * своим кругом, а отправитель при `false` повторял тот же кадр на каждой
+ * уборке — лишние публикации в брокер (server7, v11.74.632: `broker 3/3
+ * failed` при живых копиях в очереди) и необоснованный минус в рейтинге
+ * пира. Настоящий отказ (конверт не прошёл проверку / durable не принял)
+ * удержания не даёт и остаётся `false`.
+ */
+internal fun packetAccepted(sentDirectly: Boolean, retainedInCustody: Boolean): Boolean =
+    sentDirectly || retainedInCustody
+
 /** Production transport: Rust owns direct QUIC plus the encrypted durable relay custody. */
 class RustPacketTransport @Inject constructor() : PacketTransport {
     override suspend fun send(
@@ -32,7 +48,13 @@ class RustPacketTransport @Inject constructor() : PacketTransport {
         recipientNodeId: String,
         text: String,
     ): Boolean = withContext(Dispatchers.IO) {
-        RustBridge.sendMessage(messageId, chatId, recipientNodeId, text)
+        val sentDirectly = RustBridge.sendMessage(messageId, chatId, recipientNodeId, text)
+        // Транспортный ID — та же формула, что в RustBridge.sendMessage:
+        // служебные replaceable-кадры лежат в custody под заменённым ID.
+        val retained = !sentDirectly && RustBridge.relayCustodySnapshot()?.ids?.contains(
+            EphemeralControl.transportId(messageId, recipientNodeId, text),
+        ) == true
+        packetAccepted(sentDirectly, retained)
     }
 }
 

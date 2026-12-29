@@ -6,7 +6,7 @@ import org.junit.Test
 class OperationalHealthTest {
     @Test fun persistenceAttemptsAndAckUseUptimeAndDoNotExportIds() {
         var now = 100L
-        val tracker = OperationalHealthTracker { now }
+        val tracker = OperationalHealthTracker(clock = { now })
         tracker.persisted("private-message-id")
         tracker.persisted("private-message-id")
         tracker.attempt("private-message-id"); tracker.transportResult("private-message-id", false)
@@ -23,20 +23,20 @@ class OperationalHealthTest {
         assertFalse(snapshot.render().contains("private-message-id"))
     }
     @Test fun restartAckDoesNotInventALatencySample() {
-        val tracker = OperationalHealthTracker { 0L }
+        val tracker = OperationalHealthTracker(clock = { 0L })
         tracker.ack("old-id")
         assertEquals(1L, tracker.snapshot().counters[OperationalCounter.MESSAGE_ACK_UNTRACKED])
         assertFalse(tracker.snapshot().timings.containsKey(OperationalTiming.MESSAGE_ACK_UPTIME))
     }
     @Test fun correlationIsBoundedAndDoesNotExportPeerRoutes() {
-        val tracker = OperationalHealthTracker { 10L }
+        val tracker = OperationalHealthTracker(clock = { 10L })
         repeat(1000) { tracker.persisted("id-$it"); tracker.routeResult("secret-peer-$it", TransferRoute.LAN, true) }
         assertEquals(256, tracker.snapshot().pendingMessages)
         assertEquals(744L, tracker.snapshot().counters[OperationalCounter.CORRELATION_EVICTED])
         assertFalse(tracker.snapshot().render().contains("secret-peer"))
     }
     @Test fun onlySuccessfulRouteChangesAreCounted() {
-        val tracker = OperationalHealthTracker { 0L }
+        val tracker = OperationalHealthTracker(clock = { 0L })
         tracker.routeResult("peer", TransferRoute.LAN, true)
         tracker.routeResult("peer", TransferRoute.UDP, false)
         tracker.routeResult("peer", TransferRoute.LAN, true)
@@ -58,7 +58,7 @@ class OperationalHealthTest {
     }
     @Test fun foregroundAndResumeMeasurementsAreIdempotent() {
         var now = 0L
-        val tracker = OperationalHealthTracker { now }
+        val tracker = OperationalHealthTracker(clock = { now })
         tracker.coreStarting(); tracker.visible(true); tracker.visible(true)
         now = 250
         tracker.coreReady(); tracker.coreReady()
@@ -73,7 +73,7 @@ class OperationalHealthTest {
         assertTrue(snapshot.render().contains("Сон исключён; восстановление сети и доставка не проверяются"))
     }
     @Test fun goodputUsesConfirmedPayloadAndDoesNotInventZeroDurationSpeed() {
-        val tracker = OperationalHealthTracker { 0L }
+        val tracker = OperationalHealthTracker(clock = { 0L })
         tracker.fileComplete(true, 10000, 2000)
         assertEquals(5000L, tracker.snapshot().lastFileGoodputInBps)
         tracker.fileComplete(false, 10000, 0)
@@ -137,11 +137,37 @@ class OperationalHealthTest {
      * иначе «тихий» отказ снова стал бы невидимым.
      */
     @Test fun failedRouterIsCountedAndVisibleInSnapshot() {
-        val tracker = OperationalHealthTracker { 42L }
+        val tracker = OperationalHealthTracker(clock = { 42L })
         tracker.count(OperationalCounter.ROUTER_FAILED)
         tracker.count(OperationalCounter.ROUTER_FAILED)
         assertEquals(2L, tracker.snapshot().counters[OperationalCounter.ROUTER_FAILED])
         // Метрики печатаются в нижнем регистре: router_failed=2
         assertTrue(tracker.snapshot().render().contains("router_failed=2"))
+    }
+
+    @Test fun goodputListenerReceivesComputedBpsOnly() {
+        val seen = mutableListOf<Pair<Boolean, Long>>()
+        val tracker = OperationalHealthTracker({ 0L }) { incoming, bps -> seen += incoming to bps }
+        tracker.fileComplete(true, 10_000, 2_000)
+        tracker.fileComplete(false, 10_000, 0)
+        assertEquals(listOf(true to 5_000L), seen)
+    }
+
+    @Test fun previousProcessGoodputIsLabeledAndNeverOverridesCurrent() {
+        val tracker = OperationalHealthTracker(clock = { 0L })
+        val empty = tracker.snapshot().withPreviousGoodput(
+            incoming = 123L to 1_000L,
+            outgoing = 456L to 1_000L,
+            nowEpochMs = 61_000L,
+        )
+        val rendered = empty.render()
+        assertTrue(rendered.contains("goodput прошлого процесса (входящие): 123 bps"))
+        assertTrue(rendered.contains("goodput прошлого процесса (исходящие): 456 bps"))
+        assertTrue(rendered.contains("file_last_confirmed_goodput_in_bps=-1"))
+
+        tracker.fileComplete(true, 10_000, 2_000)
+        val current = tracker.snapshot().withPreviousGoodput(123L to 1_000L, null, 61_000L)
+        assertEquals(5_000L, current.lastFileGoodputInBps)
+        assertFalse(current.render().contains("goodput прошлого процесса (входящие)"))
     }
 }

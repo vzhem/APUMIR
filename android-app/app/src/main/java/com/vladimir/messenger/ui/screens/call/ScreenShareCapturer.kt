@@ -14,6 +14,7 @@ import android.os.HandlerThread
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import com.vladimir.messenger.data.call.CallVideo
+import com.vladimir.messenger.data.call.VideoAdaptation
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicLong
 
@@ -33,6 +34,10 @@ class ScreenShareCapturer(
     private var reader: ImageReader? = null
     private var thread: HandlerThread? = null
     private val lastSent = AtomicLong(0L)
+
+    /** Режим отправителя видео по потерям у собеседника; ставит экран звонка. */
+    @Volatile
+    var adaptation: VideoAdaptation = VideoAdaptation.DEFAULT
 
     @Volatile
     var running: Boolean = false
@@ -59,7 +64,7 @@ class ScreenShareCapturer(
         reader = imageReader
         imageReader.setOnImageAvailableListener({ source ->
             val now = System.currentTimeMillis()
-            if (now - lastSent.get() < FRAME_INTERVAL_MS) {
+            if (now - lastSent.get() < adaptation.intervalMs) {
                 source.acquireLatestImage()?.close()
                 return@setOnImageAvailableListener
             }
@@ -110,7 +115,8 @@ class ScreenShareCapturer(
         val cropped = if (widthWithPadding == image.width) raw
         else Bitmap.createBitmap(raw, 0, 0, image.width, image.height)
         var bitmap = cropped
-        var quality = START_QUALITY
+        val startQuality = minOf(adaptation.qualityStart, START_QUALITY)
+        var quality = startQuality
         repeat(4) {
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
@@ -128,7 +134,7 @@ class ScreenShareCapturer(
                 )
                 if (bitmap !== cropped) bitmap.recycle()
                 bitmap = smaller
-                quality = START_QUALITY
+                quality = startQuality
             }
         }
         if (bitmap !== cropped) bitmap.recycle()

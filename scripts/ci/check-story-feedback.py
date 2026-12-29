@@ -22,6 +22,7 @@ NEW_STRINGS = (
     "story_reaction_add",
     "story_reactions_empty",
     "story_reactions_count",
+    "story_reactions_who",
     "story_comments",
     "story_comments_open",
     "story_comments_count",
@@ -271,11 +272,11 @@ class StoryFeedbackUiContracts(unittest.TestCase):
         viewer = source(MAIN / "ui/components/Stories.kt")
         self.assertIn(
             "LaunchedEffect(current.id, held, userPaused, confirmDelete, resumed, "
-            "showReactionPicker, showComments, autoAdvanceStories)",
+            "showReactionPicker, showComments, showReactors, autoAdvanceStories)",
             viewer,
         )
         self.assertIn(
-            "StoryPlayback.frozen(held || showReactionPicker || showComments, userPaused, confirmDelete, resumed)",
+            "StoryPlayback.frozen(held || showReactionPicker || showComments || showReactors, userPaused, confirmDelete, resumed)",
             viewer,
         )
         self.assertIn("if (!autoAdvanceStories) return@LaunchedEffect", viewer)

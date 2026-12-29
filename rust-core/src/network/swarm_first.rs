@@ -74,11 +74,30 @@ impl SwarmFirstPolicy {
         let s = self.state.lock().unwrap();
         now >= s.search_since_ms.saturating_add(DIRECT_SEARCH_MS)
     }
+
+    /// Остаток окна прямого поиска в мс (0 — окно уже закрыто). Диагностика:
+    /// объясняет, почему трафик через брокер ещё gated, но сессия уже жива.
+    pub fn fallback_remaining_ms(&self, now: i64) -> i64 {
+        let s = self.state.lock().unwrap();
+        s.search_since_ms
+            .saturating_add(DIRECT_SEARCH_MS)
+            .saturating_sub(now)
+            .max(0)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallback_remaining_counts_down_to_zero() {
+        let policy = SwarmFirstPolicy::new(1_000_000);
+        assert_eq!(policy.fallback_remaining_ms(1_000_000), DIRECT_SEARCH_MS);
+        assert_eq!(policy.fallback_remaining_ms(1_019_999), 1);
+        assert_eq!(policy.fallback_remaining_ms(1_020_000), 0);
+        assert_eq!(policy.fallback_remaining_ms(1_600_000), 0);
+    }
 
     #[test]
     fn no_address_or_contact_count_can_skip_the_initial_swarm_attempt() {

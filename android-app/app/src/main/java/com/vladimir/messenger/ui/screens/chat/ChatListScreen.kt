@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ApuBubbleTextColor
 import com.vladimir.messenger.ui.components.ApuPremiumDialog
 import com.vladimir.messenger.ui.components.ApuPremiumIconTile
@@ -38,7 +37,6 @@ import com.vladimir.messenger.ui.components.apuPremiumLift
 import com.vladimir.messenger.ui.components.apuPremiumThread
 import com.vladimir.messenger.ui.components.apuRowPress
 import com.vladimir.messenger.ui.components.DiagnosticsActionStyle
-import com.vladimir.messenger.ui.components.ApuActionsMenu
 import com.vladimir.messenger.ui.components.ApuTabBar
 import com.vladimir.messenger.ui.components.Avatar
 import com.vladimir.messenger.ui.components.ApuMainTabBar
@@ -90,8 +88,6 @@ import com.vladimir.messenger.util.OwnInvite
 import com.vladimir.messenger.data.link.ShortShare
 import com.vladimir.messenger.ui.components.InviteAttachDialog
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
-import com.vladimir.messenger.ui.components.ApuPremiumContentButton
-import com.vladimir.messenger.ui.components.ApuPremiumFloatingActionButton
 private data class NotificationMuteTarget(
     val id: String,
     val title: String,
@@ -143,6 +139,9 @@ fun ChatListScreen(
 
     // Меню создания у кнопки-карандаша: чат, группа, канал.
     var fabMenuExpanded by remember { mutableStateOf(false) }
+    // Меню ручной папки по долгому нажатию на вкладку (задача 52).
+    var folderMenuId by remember { mutableStateOf<String?>(null) }
+    var showCreateFolder by remember { mutableStateOf(false) }
 
     // Подтверждения опасных действий из меню «⋮» в пузырях.
     var confirmDeleteChat by remember { mutableStateOf<com.vladimir.messenger.domain.model.Chat?>(null) }
@@ -226,6 +225,7 @@ fun ChatListScreen(
                 CoreWarmBar()
 
                 TopAppBar(
+                    modifier = Modifier.chatListTopBubble(),
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         // Прокрутка НЕ должна красить панель: под ней обои APU.
@@ -303,35 +303,11 @@ fun ChatListScreen(
                                     corner = 12.dp,
                                 )
                             }
-                            Box {
-                                var menuOpen by remember { mutableStateOf(false) }
-                                IconButton(onClick = { menuOpen = true }) {
-                                    ApuPremiumIconTile(
-                                        icon = Icons.Default.MoreVert,
-                                        contentDescription = stringResource(R.string.chat_more),
-                                        size = 38.dp,
-                                        corner = 12.dp,
-                                    )
-                                }
-                                ApuActionsMenu(
-                                    expanded = menuOpen,
-                                    onDismiss = { menuOpen = false },
-                                    // Контакты, Группы, Профиль и Настройки живут в нижней панели,
-                                    // «Избранное» — первым контактом в списке чатов.
-                                    actions = listOf(
-                                        ApuAction(stringResource(R.string.chat_connect_by_link), Icons.Default.Link) {
-                                            showConnectDialog = true
-                                        },
-                                        ApuAction(stringResource(R.string.chat_invite_apu), Icons.Default.PersonAdd) {
-                                            showInviteShare = true
-                                        },
-                                        ApuAction(stringResource(R.string.folder_title), Icons.Default.Folder) {
-                                            menuOpen = false
-                                            onFoldersClick()
-                                        },
-                                    ),
-                                )
-                            }
+                            ChatListHeaderMenu(
+                                onConnectByLink = { showConnectDialog = true },
+                                onInvite = { showInviteShare = true },
+                                onFolders = onFoldersClick,
+                            )
                         }
                     },
                     scrollBehavior = scrollBehavior,
@@ -342,16 +318,48 @@ fun ChatListScreen(
                 // Вкладка «Не прочитано» показывает бейдж с числом чатов с непрочитано >0.
                 ApuTabBar(
                     titles = uiState.sections.map { stringResource(it.labelRes) } +
-                        uiState.folders.map { it.name },
+                        uiState.folders.map { it.name } + "+",
                     selectedIndex = pagerState.currentPage,
                     offsetFraction = pagerState.currentPageOffsetFraction,
                     onSelect = { index ->
-                        pagerScope.launch { pagerState.scrollToPageWithMotion(index) }
+                        // Последняя «вкладка» — «+» в конце полоски: создаёт папку, а не листает (задача 58).
+                        if (index >= uiState.sections.size + uiState.folders.size) showCreateFolder = true
+                        else pagerScope.launch { pagerState.scrollToPageWithMotion(index) }
                     },
                     badges = uiState.sections.map { sec ->
-                        if (sec == InboxSection.Unread) uiState.unreadCount else 0
+                        when (sec) {
+                            InboxSection.Unread -> uiState.unreadCount
+                            InboxSection.JoinRequests -> uiState.pendingJoinCount
+                            InboxSection.Archive -> uiState.itemsBySection[InboxSection.Archive]?.size ?: 0
+                            else -> 0
+                        }
                     } + uiState.folders.map { uiState.folderUnread[it.id] ?: 0 },
+                    onLongPressTab = { index ->
+                        if (index >= uiState.sections.size) {
+                            uiState.folders.getOrNull(index - uiState.sections.size)?.takeIf {
+                                it.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM
+                            }?.let { folderMenuId = it.id }
+                        }
+                    },
                 )
+                folderMenuId?.let { menuFolderId ->
+                    uiState.folders.firstOrNull { it.id == menuFolderId }?.let { menuFolder ->
+                        FolderTabActionsDialog(
+                            folder = menuFolder,
+                            onDismiss = { folderMenuId = null },
+                            onDeleted = {
+                                folderMenuId = null
+                                val lastPage = uiState.sections.size + uiState.folders.size - 2
+                                if (pagerState.currentPage > lastPage) {
+                                    pagerScope.launch {
+                                        pagerState.scrollToPageWithMotion(lastPage.coerceAtLeast(0))
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+                if (showCreateFolder) CreateFolderDialog(onDismiss = { showCreateFolder = false }) { viewModel.createFolder(it); showCreateFolder = false }
             }
         },
         bottomBar = {
@@ -368,35 +376,16 @@ fun ChatListScreen(
             )
         },
         floatingActionButton = {
-            // FAB-карандаш: открывает фирменное меню создания чата, группы и канала.
-            Box {
-                ApuPremiumFloatingActionButton(
-                    onClick = { fabMenuExpanded = true },
-                    icon = Icons.Default.Edit,
-                    contentDescription = stringResource(R.string.chat_create),
-                )
-                ApuActionsMenu(
-                    expanded = fabMenuExpanded,
-                    onDismiss = { fabMenuExpanded = false },
-                    actions = listOf(
-                        ApuAction(
-                            title = stringResource(R.string.chat_new_chat),
-                            icon = Icons.Default.Person,
-                            onClick = onAddContactClick,
-                        ),
-                        ApuAction(
-                            title = stringResource(R.string.chat_new_group),
-                            icon = Icons.Default.Group,
-                            onClick = onCreateGroupClick,
-                        ),
-                        ApuAction(
-                            title = stringResource(R.string.chat_new_channel),
-                            icon = Icons.Default.Campaign,
-                            onClick = onCreateChannelClick,
-                        ),
-                    ),
-                )
-            }
+            // FAB-карандаш: меню создания; на вкладке ручной папки над ним — «плюс» состава папки.
+            val fabFolder = uiState.folders.getOrNull(pagerState.currentPage - uiState.sections.size)?.takeIf { pagerState.currentPage >= uiState.sections.size && it.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM }
+            ChatListCreateFab(
+                fabFolder = fabFolder,
+                expanded = fabMenuExpanded,
+                onExpandedChange = { fabMenuExpanded = it },
+                onNewChat = onAddContactClick,
+                onNewGroup = onCreateGroupClick,
+                onNewChannel = onCreateChannelClick,
+            )
         },
     ) { paddingValues ->
         Box(
@@ -433,6 +422,7 @@ fun ChatListScreen(
                         ?: if (folder != null) InboxSection.All else return@HorizontalPager
                     SectionPage(
                         section = section,
+                        currentFolder = folder,
                         onAddStory = { if (viewModel.canPublishStory()) storyComposer = true else viewModel.onStoryLocked() },
                         onDeleteStory = viewModel::deleteStory,
                         // Отклики на истории: значки и комментарии зрителей.
@@ -449,9 +439,11 @@ fun ChatListScreen(
                         },
                         isSearchActive = uiState.searchQuery.isNotEmpty(),
                         vipPeerIds = uiState.vipPeerIds,
+                        joinRequests = uiState.joinRequests,
+                        onDecideJoinRequest = viewModel::decideJoinRequest,
                         onChatClick = onChatClick,
                         onSavedClick = onSavedClick,
-                        onAddContactClick = onAddContactClick,
+                        onAddContactClick = onAddContactClick, onCreateGroupClick = onCreateGroupClick, onCreateChannelClick = onCreateChannelClick,
                         onCallClick = onCallClick,
                         onVideoCallClick = onVideoCallClick,
                         // Плашка «телефон молчит» ведёт в восстановление профиля
@@ -903,6 +895,10 @@ private fun SectionPage(
      * страница лишь рисует строки.
      */
     vipPeerIds: Set<String>,
+    /** Заявки, которые я могу решить сам: страница вкладки «Заявки» (не строки чатов). */
+    joinRequests: List<InboxJoinRequest> = emptyList(),
+    /** Одобрить/отклонить заявку из вкладки «Заявки». */
+    onDecideJoinRequest: (groupId: String, nodeId: String, approve: Boolean, stamp: Long) -> Unit = { _, _, _, _ -> },
     onChatClick: (chatId: String, contactName: String, contactId: String) -> Unit,
     /** «Избранное» - постоянный личный контакт в разделах с личными чатами. */
     onSavedClick: () -> Unit,
@@ -933,7 +929,8 @@ private fun SectionPage(
     onToggleGroupArchive: (InboxGroup) -> Unit = {},
     onToggleGroupMute: (InboxGroup) -> Unit = {},
     /** Прокрутка подошла к концу загруженного - пора досыпать страницу. */
-    onLoadMore: () -> Unit = {},
+    onLoadMore: () -> Unit = {}, onCreateGroupClick: () -> Unit = {}, onCreateChannelClick: () -> Unit = {},
+    currentFolder: com.vladimir.messenger.data.folder.ChatFolder? = null, // ручная папка страницы (меню папок)
 ) {
     val storiesAll by com.vladimir.messenger.data.story.StoryStore.items.collectAsStateWithLifecycle()
     val storiesNow = remember(storiesAll) { com.vladimir.messenger.data.story.StoryStore.active() }
@@ -950,6 +947,10 @@ private fun SectionPage(
             onStoryShown = onStoryShown,
         )
     }
+    // Папки: один выбор папки из меню чата на страницу списка.
+    var folderPickerKey by remember { mutableStateOf<String?>(null) }
+    folderPickerKey?.let { key -> FolderPickerDialog(chatKey = key, onDismiss = { folderPickerKey = null }) }
+    val folderContext = LocalContext.current
     val openAdmin = section == InboxSection.AdminGroups ||
         section == InboxSection.AdminChannels
     // «Избранное» ведёт на отдельное личное хранилище, поэтому логично живёт
@@ -990,6 +991,19 @@ private fun SectionPage(
 
     Box(modifier = Modifier.fillMaxSize()) {
         when {
+            // Вкладка «Заявки»: строки здесь не чаты, а заявки, которые я
+            // могу одобрить или отклонить сам (владелец, 2026-12-28).
+            section == InboxSection.JoinRequests -> {
+                JoinRequestsList(
+                    requests = joinRequests,
+                    isSearchActive = isSearchActive,
+                    onDecide = onDecideJoinRequest,
+                    onOpenGroupAdmin = onGroupAdminClick,
+                    onAddContact = onAddContactClick,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
             // В разделе каналов пусто - объясняем, где их взять.
             items.isEmpty() && section == InboxSection.Channels -> {
                 HintBubble(
@@ -1078,6 +1092,18 @@ private fun SectionPage(
                 }
             }
 
+            // Пустая ручная папка: объявление про контакт, группу и канал
+            // (задача 58). Ветка раньше карточки Избранного, иначе та
+            // перекрывала папку общим «Нет чатов» (жалоба по скриншоту).
+            items.isEmpty() && currentFolder?.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM -> {
+                EmptyFolderChats(
+                    onAddContact = onAddContactClick,
+                    onCreateGroup = onCreateGroupClick,
+                    onCreateChannel = onCreateChannelClick,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
             // Даже на новом аккаунте «Избранное» доступно как первый личный
             // контакт: туда можно сразу складывать заметки и файлы.
             items.isEmpty() && showSavedContact -> {
@@ -1123,11 +1149,14 @@ private fun SectionPage(
                 ) {
                     // Истории: полоса сверху ленты.
                     if (showStories) item(key = "stories") {
-                        com.vladimir.messenger.ui.components.StoriesStrip(
-                            stories = storiesNow,
-                            onAddClick = onAddStory,
-                            onOpenAuthor = { storyOpenAuthor = it },
-                        )
+                        // Истории — в отдельном пузыре во всю ширину ленты (задача 61).
+                        com.vladimir.messenger.ui.components.ApuBubble(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                            com.vladimir.messenger.ui.components.StoriesStrip(
+                                stories = storiesNow,
+                                onAddClick = onAddStory,
+                                onOpenAuthor = { storyOpenAuthor = it },
+                            )
+                        }
                     }
                     // Молчащий телефон — выше остальных плашек: пока ключ не
                     // читается, ни сообщения, ни истории, ни зеркало профиля
@@ -1210,6 +1239,8 @@ private fun SectionPage(
                                     onToggleReadState = onMarkChatRead,
                                     onClear = onClearChat,
                                     onDelete = onDeleteChat,
+                                    currentFolder = currentFolder,
+                                    onFolderPicker = { folderPickerKey = it },
                                 ),
                             )
 
@@ -1279,6 +1310,29 @@ private fun SectionPage(
                                             )
                                         )
                                     }
+                                    // Папки: убрать из открытой ручной папки / выбрать папку.
+                                    if (currentFolder != null && currentFolder.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM) {
+                                        val groupKey = com.vladimir.messenger.data.folder.ChatFolder.groupKey(item.group.id)
+                                        if (groupKey in currentFolder.chatKeys) {
+                                            add(
+                                                BubbleMenuAction(
+                                                    title = stringResource(R.string.folder_menu_remove),
+                                                    icon = Icons.Default.FolderOpen,
+                                                    onClick = {
+                                                        com.vladimir.messenger.data.folder.ChatFolderStore.setChatIncluded(folderContext, currentFolder.id, groupKey, false)
+                                                        android.widget.Toast.makeText(folderContext, folderContext.getString(R.string.folder_removed_toast, currentFolder.name), android.widget.Toast.LENGTH_SHORT).show()
+                                                    },
+                                                )
+                                            )
+                                        }
+                                        add(
+                                            BubbleMenuAction(
+                                                title = stringResource(R.string.folder_menu_add),
+                                                icon = Icons.Default.Folder,
+                                                onClick = { folderPickerKey = groupKey },
+                                            )
+                                        )
+                                    }
                                     add(
                                         BubbleMenuAction(
                                             title = stringResource(R.string.menu_mark_read),
@@ -1345,65 +1399,6 @@ private fun SearchTextField(
 }
 
 // Заглушка для пустого списка
-@Composable
-private fun EmptyChatList(
-    isSearchActive: Boolean,
-    onAddContact: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Раунд 48: пустое состояние тоже в пузыре HintBubble - на обоях и в ночной
-    // теме текст цвета onSurfaceVariant читался плохо.
-    HintBubble(
-        modifier = modifier.padding(32.dp),
-    ) {
-        if (isSearchActive) {
-            Icon(
-                Icons.Default.SearchOff,
-                contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint     = HintBubbleMutedColor,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                stringResource(R.string.chat_nothing_found),
-                style = MaterialTheme.typography.titleMedium,
-                color = HintBubbleTextColor,
-            )
-        } else {
-            Icon(
-                Icons.Default.Forum,
-                contentDescription = null,
-                modifier = Modifier.size(80.dp),
-                tint     = HintBubbleMutedColor,
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                stringResource(R.string.chat_no_chats),
-                style     = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color     = HintBubbleTextColor,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                stringResource(R.string.chat_add_contact_hint),
-                style     = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                color     = HintBubbleMutedColor,
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-            ApuPremiumContentButton(
-                onClick = onAddContact,
-                style = DiagnosticsActionStyle.PRIMARY,
-            ) {
-                Icon(Icons.Default.PersonAdd, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.chat_add_contact))
-            }
-        }
-    }
-
-}
-
 /**
  * «Избранное» - не сетевой собеседник, а личное хранилище. В главном списке
  * выглядит как отдельный контакт, чтобы открыть заметки/файлы можно было тем

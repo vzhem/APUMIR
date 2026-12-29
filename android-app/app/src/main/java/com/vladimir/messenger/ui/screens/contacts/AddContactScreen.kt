@@ -10,7 +10,9 @@ import com.vladimir.messenger.R
 // ADDCONTACTSCREEN.KT
 // =============================================================================
 // Добавление контакта в едином стиле APU: обои, светлые карточки-пузыри,
-// золотые акценты и понятные действия. Три пути: ссылка, @никнейм или QR.
+// золотые акценты и понятные действия. Одно единое поле на всё: @никнейм,
+// код профиля или ссылка/ключ ищутся и добавляются из него (задача 57),
+// плюс сканирование QR.
 // =============================================================================
 
 import androidx.compose.foundation.background
@@ -34,8 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
@@ -72,7 +72,6 @@ import com.vladimir.messenger.ui.components.ApuBubble
 import com.vladimir.messenger.ui.components.ApuBubbleAccentColor
 import com.vladimir.messenger.ui.components.ApuBubbleMutedColor
 import com.vladimir.messenger.ui.components.ApuFormTextField
-import com.vladimir.messenger.ui.components.ApuSearchField
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.ChatWallpaper
 import com.vladimir.messenger.ui.components.ApuPremiumContentButton
@@ -169,28 +168,60 @@ fun AddContactScreen(
                 ) {
                     ApuAddContactSectionHeader(
                         icon = Icons.Default.Search,
-                        title = stringResource(R.string.ac_find_title),
-                        subtitle = stringResource(R.string.ac_find_hint),
+                        title = stringResource(R.string.ac_unified_title),
+                        subtitle = stringResource(R.string.ac_unified_hint),
                     )
-                    ApuSearchField(
+                    // Единое поле (задача 57): сюда вводят @никнейм, код
+                    // профиля, ссылку-приглашение или ключ — что ввели, то и
+                    // ищется/добавляется. Имя контакта больше не спрашиваем:
+                    // оно приходит с профилем, а поправить можно потом.
+                    ApuFormTextField(
                         value = uiState.nickQuery,
-                        onValueChange = viewModel::onNickQueryChanged,
-                        placeholder = stringResource(R.string.ac_username_placeholder),
+                        onValueChange = viewModel::onUnifiedQueryChanged,
+                        label = stringResource(R.string.ac_unified_label),
+                        placeholder = stringResource(R.string.ac_unified_placeholder),
+                        isError = uiState.error != null,
+                        supportingText = uiState.error,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                tint = ApuBubbleAccentColor,
+                            )
+                        },
+                        // Спиннер поиска живёт в самом поле (задача 59): отдельная
+                        // строка «Ищем…» прыгала по высоте на каждом символе.
+                        trailingIcon = {
+                            // Слот спиннера — всегда одного размера (задача 60):
+                            // его появление на первом символе дёргало поле и прятало клавиатуру.
+                            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                if (uiState.nickSearching) {
+                                    ApuPremiumSpinner(
+                                        modifier = Modifier.size(18.dp),
+                                        color = ApuBubbleAccentColor,
+                                        strokeWidth = 2.dp,
+                                    )
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (uiState.nickSearching) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    ApuPremiumContentButton(
+                        onClick = viewModel::onAddContactClicked,
+                        style = DiagnosticsActionStyle.PRIMARY,
+                        enabled = uiState.inviteLink.isNotBlank() && !uiState.isLoading,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (uiState.isLoading) {
                             ApuPremiumSpinner(
-                                modifier = Modifier.size(16.dp),
-                                color = ApuBubbleAccentColor,
+                                modifier = Modifier.size(19.dp),
+                                color = ApuGoldInk,
                                 strokeWidth = 2.dp,
                             )
+                        } else {
+                            Icon(Icons.Default.PersonAdd, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.ac_searching),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ApuBubbleMutedColor,
-                            )
+                            Text(stringResource(R.string.chat_add_contact), fontWeight = FontWeight.SemiBold)
                         }
                     }
                     nicknameGroups.forEach { group ->
@@ -327,7 +358,7 @@ fun AddContactScreen(
                         Text(stringResource(R.string.ac_search_error), color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    if (!uiState.nickSearching && !uiState.nickSearchFailed &&
+                    if (!uiState.nickSearching && !uiState.nickSearchFailed && !uiState.queryIsInvite &&
                         uiState.nickQuery.trimStart('@').trim().isNotBlank() &&
                         uiState.nickResults.isEmpty()
                     ) {
@@ -378,63 +409,6 @@ fun AddContactScreen(
                             contentDescription = stringResource(R.string.ac_open_scanner),
                             tint = ApuBubbleAccentColor,
                         )
-                    }
-                }
-                // ---------------- Ссылка-приглашение ----------------
-                ApuBubble(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    ApuAddContactSectionHeader(
-                        icon = Icons.Default.Link,
-                        title = stringResource(R.string.chat_invite_link_label),
-                        subtitle = stringResource(R.string.ac_invite_hint),
-                    )
-                    ApuFormTextField(
-                        value = uiState.inviteLink,
-                        onValueChange = viewModel::onInviteLinkChanged,
-                        label = stringResource(R.string.groups_link),
-                        placeholder = stringResource(R.string.ac_link_placeholder),
-                        isError = uiState.error != null,
-                        supportingText = uiState.error,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Link,
-                                contentDescription = null,
-                                tint = ApuBubbleAccentColor,
-                            )
-                        },
-                    )
-                    ApuFormTextField(
-                        value = uiState.displayName,
-                        onValueChange = viewModel::onDisplayNameChanged,
-                        label = stringResource(R.string.ac_name_label),
-                        placeholder = stringResource(R.string.ac_name_placeholder),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = null,
-                                tint = ApuBubbleAccentColor,
-                            )
-                        },
-                    )
-                    ApuPremiumContentButton(
-                        onClick = viewModel::onAddContactClicked,
-                        style = DiagnosticsActionStyle.PRIMARY,
-                        enabled = uiState.inviteLink.isNotBlank() && !uiState.isLoading,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (uiState.isLoading) {
-                            ApuPremiumSpinner(
-                                modifier = Modifier.size(19.dp),
-                                color = ApuGoldInk,
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(Icons.Default.PersonAdd, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.chat_add_contact), fontWeight = FontWeight.SemiBold)
-                        }
                     }
                 }
 

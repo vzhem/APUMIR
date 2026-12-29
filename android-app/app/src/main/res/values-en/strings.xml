@@ -10,6 +10,8 @@
 
     <string name="inbox_all">All</string>
     <string name="inbox_unread">Unread</string>
+    <string name="inbox_join_requests">Requests</string>
+    <string name="inbox_join_requests_hint">Join requests to your groups and channels will appear here — you can approve or reject them right from this tab.</string>
     <string name="inbox_chats">Chats</string>
     <string name="inbox_groups">Groups</string>
     <string name="inbox_channels">Channels</string>
@@ -231,7 +233,7 @@
     <string name="settings_stop_stuck">Stop stuck sends</string>
     <string name="settings_stop_stuck_hint">Cancels unfinished sends and clears their queues</string>
     <string name="settings_clear_done">Clear completed</string>
-    <string name="settings_clear_done_hint">Frees space; saved files stay with you</string>
+    <string name="settings_clear_done_hint">Frees space; files pinned in Saved stay untouched</string>
     <string name="settings_seed_priority">Who gets it first</string>
     <string name="settings_background_mode_title">Phone mode</string>
     <string name="settings_mode_automatic">Economy mode</string>
@@ -604,6 +606,20 @@
     <string name="admin_perms_title">Admin permissions</string>
     <string name="admin_make_admin">Make admin</string>
     <string name="admin_no_requests">No new requests</string>
+    <!-- Blocklist (owner, 2026-12-28) -->
+    <string name="section_blocklist">Blocklist</string>
+    <string name="blocklist_block">Block</string>
+    <string name="blocklist_unblock">Unblock</string>
+    <string name="blocklist_badge">Blocked</string>
+    <string name="blocklist_confirm_title">Block this person?</string>
+    <string name="blocklist_confirm_body">Their private messages, calls, reactions and stories will stop arriving. Existing correspondence stays.</string>
+    <string name="blocklist_cannot_send">This contact is on your blocklist</string>
+    <string name="blocklist_chat_notice">You blocked this contact — their messages, calls, reactions and stories never arrive.</string>
+    <string name="blocklist_empty_title">Blocklist is empty</string>
+    <string name="blocklist_empty_hint">You can block someone from their profile or from the menu of their chat.</string>
+    <string name="blocklist_blocked_at">Blocked: %1$s</string>
+    <string name="blocklist_count">Blocked subscribers: %1$d</string>
+    <string name="blocklist_note">Blocking covers private messages, calls, reactions and stories. In groups and channels the person remains a member — there an admin ban is needed. Messages received while blocked are not restored.</string>
     <string name="admin_approve">Approve</string>
     <string name="admin_reject">Reject</string>
     <string name="admin_approval_only">Join only after approval</string>
@@ -784,7 +800,7 @@
     <string name="peer_routing_details">How the score works</string>
     <string name="peer_routing_hide">Hide explanation</string>
     <string name="peer_summary_nodes">Nodes</string>
-    <string name="peer_summary_direct">Direct</string>
+    <string name="peer_summary_direct">Direct address</string>
     <string name="peer_summary_average">Average score</string>
     <string name="peer_availability">Availability</string>
     <string name="peer_filter_all">All</string>
@@ -903,6 +919,11 @@
     <string name="call_mic_on">Unmute microphone</string>
     <string name="call_mic_off">Mute microphone</string>
     <string name="call_end">End</string>
+    <string name="call_log_outgoing">Outgoing call</string>
+    <string name="call_log_incoming">Incoming call</string>
+    <string name="call_log_missed">Missed call</string>
+    <string name="call_log_declined">Incoming call declined</string>
+    <string name="call_log_failed">Call didn\'t go through</string>
     <string name="call_speaker_off">Speaker off</string>
     <string name="call_speaker">Speaker</string>
     <string name="call_cancel">Cancel call</string>
@@ -1372,6 +1393,10 @@
     <string name="ac_incomplete_address">An incomplete address cannot be added. Ask for a current link or QR code.</string>
     <string name="ac_find_hint">Enter an @username or profile code. Search uses profiles known to this device.</string>
     <string name="ac_username_placeholder">@username or 482-915</string>
+    <string name="ac_unified_title">@username, code or link</string>
+    <string name="ac_unified_hint">Enter an @username, a 482-915 profile code, an invite link or a pk_… key — we will find them among profiles known to this device or add them from the link.</string>
+    <string name="ac_unified_label">@username, code or link</string>
+    <string name="ac_unified_placeholder">@username, 482-915 code or invite link</string>
     <string name="ac_searching">Searching known profiles…</string>
     <string name="ac_scan_qr">Scan QR code</string>
     <string name="ac_scan_hint">Quickly add someone next to you</string>
@@ -1760,6 +1785,8 @@
     </plurals>
     <string name="diag_report_failed">report collection did not finish (%1$s) — tap “%2$s”</string>
     <string name="peer_nodes_online_tpl">%1$d connected — open rating</string>
+    <string name="peer_nodes_lastknown_tpl">%1$d connected at last check — open rating</string>
+    <string name="peer_direct_seen_tpl">yes · seen %1$s ago</string>
     <string name="swarm_limits_tpl">up to %1$d packets per minute, %2$d at a time</string>
     <string name="settings_seed_priority_body">Contacts, verified and stable nodes go first, then everyone else. In normal and economy modes on mobile data, and when the battery is below %1$d %%, the pace is halved.</string>
     <string name="settings_forward_space_title">Space for forwarding: %1$s</string>
@@ -1969,6 +1996,7 @@ The file is not on this phone</string>
     <string name="voice_preview">Voice preview</string>
     <string name="voice_finish_recording">Stop recording</string>
     <string name="voice_pause">Pause</string>
+    <string name="voice_resume">Resume</string>
     <string name="voice_speed_normal">1x</string>
     <string name="voice_speed_half">0.5x</string>
     <string name="voice_speed_three_quarters">0.75x</string>
@@ -2084,6 +2112,7 @@ The file is not on this phone</string>
     <string name="story_reaction_add">React to story</string>
     <string name="story_reactions_empty">No reactions yet</string>
     <string name="story_reactions_count">Reactions: %1$d</string>
+    <string name="story_reactions_who">Who reacted</string>
     <string name="story_comments">Story comments</string>
     <string name="story_comments_open">Comments</string>
     <string name="story_comments_count">Comments: %1$d</string>
@@ -2484,6 +2513,16 @@ The file is not on this phone</string>
     <string name="folder_type_chat">Personal chat</string>
     <string name="folder_type_group">Group</string>
     <string name="folder_type_channel">Channel</string>
+    <string name="folder_menu_add">Add to folder…</string>
+    <string name="folder_empty_title">Nothing here yet</string>
+    <string name="folder_empty_hint">You can add a contact, a group or a channel here: create new ones with the buttons below, or put existing ones here from a chat menu (Add to folder…) or with the + button on this tab.</string>
+    <string name="folder_menu_remove">Remove from folder</string>
+    <string name="folder_picker_empty">No custom folders yet. Create one below or in Settings > Chat folders.</string>
+    <string name="folder_removed_toast">Removed from folder %1$s</string>
+    <string name="diag_copy_errors">Errors only</string>
+    <string name="diag_copy_journal">Journal only</string>
+    <string name="diag_copy_logcat">Process log only</string>
+    <string name="diag_variant_empty">Nothing here yet to copy</string>
     <string name="invite_privacy_title">Who can invite you to groups and channels</string>
     <string name="invite_privacy_hint">An invitation arrives as a card in a personal chat. From those who are not allowed to invite you, nothing shows up at all: no card in the chat, no notification, no unread badge — complete silence, as if nothing ever came. The sender, however, gets a notification that the invitation was not delivered and why. You can always join by a link you pasted yourself, whatever the setting.</string>
     <string name="invite_privacy_all">Everyone</string>
@@ -2801,6 +2840,7 @@ The file is not on this phone</string>
     <string name="section_exit">Sign out and delete</string>
     <string name="chat_photo_title">Photo</string>
     <string name="chat_photo_take">Take a photo</string>
+    <string name="media_capture_button">Photo or video</string>
     <string name="chat_photo_caption_hint">Add a caption…</string>
     <string name="chat_photo_aspect_original">As shot</string>
     <string name="chat_photo_rotate">Rotate</string>
@@ -2813,6 +2853,18 @@ The file is not on this phone</string>
     <string name="chat_photo_size">Size after compression: %1$s</string>
     <string name="chat_photo_size_counting">Calculating size…</string>
     <string name="chat_photo_no_camera">No camera access: allow it in settings</string>
+    <string name="chat_media_picker_title">Photos and videos</string>
+    <string name="chat_media_picker_allow">Allow photo access</string>
+    <string name="chat_media_picker_allow_hint">Photo and video access on this device is needed to pick media here. Without it you can still attach a file with the system picker.</string>
+    <string name="chat_media_picker_system">Attach a file…</string>
+    <string name="chat_media_picker_quality">Video quality</string>
+    <string name="chat_media_picker_quality_original">Original</string>
+    <string name="chat_media_picker_quality_high">High</string>
+    <string name="chat_media_picker_quality_medium">Compressed</string>
+    <string name="chat_media_picker_quality_economy">Economy</string>
+    <string name="chat_media_picker_quality_hint">Compressed video: ≈ %1$s instead of %2$s</string>
+    <string name="chat_media_picker_compressing">Compressing video…</string>
+    <string name="chat_media_picker_empty">No photos or videos yet</string>
     <string name="chat_photo_failed">Could not prepare the photo</string>
     <string name="pet_name_title">Pet name</string>
     <string name="pet_name_placeholder">What is your pet called</string>
@@ -2822,4 +2874,33 @@ The file is not on this phone</string>
     <string name="pet_name_clear">Remove name</string>
     <string name="pet_name_default_is">Usually called “%1$s”</string>
     <string name="pet_name_rank_hint">You can name your pet from the “Friend Circle” rank — the third rank or higher.</string>
+    <string name="settings_keep_forever_title">Always keep received files</string>
+    <string name="settings_keep_forever_hint">Files already on this phone are not deleted by age: they stay until you remove them in the media library or with the “Clear completed” button below. The phone also keeps serving group files to newcomers until they have their own copies.</string>
+    <string name="settings_load_history_title">Load old group history</string>
+    <string name="settings_load_history_hint">When you join a group or channel, the phone requests old posts and topic messages. Turn this off to start a new group from a clean slate.</string>
+    <string name="settings_open_library_title">Phone media library</string>
+    <string name="settings_open_library_hint">Photos, videos and files already on this phone: they open instantly, no re-downloading; unwanted ones can be deleted selectively.</string>
+    <string name="menu_group_media">Files on this phone</string>
+    <string name="library_title">Media library</string>
+    <string name="library_group_title">Group files</string>
+    <string name="library_tab_photos">Photos</string>
+    <string name="library_tab_videos">Videos</string>
+    <string name="library_tab_files">Files</string>
+    <string name="library_counts">Photos %1$d • Videos %2$d • Files %3$d</string>
+    <string name="library_selected">Selected: %1$d</string>
+    <string name="library_empty_photos">No photos yet</string>
+    <string name="library_empty_videos">No videos yet</string>
+    <string name="library_empty_files">No files yet</string>
+    <string name="library_empty_hint">Full copies will appear here on their own when they arrive in chats or groups, and will stay on the phone until you delete them yourself.</string>
+    <string name="library_delete_title">Delete selected?</string>
+    <string name="library_delete_text">This will be deleted from this phone: %1$d file(s), about %2$s. Chat messages will stay as they are.</string>
+    <string name="library_no_full_file_title">No full file here</string>
+    <string name="library_no_full_file_text">Only a smaller preview is left on this phone. The full file stayed with the other side — there is nothing full to open here.</string>
+    <string name="library_open_failed">No app can open this file</string>
+    <string name="library_ok">Got it</string>
+    <string name="ga_tab_media">Media</string>
+    <string name="ga_tab_files">Files</string>
+    <string name="library_empty_media">No media yet</string>
+    <string name="chat_media_picker_camera">Camera</string>
+    <string name="library_download_started">Asking members for the file — it will appear here once downloaded.</string>
 </resources>

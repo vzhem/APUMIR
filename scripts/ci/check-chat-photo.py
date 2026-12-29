@@ -87,11 +87,15 @@ class ChatPhotoContractTest(unittest.TestCase):
     def test_photo_is_taken_and_sent_from_the_chat(self):
         bar = read(self.INPUT_BAR)
         self.assertIn("onCameraClick: (() -> Unit)? = null", bar)
-        self.assertIn("Icons.Filled.PhotoCamera", bar)
+        # Задача 55: отдельной кнопки камеры больше нет — фото снимается
+        # объединённой кнопкой «фото или видео» (MediaCaptureButton),
+        # фото-действие внутри неё — прежний onCameraClick.
+        self.assertIn("MediaCaptureButton(", bar)
+        self.assertIn("onTakePhoto = onCameraClick", bar)
         # Кнопка стоит в нижнем ряду, слева от поля: снять фото можно сразу,
         # не начиная набирать текст (ряд над полем виден только при наборе).
         field = bar.find("            BasicTextField(")
-        camera = bar.find("Icons.Filled.PhotoCamera")
+        camera = bar.find("MediaCaptureButton(")
         focused_row = bar.find("if (inputFocused) {")
         self.assertGreater(field, 0, "поле ввода в панели не найдено")
         self.assertGreater(camera, focused_row, "кнопка камеры уехала в ряд набора текста")
@@ -122,15 +126,22 @@ class ChatPhotoContractTest(unittest.TestCase):
         # Владелец 2026-12-24: «Нужно сделать и в группах и в каналах».
         group = read(MAIN / "ui/screens/groups/GroupChatScreen.kt")
         self.assertIn("rememberChatPhotoAttach(viewModel::onFileSelected)", group)
-        self.assertIn("photoAttach.openEditorIfImage(picked)", group)
-        self.assertIn("onCameraClick = if (photoAttach.allowed)", group)
-        # Кнопка камеры в группе и канале живёт в поле ввода — одна на обоих.
+        # Скрепка в группе открывает галерею в духе Telegram (п. S 2026-12-26),
+        # выбранная картинка по-прежнему идёт через редактор (handleMediaPicks).
+        self.assertIn("photoAttach.openMediaPicker()", group)
+        # Задача 55: фото в группе — объединённая кнопка «фото или видео»
+        # в тулбаре; полку поля группа больше не использует (onCameraClick = null).
+        self.assertIn("MediaCaptureButton(", group)
+        self.assertIn("onTakePhoto = if (photoAttach.allowed)", group)
+        self.assertIn("onCameraClick = null,", group)
+        # Само поле по-прежнему умеет камеру как параметр — одна реализация на всех.
         field = read(MAIN / "ui/components/ApuBubbleField.kt")
         self.assertIn("onCameraClick: (() -> Unit)? = null", field)
         self.assertIn("ChatPhotoCameraIcon(click)", field)
         channel = read(MAIN / "ui/screens/channels/ChannelScreen.kt")
         self.assertIn("rememberChannelPhotoAttach(", channel)
-        self.assertIn("ChatPhotoCameraIcon(onClick = { photoAttach.openCamera() })", channel)
+        self.assertIn("MediaCaptureButton(", channel)
+        self.assertIn("onTakePhoto = { photoAttach.openCamera() }", channel)
         # В канале фото живёт строкой в посте: кадр ужимается и уходит экрану.
         self.assertIn("InlineImage.encodeForPost", read(MAIN / "ui/components/ChannelPhotoAttach.kt"))
 

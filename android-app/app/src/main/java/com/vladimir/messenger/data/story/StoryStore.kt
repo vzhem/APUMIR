@@ -73,8 +73,12 @@ object StoryStore {
         }
     }
 
+    // Чёрный список: истории заблокированных не показываем ни одному экрану.
     fun active(nowMs: Long = System.currentTimeMillis()): List<Story> =
-        _items.value.filter { nowMs - it.createdAtMs in 0 until LIFETIME_MS }
+        _items.value.filter {
+            nowMs - it.createdAtMs in 0 until LIFETIME_MS &&
+                !com.vladimir.messenger.data.block.BlocklistStore.isBlocked(it.authorId)
+        }
 
     fun markSeen(id: String) {
         synchronized(lock) {
@@ -91,6 +95,8 @@ object StoryStore {
 
     fun receive(authorId: String, authorName: String, content: String): Boolean {
         if (!isStoryPacket(content)) return false
+        // Чёрный список: истории и отклики на мои истории от заблокированного не принимаем.
+        if (com.vladimir.messenger.data.block.BlocklistStore.isBlocked(authorId)) return true
         if (authorId.length !in 1..256) return true
         // Отклик на историю (значок, комментарий, сводка, просьба сводки) едет
         // тем же префиксом, но своим конвертом: разбираем его ДО json истории и

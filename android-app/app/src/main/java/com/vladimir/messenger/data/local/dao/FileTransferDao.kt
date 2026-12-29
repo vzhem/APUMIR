@@ -232,6 +232,21 @@ interface FileTransferDao {
     )
     suspend fun getExpiredIncomplete(nowMs: Long, limit: Int): List<FileTransferEntity>
 
+    /**
+     * То же, но без SEEDING: строки авторской раздачи роя в вечном режиме
+     * ([FileRetentionSettings]) не потеряшки — телефон отдаёт файл новичкам,
+     * пока живёт копия, и уборка их не трогает.
+     */
+    @Query(
+        """
+        SELECT * FROM file_transfers
+        WHERE expiresAtMs < :nowMs AND state != 'COMPLETE' AND state != 'SEEDING'
+        ORDER BY expiresAtMs ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getExpiredIncompleteExcludingSeeding(nowMs: Long, limit: Int): List<FileTransferEntity>
+
     @Query("SELECT DISTINCT messageId FROM file_transfers WHERE chatId = :chatId AND displayName NOT LIKE 'apu-story-video-%' AND displayName NOT LIKE 'apu-avatar-video-%' LIMIT :limit")
     suspend fun chatTransferMessageIdsForClear(chatId: String, limit: Int): List<String>
 
@@ -351,6 +366,26 @@ interface FileTransferDao {
 
     @Query("SELECT * FROM file_transfers WHERE state = 'COMPLETE'")
     suspend fun getCompleted(): List<FileTransferEntity>
+
+    /**
+     * Строки медиатеки телефона: завершённые и раздающие роя, кроме чужой
+     * кастодии (CUSTODY — не данные владельца, у них свой срок).
+     */
+    @Query(
+        """
+        SELECT * FROM file_transfers
+        WHERE state IN ('COMPLETE', 'SEEDING') AND direction != 'CUSTODY'
+        ORDER BY createdAtMs DESC
+        """
+    )
+    suspend fun getLibraryRows(): List<FileTransferEntity>
+
+    /**
+     * Передачи, положенные владельцем в «Избранное»: файлы этих передач уборка
+     * по сроку не трогает, пока жива запись в `saved_items` (задача 36).
+     */
+    @Query("SELECT transferId FROM saved_items WHERE transferId IS NOT NULL")
+    suspend fun getSavedLinkedTransferIds(): List<String>
 
     /**
      * Передачи одного файла в одном чате (рой, этап 9: файл группы). У

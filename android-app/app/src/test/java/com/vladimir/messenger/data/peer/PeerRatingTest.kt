@@ -182,4 +182,15 @@ class PeerRatingTest {
         // Временная мера: срок вышел - узел снова оценивается как обычно.
         assertEquals(clean.score(now + 120_000L), burst.score(now + 120_000L))
     }
+
+    @Test
+    fun directLinkStalenessThreshold() {
+        // Диаг 2026-12-28 (@server10): «Прямая связь: есть» у давно не
+        // виденного узла читалось как «доступен сейчас».
+        assertFalse(directLinkStale(now, now))
+        assertFalse(directLinkStale(now, now + DIRECT_STALE_MS))
+        assertTrue(directLinkStale(now, now + DIRECT_STALE_MS + 1))
+        // Никогда не видели — не «устарело», а просто нет данных.
+        assertFalse(directLinkStale(0L, now + 365L * 24 * 3600 * 1000))
+    }
 }

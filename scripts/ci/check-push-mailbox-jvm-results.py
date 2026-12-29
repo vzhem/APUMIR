@@ -402,6 +402,7 @@ EXPECTED = {
         "cancellationInsideBrokenDiagnosticsStopsTheRemainingPage",
         "transportFailuresAndCancellationNeverTurnIntoCompletedScans",
         "aSlowPageStopsThePassAtItsBudget",
+        "aHangingPageIsCutOffByTheRemainingBudget",
     },
 }
 

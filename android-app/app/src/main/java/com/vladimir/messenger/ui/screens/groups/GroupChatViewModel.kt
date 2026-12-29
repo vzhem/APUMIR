@@ -38,9 +38,9 @@ class GroupChatViewModel @Inject constructor(
     private val savedItems: com.vladimir.messenger.data.repository.SavedItemsRepository,
     private val reactionRepository: com.vladimir.messenger.data.reaction.ReactionRepository,
     private val repostRepository: com.vladimir.messenger.data.repost.RepostRepository,
-    private val groupFiles: com.vladimir.messenger.data.group.GroupFileSwarm,
+    internal val groupFiles: com.vladimir.messenger.data.group.GroupFileSwarm,
     private val fileTransferDao: com.vladimir.messenger.data.local.dao.FileTransferDao,
-    private val fileTransferRouter: com.vladimir.messenger.data.file.FileTransferRouter,
+    internal val fileTransferRouter: com.vladimir.messenger.data.file.FileTransferRouter,
     private val botApi: com.vladimir.messenger.service.BotApi,
     private val chatRepository: com.vladimir.messenger.data.repository.ChatRepository,
     private val notificationMuteStore: NotificationMuteStore,
@@ -59,7 +59,7 @@ class GroupChatViewModel @Inject constructor(
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { groupRepository.requestWallpaper(groupId) } }
     }
 
-    private val groupId: String = savedStateHandle.get<String>("groupId").orEmpty()
+    internal val groupId: String = savedStateHandle.get<String>("groupId").orEmpty()
 
     /**
      * Знак VIP и золотое кольцо у участников: подписка на поток узлов-элиты.
@@ -831,13 +831,6 @@ class GroupChatViewModel @Inject constructor(
                 .onFailure { e -> _uiState.update { it.copy(error = appContext.getString(R.string.gc_request_failed, e.message)) } }
         }
     }
-
-    /** Моя авторская копия файла (превью картинки, «Поделиться»). */
-    fun authorCopyFor(sha256: String): java.io.File? = groupFiles.authorCopy(groupId, sha256)
-
-    /** Принятый файл: копия у меня (для «Открыть»/«Поделиться»). */
-    fun receivedFileFor(transfer: com.vladimir.messenger.data.local.entity.FileTransferEntity): java.io.File? =
-        fileTransferRouter.receivedFileFor(transfer)
 
     fun requestSaveReceivedFile(transfer: com.vladimir.messenger.data.local.entity.FileTransferEntity) {
         val file = receivedFileFor(transfer) ?: return

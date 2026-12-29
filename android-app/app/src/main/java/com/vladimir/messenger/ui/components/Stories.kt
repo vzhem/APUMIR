@@ -282,13 +282,27 @@ private fun StoryBubble(
         Text(
             title,
             style = MaterialTheme.typography.labelSmall,
+            // Подпись — на плашке поверхности темы (задача 56): голый текст
+            // лежал прямо на обоях и в тёмной теме не читался («Моя история»
+            // тонула), а тема может не совпадать с цветом обоев. Плашка, как
+            // у дат в чате, читается на любых обоях в обеих темах.
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             // Подпись в стопке прячется, но место под неё остаётся: полоса не
             // прыгает вверх-вниз при раздвигании.
+            // Подпись меряется по ПОЛНОЙ ширине текста и выходит за слот
+            // (задача 59): в ширине слота «Моя история» обрезалась в «Моя исто…».
             modifier = Modifier
+                .wrapContentWidth(unbounded = true)
                 .graphicsLayer { alpha = labelAlpha }
+                .background(
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    RoundedCornerShape(50),
+                )
+                .padding(horizontal = 7.dp, vertical = 1.dp)
                 .then(if (self || showLabel) Modifier.clickable(onClick = tap) else Modifier),
         )
     }
@@ -455,6 +469,8 @@ fun StoryViewerDialog(
     // останавливают ленту (см. ключи LaunchedEffect ниже).
     var showReactionPicker by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
+    var showReactors by remember { mutableStateOf(false) }
+    var reactorEmoji by remember { mutableStateOf<String?>(null) }
     val feedback = rememberStoryFeedback(current.id)
     var resumed by remember(owner) { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(owner) {
@@ -486,9 +502,9 @@ fun StoryViewerDialog(
     // откликов у автора. Просьба ограничена по частоте правилами очереди.
     LaunchedEffect(current.id) { onStoryShown?.invoke(current) }
     val autoAdvanceStories = com.vladimir.messenger.ui.motion.animationPreferences().storyAdvance
-    LaunchedEffect(current.id, held, userPaused, confirmDelete, resumed, showReactionPicker, showComments, autoAdvanceStories) {
+    LaunchedEffect(current.id, held, userPaused, confirmDelete, resumed, showReactionPicker, showComments, showReactors, autoAdvanceStories) {
         if (!autoAdvanceStories) return@LaunchedEffect
-        if (StoryPlayback.frozen(held || showReactionPicker || showComments, userPaused, confirmDelete, resumed)) {
+        if (StoryPlayback.frozen(held || showReactionPicker || showComments || showReactors, userPaused, confirmDelete, resumed)) {
             return@LaunchedEffect
         }
         if (current.video != null) return@LaunchedEffect
@@ -611,7 +627,7 @@ fun StoryViewerDialog(
                     if (current.video != null) {
                         androidx.compose.runtime.key(current.authorId, current.id) {
                             StoryVideoPlayer(current,
-                                paused = StoryPlayback.frozen(held || showReactionPicker || showComments, userPaused, confirmDelete, resumed),
+                                paused = StoryPlayback.frozen(held || showReactionPicker || showComments || showReactors, userPaused, confirmDelete, resumed),
                                 onProgress = { progress = it }, onEnded = { if (autoAdvanceStories) nextNow() })
                         }
                     } else Crossfade(targetState = current, animationSpec = tween(if (com.vladimir.messenger.ui.motion.animationPreferences().storyMotion) 220 else 0), label = "story-content") { story ->
@@ -630,6 +646,7 @@ fun StoryViewerDialog(
                         onOpenPicker = { showReactionPicker = true },
                         onToggleEmoji = { emoji -> onReact?.invoke(current, emoji) },
                         onOpenComments = { showComments = true },
+                        onOpenReactors = { emoji -> reactorEmoji = emoji; showReactors = true },
                     )
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -664,6 +681,13 @@ fun StoryViewerDialog(
             summary = feedback,
             onSend = { body -> onComment?.invoke(current, body) },
             onDismiss = { showComments = false },
+        )
+    }
+    if (showReactors) {
+        StoryReactorsDialog(
+            summary = feedback,
+            focusEmoji = reactorEmoji,
+            onDismiss = { showReactors = false },
         )
     }
     if (confirmDelete && current.mine && onDeleteMine != null) {

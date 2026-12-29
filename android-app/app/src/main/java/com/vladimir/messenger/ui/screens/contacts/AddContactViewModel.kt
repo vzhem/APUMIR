@@ -40,6 +40,8 @@ data class AddContactUiState(
     val nickResults: List<NicknameEntity> = emptyList(),
     val nickSearching: Boolean = false,
     val nickSearchFailed: Boolean = false,
+    /** Единое поле: текущий ввод похож на ссылку/ключ — поиск по реестру не нужен и «не нашлось» не показываем. */
+    val queryIsInvite: Boolean = false,
     /** Current profile address on this phone, if the engine is already up. */
     val currentOwnerId: String? = null,
     /** Only owners proven by the device-local Keystore history are eligible for cleanup. */
@@ -76,7 +78,9 @@ class AddContactViewModel @Inject constructor(
         val generation = searchGeneration.incrementAndGet()
         searchJob?.cancel()
         val clean = value.trim().removePrefix("@").trim()
-        _uiState.update { it.copy(nickQuery = value, nickResults = emptyList(),
+        // Прежние результаты на каждом символе не очищаем (задача 59): скачущая
+        // высота карточки дёргала окно и клавиатура убиралась при вводе.
+        _uiState.update { it.copy(nickQuery = value, nickResults = if (clean.isEmpty()) emptyList() else it.nickResults,
             nickSearching = clean.isNotEmpty(), nickSearchFailed = false, notice = null) }
         if (clean.isEmpty()) return
         searchJob = viewModelScope.launch(Dispatchers.IO) {
@@ -110,6 +114,41 @@ class AddContactViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /**
+     * Единое поле добавления (задача 57): в него вводят что угодно — @никнейм,
+     * код профиля 482-915, ссылку-приглашение или ключ. Ник/код сразу ищутся
+     * по реестру известных профилей; ссылку/ключ поиск не дёргает — их
+     * разбирает кнопка добавления ([onAddContactClicked] по inviteLink).
+     */
+    fun onUnifiedQueryChanged(value: String) {
+        val inviteLike = isInviteLike(value)
+        _uiState.update {
+            it.copy(inviteLink = value, error = null, contactAdded = false, queryIsInvite = inviteLike)
+        }
+        if (inviteLike) {
+            searchGeneration.incrementAndGet()
+            searchJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    nickQuery = value, nickResults = emptyList(), nickSearching = false,
+                    nickSearchFailed = false, notice = null,
+                )
+            }
+            return
+        }
+        onNickQueryChanged(value)
+    }
+
+    /** Похож ли ввод на приглашение (ссылка, короткий код ссылки, ключ pk_), а не на ник/код поиска. */
+    private fun isInviteLike(raw: String): Boolean {
+        val text = raw.trim()
+        if (text.isBlank()) return false
+        if (text.contains("://")) return true
+        if (text.contains("pk_")) return true
+        if (ShortLinks.isShortLink(text)) return true
+        return InviteLinkParser.parse(text) != null
     }
 
     private suspend fun activatePeerRoute(peerId: String) {
@@ -311,7 +350,13 @@ class AddContactViewModel @Inject constructor(
     }
 
     fun onInviteLinkChanged(value: String) {
-        _uiState.update { it.copy(inviteLink = value, error = null, contactAdded = false) }
+        // Единое поле показывает и ссылку из диплинка/QR: держим nickQuery и inviteLink в синхроне.
+        _uiState.update {
+            it.copy(
+                inviteLink = value, nickQuery = value, queryIsInvite = isInviteLike(value),
+                error = null, contactAdded = false,
+            )
+        }
     }
 
     fun clearError() {
@@ -377,6 +422,7 @@ class AddContactViewModel @Inject constructor(
                         it.copy(
                             isLoading = false,
                             nickQuery = rawQuery,
+                            queryIsInvite = false,
                             nickResults = matches,
                             currentOwnerId = current,
                             notice = appContext.getString(R.string.dpb_callsign_multiple),
