@@ -446,7 +446,7 @@ fun ChatListScreen(
                         onDecideJoinRequest = viewModel::decideJoinRequest,
                         onChatClick = onChatClick,
                         onSavedClick = onSavedClick,
-                        onAddContactClick = onAddContactClick,
+                        onAddContactClick = onAddContactClick, onCreateGroupClick = onCreateGroupClick, onCreateChannelClick = onCreateChannelClick,
                         onCallClick = onCallClick,
                         onVideoCallClick = onVideoCallClick,
                         // Плашка «телефон молчит» ведёт в восстановление профиля
@@ -932,7 +932,7 @@ private fun SectionPage(
     onToggleGroupArchive: (InboxGroup) -> Unit = {},
     onToggleGroupMute: (InboxGroup) -> Unit = {},
     /** Прокрутка подошла к концу загруженного - пора досыпать страницу. */
-    onLoadMore: () -> Unit = {},
+    onLoadMore: () -> Unit = {}, onCreateGroupClick: () -> Unit = {}, onCreateChannelClick: () -> Unit = {},
     currentFolder: com.vladimir.messenger.data.folder.ChatFolder? = null, // ручная папка страницы (меню папок)
 ) {
     val storiesAll by com.vladimir.messenger.data.story.StoryStore.items.collectAsStateWithLifecycle()
