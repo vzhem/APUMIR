@@ -5,8 +5,14 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vladimir.messenger.data.local.dao.GroupDao
+import com.vladimir.messenger.data.local.dao.InboxPinDao
+import com.vladimir.messenger.data.local.dao.InboxPinKind
+import com.vladimir.messenger.data.local.dao.InboxPinMutation
+import com.vladimir.messenger.data.mirror.MirrorHub
 import com.vladimir.messenger.data.repository.ContactRepository
+import com.vladimir.messenger.domain.model.Chat
 import com.vladimir.messenger.domain.model.Contact
+import com.vladimir.messenger.ui.screens.chat.clearChatAction
 import com.vladimir.messenger.util.GroupInviteRef
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -42,6 +48,8 @@ data class InvitableGroup(
 class ContactsViewModel @Inject constructor(
     private val contactRepository: ContactRepository,
     private val groupDao: GroupDao,
+    private val inboxPinDao: InboxPinDao,
+    private val chatClear: com.vladimir.messenger.data.chatclear.ChatClearDelivery,
     private val chatRepository: com.vladimir.messenger.data.repository.ChatRepository,
     private val groupRepository: com.vladimir.messenger.data.group.GroupRepository,
     private val peerRankStore: com.vladimir.messenger.data.rank.PeerRankStore,
@@ -96,6 +104,64 @@ class ContactsViewModel @Inject constructor(
             // повторять прежнюю поломку с пустым экраном.
             if (chatId != null) onReady(chatId)
         }
+    }
+
+    // ── Действия меню контакта (задача 60): те же, что у личного чата на главной ──
+
+    /** Закрепить/открепить личный чат контакта (та же логика пина, что на главном экране). */
+    fun togglePin(chat: Chat) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pinned = !chat.isPinned
+            val atMs = if (pinned) System.currentTimeMillis() else 0L
+            when (inboxPinDao.setPersonalPinned(chat.contactId, pinned, atMs)) {
+                InboxPinMutation.UPDATED ->
+                    MirrorHub.publishInboxPin(InboxPinKind.PERSONAL.wireValue, chat.contactId, pinned, atMs)
+                InboxPinMutation.LIMIT_REACHED -> withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        appContext,
+                        com.vladimir.messenger.data.local.InboxPinPolicy.LIMIT_REACHED_MESSAGE,
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                InboxPinMutation.NOT_FOUND -> withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        appContext,
+                        appContext.getString(R.string.clv_chat_unavailable),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                InboxPinMutation.UNCHANGED -> Unit
+            }
+        }
+    }
+
+    /** Убрать личный чат контакта в архив или вернуть его в общий список. */
+    fun setChatArchived(chatId: String, archived: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { chatRepository.setChatArchived(chatId, archived) }
+        }
+    }
+
+    /** Поставить/снять беззвучный режим личного чата контакта («навсегда», как в меню главной). */
+    fun setChatMuted(chatId: String, muted: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                chatRepository.setChatMutedUntil(
+                    chatId,
+                    if (muted) com.vladimir.messenger.data.repository.ChatRepository.MUTED_FOREVER_MS else 0L,
+                )
+            }
+        }
+    }
+
+    /** Отметить прочитанным/непрочитанным личный чат контакта. */
+    fun toggleChatReadState(chatId: String) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { chatRepository.toggleReadState(chatId) } }
+    }
+
+    /** Очистить переписку личного чата контакта (чат остаётся, как в меню главной). */
+    fun clearChatHistory(chatId: String, both: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) { clearChatAction(appContext, chatRepository, chatClear, chatId, both) }
     }
 
     /**

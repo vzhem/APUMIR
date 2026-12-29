@@ -883,6 +883,9 @@ fun MessengerNavGraph(
                 onCallContactClick = { cId, cName ->
                     navController.navigate(Screen.Call.createOutgoing(cId, cName))
                 },
+                onVideoCallContactClick = { cId, cName ->
+                    navController.navigate(Screen.Call.createOutgoing(cId, cName, video = true))
+                },
             )
         }
         composable(route = Screen.ShareProfile.route) {

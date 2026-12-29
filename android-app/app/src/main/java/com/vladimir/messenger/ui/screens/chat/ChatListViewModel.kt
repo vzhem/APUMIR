@@ -593,6 +593,10 @@ class ChatListViewModel @Inject constructor(
         pendingJoinCount: Int = 0,
     ): List<InboxSection> {
         val sections = mutableListOf(InboxSection.All)
+        // Архив — сразу за «Все» (задача 60): в конце полоски его не находили.
+        if (chats.any { it.isArchived } || groups.any { it.isArchived }) {
+            sections += InboxSection.Archive
+        }
         if (unreadCount > 0) sections += InboxSection.Unread
         // «Заявки» — рядом с «Не прочитано»: обе вкладки про то, что ждёт
         // моего решения. Появляется только когда есть что решать.
@@ -609,11 +613,6 @@ class ChatListViewModel @Inject constructor(
         // Раздел появляется только у того, кто канал создал или ведёт:
         // пустым он показываться не должен.
         if (groups.any { it.isChannel && manages(it) }) sections += InboxSection.AdminChannels
-        // р249: «Архив» виден только когда в нём что-то есть - так же, как
-        // «Не прочитано». Пустая вкладка только занимала бы место в полосе.
-        if (chats.any { it.isArchived } || groups.any { it.isArchived }) {
-            sections += InboxSection.Archive
-        }
         return sections
     }
 

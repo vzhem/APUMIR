@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -124,7 +125,7 @@ fun ApuSettingsCard(
 }
 
 @Composable
-fun ApuSettingsHeader(title: String) {
+fun ApuSettingsHeader(title: String, fontSize: TextUnit = TextUnit.Unspecified) {
     ApuHeaderBubble {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Золотая «искра» перед названием: тот же знак, что у эмблемы в
@@ -138,7 +139,9 @@ fun ApuSettingsHeader(title: String) {
             Spacer(Modifier.width(9.dp))
             Text(
                 title,
-                style = MaterialTheme.typography.titleLarge,
+                // Заголовкам в тесных шапках (рядом кнопки действий) можно дать кегль поменьше, чтобы слово влезало целиком.
+                style = if (fontSize == TextUnit.Unspecified) MaterialTheme.typography.titleLarge
+                else MaterialTheme.typography.titleLarge.copy(fontSize = fontSize),
                 fontWeight = FontWeight.Bold,
                 color = ApuHeaderTextColor,
                 maxLines = 1,

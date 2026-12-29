@@ -192,12 +192,16 @@ fun AddContactScreen(
                         // Спиннер поиска живёт в самом поле (задача 59): отдельная
                         // строка «Ищем…» прыгала по высоте на каждом символе.
                         trailingIcon = {
-                            if (uiState.nickSearching) {
-                                ApuPremiumSpinner(
-                                    modifier = Modifier.size(18.dp),
-                                    color = ApuBubbleAccentColor,
-                                    strokeWidth = 2.dp,
-                                )
+                            // Слот спиннера — всегда одного размера (задача 60):
+                            // его появление на первом символе дёргало поле и прятало клавиатуру.
+                            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                if (uiState.nickSearching) {
+                                    ApuPremiumSpinner(
+                                        modifier = Modifier.size(18.dp),
+                                        color = ApuBubbleAccentColor,
+                                        strokeWidth = 2.dp,
+                                    )
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),

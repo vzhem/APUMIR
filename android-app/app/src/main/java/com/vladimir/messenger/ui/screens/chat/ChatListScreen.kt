@@ -329,6 +329,7 @@ fun ChatListScreen(
                         when (sec) {
                             InboxSection.Unread -> uiState.unreadCount
                             InboxSection.JoinRequests -> uiState.pendingJoinCount
+                            InboxSection.Archive -> uiState.itemsBySection[InboxSection.Archive]?.size ?: 0
                             else -> 0
                         }
                     } + uiState.folders.map { uiState.folderUnread[it.id] ?: 0 },

@@ -52,6 +52,8 @@ internal fun personalChatMenuActions(
     currentFolder: com.vladimir.messenger.data.folder.ChatFolder? = null,
     /** Открыть выбор папки по ключу чата (диалог живёт на экране списка). */
     onFolderPicker: (String) -> Unit = {},
+    /** Экран контактов переиспользует это меню, но со своим удалением (контакта), а не чата. */
+    includeDeleteChat: Boolean = true,
 ): List<BubbleMenuAction> {
     // Чёрный список: состояние собеседника и само действие — здесь же в меню.
     val context = LocalContext.current
@@ -143,11 +145,11 @@ internal fun personalChatMenuActions(
             else com.vladimir.messenger.data.block.BlocklistStore.block(context, chat.contactId, chat.contactName)
         },
     ),
-    BubbleMenuAction(
+    if (includeDeleteChat) BubbleMenuAction(
         title = stringResource(R.string.menu_delete_chat),
         icon = Icons.Default.Delete,
         destructive = true,
         onClick = { onDelete(chat) },
-    ),
+    ) else null,
     )
 }

@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.R
@@ -63,7 +64,8 @@ internal fun ContactsHeader(
                     },
                 )
             } else {
-                ApuSettingsHeader(stringResource(R.string.contacts_title))
+                // Кегль меньше обычного: рядом четыре кнопки действий, и «Контакты» иначе не влезает.
+                ApuSettingsHeader(stringResource(R.string.contacts_title), fontSize = 17.sp)
             }
         },
         navigationIcon = { ApuBackButton(onClick = onBack) },
