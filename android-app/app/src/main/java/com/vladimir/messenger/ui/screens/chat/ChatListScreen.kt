@@ -1102,7 +1102,7 @@ private fun SectionPage(
 
             // Пустая ручная папка: формулировка общая (чаты, группы, каналы),
             // а не «добавьте контакт по QR» — папка не только про контакты.
-            items.isEmpty() && folder?.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM -> {
+            items.isEmpty() && currentFolder?.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM -> {
                 EmptyFolderChats(
                     modifier = Modifier.align(Alignment.Center),
                 )
