@@ -78,7 +78,9 @@ class AddContactViewModel @Inject constructor(
         val generation = searchGeneration.incrementAndGet()
         searchJob?.cancel()
         val clean = value.trim().removePrefix("@").trim()
-        _uiState.update { it.copy(nickQuery = value, nickResults = emptyList(),
+        // Прежние результаты на каждом символе не очищаем (задача 59): скачущая
+        // высота карточки дёргала окно и клавиатура убиралась при вводе.
+        _uiState.update { it.copy(nickQuery = value, nickResults = if (clean.isEmpty()) emptyList() else it.nickResults,
             nickSearching = clean.isNotEmpty(), nickSearchFailed = false, notice = null) }
         if (clean.isEmpty()) return
         searchJob = viewModelScope.launch(Dispatchers.IO) {

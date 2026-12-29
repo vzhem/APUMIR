@@ -189,6 +189,17 @@ fun AddContactScreen(
                                 tint = ApuBubbleAccentColor,
                             )
                         },
+                        // Спиннер поиска живёт в самом поле (задача 59): отдельная
+                        // строка «Ищем…» прыгала по высоте на каждом символе.
+                        trailingIcon = {
+                            if (uiState.nickSearching) {
+                                ApuPremiumSpinner(
+                                    modifier = Modifier.size(18.dp),
+                                    color = ApuBubbleAccentColor,
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     ApuPremiumContentButton(
@@ -207,21 +218,6 @@ fun AddContactScreen(
                             Icon(Icons.Default.PersonAdd, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.chat_add_contact), fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    if (uiState.nickSearching) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ApuPremiumSpinner(
-                                modifier = Modifier.size(16.dp),
-                                color = ApuBubbleAccentColor,
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.ac_searching),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ApuBubbleMutedColor,
-                            )
                         }
                     }
                     nicknameGroups.forEach { group ->

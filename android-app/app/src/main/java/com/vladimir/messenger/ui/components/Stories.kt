@@ -288,11 +288,15 @@ private fun StoryBubble(
             // у дат в чате, читается на любых обоях в обеих темах.
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             // Подпись в стопке прячется, но место под неё остаётся: полоса не
             // прыгает вверх-вниз при раздвигании.
+            // Подпись меряется по ПОЛНОЙ ширине текста и выходит за слот
+            // (задача 59): в ширине слота «Моя история» обрезалась в «Моя исто…».
             modifier = Modifier
+                .wrapContentWidth(unbounded = true)
                 .graphicsLayer { alpha = labelAlpha }
                 .background(
                     MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
