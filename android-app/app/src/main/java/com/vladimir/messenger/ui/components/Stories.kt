@@ -282,6 +282,11 @@ private fun StoryBubble(
         Text(
             title,
             style = MaterialTheme.typography.labelSmall,
+            // Подпись — на плашке поверхности темы (задача 56): голый текст
+            // лежал прямо на обоях и в тёмной теме не читался («Моя история»
+            // тонула), а тема может не совпадать с цветом обоев. Плашка, как
+            // у дат в чате, читается на любых обоях в обеих темах.
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -289,6 +294,11 @@ private fun StoryBubble(
             // прыгает вверх-вниз при раздвигании.
             modifier = Modifier
                 .graphicsLayer { alpha = labelAlpha }
+                .background(
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    RoundedCornerShape(50),
+                )
+                .padding(horizontal = 7.dp, vertical = 1.dp)
                 .then(if (self || showLabel) Modifier.clickable(onClick = tap) else Modifier),
         )
     }

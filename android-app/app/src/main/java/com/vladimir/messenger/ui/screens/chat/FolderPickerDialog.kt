@@ -342,7 +342,25 @@ internal fun FolderTabActionsDialog(
 
     ApuSettingsDialog(
         onDismissRequest = onDismiss,
-        title = { Text(folder.name, maxLines = 1) },
+        // Карандаш — сразу за концом имени папки (задача 56, как в диалоге
+        // состава папки): переименовать можно прямо из заголовка, не ища
+        // пункт в списке ниже.
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(folder.name, maxLines = 1)
+                IconButton(
+                    onClick = { renameOpen = true },
+                    modifier = Modifier.size(30.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = stringResource(R.string.chat_rename),
+                        tint = Color(0xFF1E2430),
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+        },
         text = {
             if (confirmingDelete) {
                 Text(
