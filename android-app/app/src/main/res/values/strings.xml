@@ -1497,6 +1497,10 @@
     <string name="ac_incomplete_address">Неполный адрес нельзя добавить. Попросите действующую ссылку или QR-код.</string>
     <string name="ac_find_hint">Введите @никнейм или код профиля. Поиск работает по известным этому устройству профилям.</string>
     <string name="ac_username_placeholder">@никнейм или 482-915</string>
+    <string name="ac_unified_title">@никнейм, код или ссылка</string>
+    <string name="ac_unified_hint">Введите @никнейм, код профиля 482-915, ссылку-приглашение или ключ pk_… — найдём среди известных устройству профилей или добавим по ссылке.</string>
+    <string name="ac_unified_label">@никнейм, код или ссылка</string>
+    <string name="ac_unified_placeholder">@никнейм, код 482-915 или ссылка-приглашение</string>
     <string name="ac_searching">Ищем среди известных профилей…</string>
     <string name="ac_scan_qr">Сканировать QR-код</string>
     <string name="ac_scan_hint">Быстро добавьте человека рядом с вами</string>

@@ -1393,6 +1393,10 @@
     <string name="ac_incomplete_address">An incomplete address cannot be added. Ask for a current link or QR code.</string>
     <string name="ac_find_hint">Enter an @username or profile code. Search uses profiles known to this device.</string>
     <string name="ac_username_placeholder">@username or 482-915</string>
+    <string name="ac_unified_title">@username, code or link</string>
+    <string name="ac_unified_hint">Enter an @username, a 482-915 profile code, an invite link or a pk_… key — we will find them among profiles known to this device or add them from the link.</string>
+    <string name="ac_unified_label">@username, code or link</string>
+    <string name="ac_unified_placeholder">@username, 482-915 code or invite link</string>
     <string name="ac_searching">Searching known profiles…</string>
     <string name="ac_scan_qr">Scan QR code</string>
     <string name="ac_scan_hint">Quickly add someone next to you</string>
