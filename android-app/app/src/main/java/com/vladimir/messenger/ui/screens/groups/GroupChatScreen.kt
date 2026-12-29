@@ -1399,10 +1399,13 @@ fun GroupChatScreen(
                                     )
                                 }
                             }
-                            com.vladimir.messenger.ui.components.VideoNoteRecordButton(
+                            // Одна кнопка «фото или видео» (задача 55): внутри
+                            // выбор фото (камера) или видео (видеокружок).
+                            com.vladimir.messenger.ui.components.MediaCaptureButton(
+                                onTakePhoto = if (photoAttach.allowed) ({ if (uiState.canAttach) photoAttach.openCamera() else viewModel.onAttachLocked() }) else null,
+                                onRecordVideo = { if (uiState.canAttach) launchVideoNote() else viewModel.onAttachLocked() },
                                 enabled = !uiState.sending && !uiState.isPreparingFile && !voice.recording && !voice.processing && voice.previewUri == null,
                                 available = uiState.canAttach,
-                                onClick = { if (uiState.canAttach) launchVideoNote() else viewModel.onAttachLocked() },
                             )
                             // Запись голосом — как в личном чате (задача 53):
                             // один тап запускает, полоса ниже ведёт запись
@@ -1517,7 +1520,9 @@ fun GroupChatScreen(
                         placeholder = { Text(stringResource(R.string.group_message_placeholder)) },
                         minLines = 1, maxLines = 6,
                         dictation = true,
-                        onCameraClick = if (photoAttach.allowed) ({ if (uiState.canAttach) photoAttach.openCamera() else viewModel.onAttachLocked() }) else null,
+                        // Камера из поля убрана: фото и видео — одна объединённая
+                        // кнопка в тулбаре выше (задача 55).
+                        onCameraClick = null,
                     )
                     // Та же полоса записи, что в личном чате и канале (задача 53).
                     if (voice.recording || voice.processing) {

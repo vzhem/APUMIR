@@ -2852,6 +2852,7 @@
     <string name="chat_delivery_file_expired">Срок передачи файла истёк</string>
     <string name="chat_photo_title">Фото</string>
     <string name="chat_photo_take">Сделать фото</string>
+    <string name="media_capture_button">Фото или видео</string>
     <string name="chat_photo_caption_hint">Добавить подпись…</string>
     <string name="chat_photo_aspect_original">Как сняли</string>
     <string name="chat_photo_rotate">Повернуть</string>

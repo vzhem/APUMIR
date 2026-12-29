@@ -19,9 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -183,12 +180,9 @@ private fun DictationHeadIcon(tint: Color, contentDescription: String) {
             cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y) // затылок к макушке
             close()
         }
-        drawPath(
-            profile, tint,
-            style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        // Глаз.
-        drawCircle(tint, radius = 0.9.dp.toPx(), center = p(0.415f, 0.305f))
+        // Залитый силуэт, как у иконок мессенджеров: с малого размера
+        // читается лучше контура; глаз не рисуем — у силуэтов его нет.
+        drawPath(profile, tint)
         // Буква «А» у рта: голос выходит изо рта и становится текстом.
         drawText(
             letter,

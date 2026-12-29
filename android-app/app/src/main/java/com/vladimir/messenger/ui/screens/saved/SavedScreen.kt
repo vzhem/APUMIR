@@ -23,6 +23,8 @@ import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.DictationButton
 import com.vladimir.messenger.ui.components.VoiceRecordBar
+import com.vladimir.messenger.ui.components.rememberChatPhotoAttach
+import com.vladimir.messenger.ui.components.rememberVideoNoteCaptureAction
 import com.vladimir.messenger.ui.components.rememberVoiceRecorder
 import android.net.Uri
 import com.vladimir.messenger.ui.components.swipeBack
@@ -177,6 +179,10 @@ fun SavedScreen(
     val gifPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri -> if (uri != null) viewModel.addOwnGif(uri) }
+    // Фото и видео в панель ввода (задача 55): та же съёмка, что в чатах;
+    // готовое — файлом в избранное тем же путём, что «+» → файл с телефона.
+    val photoAttach = rememberChatPhotoAttach { uri -> viewModel.addLocalFile(uri) }
+    val launchSavedVideoNote = rememberVideoNoteCaptureAction { uri -> viewModel.addLocalFile(uri) }
 
     LaunchedEffect(uiState.message) {
         uiState.message?.let {
@@ -237,6 +243,13 @@ fun SavedScreen(
                             draft = ""
                         },
                         onVoiceReady = { uri -> viewModel.addLocalFile(uri) },
+                        onAttachFile = { docPicker.launch(arrayOf("*/*")) },
+                        onOpenGif = {
+                            viewModel.onGifCatalogOpened()
+                            showGifCatalog = true
+                        },
+                        onTakePhoto = if (photoAttach.allowed) ({ photoAttach.openCamera() }) else null,
+                        onRecordVideo = { launchSavedVideoNote() },
                         onFocusChange = { focused -> inputFocused = focused },
                     )
                     // Панель разделов не мешает набору: пока печатаешь, она
@@ -1057,128 +1070,5 @@ private fun SavedPinnedBar(
                 }
             }
         }
-    }
-}
-
-/**
- * Нижняя панель ввода «Избранного»: пишем заметку прямо здесь, как сообщение в
- * чате (просьба владельца от 2026-10-06: «в избранное нужно писать как в чате с
- * кнопкой отправить; когда пишешь, чтобы клавиатура не перекрывала»).
- *
- * Сделана по образцу панели чата, а не как новая форма:
- * - тот же светлый пузырь с золотой рамкой ([apuBubbleSurface] на поле);
- * - поле с подсказкой и кнопка «Отправить» ПОД ним во всю ширину — активная
- *   залита золотом, неактивная светлая с серым текстом;
- * - `.imePadding()` на панели: клавиатура её не накрывает (в чате этот приём
- *   проверен на телефоне).
- *
- * Текст сохраняется тем же путём, что и «+» → «Заметка» ([SavedViewModel.addNote]
- * → `SavedItemsRepository.saveText`), поэтому пустое поле ничего не пишет.
- */
-@Composable
-private fun SavedInputBar(
-    text: String,
-    onTextChange: (String) -> Unit,
-    onSend: () -> Unit,
-    onVoiceReady: (Uri) -> Unit,
-    onFocusChange: (Boolean) -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    // Тот же приём, что в панели чата: BasicTextField(state) - он же проводит
-    // вставку картинок со стикер-клавиатуры в contentReceiver, а не показывает
-    // системный тост «приложение не поддерживает вставку изображений».
-    val inputState = rememberTextFieldState(text)
-    LaunchedEffect(text) {
-        if (inputState.text.toString() != text) {
-            inputState.edit { replace(0, length, text) }
-        }
-    }
-    LaunchedEffect(Unit) {
-        snapshotFlow { inputState.text.toString() }.collect { onTextChange(it) }
-    }
-    // Голосовая заметка — как в личном чате (задачи 53–54): та же запись
-    // с полосой управления, файл уходит в избранное путём «файл с телефона»
-    // (addLocalFile), а не отдельным механизмом.
-    val voice = rememberVoiceRecorder(onVoiceReady)
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .imePadding()
-            .padding(horizontal = 8.dp)
-            // Владелец 2026-10-07: «в таком стиле нужно переделать всё приложение».
-            // Панель ввода избранного — та же премиальная поверхность, что строки
-            // списка и пузыри: подъём, единая подложка, золотая нить, блеск под
-            // текстом (сам текст остаётся тёмными чернилами).
-            .apuPremiumLift(6.dp)
-            .apuBubbleSurface()
-            .apuPremiumThread(inset = 16.dp)
-            .apuPremiumGloss(intensity = 0.45f, topFraction = 0.55f)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-    ) {
-        // Поле с диктовкой и микрофоном в ряд — как панель личного чата
-        // (задача 54): диктовка набирает текст сюда же, микрофон пишет
-        // голосовую заметку той же полосой, что везде.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicTextField(
-                state = inputState,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color(0xFF1E2430)),
-                cursorBrush = SolidColor(Color(0xFF1E2430)),
-                decorator = object : TextFieldDecorator {
-                    @Composable
-                    override fun Decoration(content: @Composable () -> Unit) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .apuBubbleSurface(color = Color.White)
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                        ) {
-                            if (inputState.text.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.sv_note_hint),
-                                    color = Color(0xFF5A6472),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
-                            }
-                            content()
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .onFocusChanged { state -> onFocusChange(state.isFocused) },
-            )
-            DictationButton(
-                value = inputState.text.toString(),
-                onValueChange = { inputState.edit { replace(0, length, it) } },
-                enabled = !voice.recording && !voice.processing,
-            )
-            IconButton(
-                onClick = { voice.toggle() },
-                enabled = !voice.processing,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Mic,
-                    contentDescription = stringResource(R.string.voice_record),
-                    tint = if (voice.recording) Color(0xFFE5484D) else Color(0xFF5A6472),
-                )
-            }
-        }
-        if (voice.recording || voice.processing) {
-            VoiceRecordBar(voice)
-        }
-
-        Spacer(Modifier.height(6.dp))
-
-        // Кнопка читает активность прямо из inputState: как в чате, она
-        // загорается сразу при первом символе, без задержки на рекомпозицию.
-        val canSend = inputState.text.isNotBlank() && !voice.recording && !voice.processing
-        ApuTextAction(
-            label = stringResource(R.string.action_send),
-            onClick = onSend,
-            enabled = canSend,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }

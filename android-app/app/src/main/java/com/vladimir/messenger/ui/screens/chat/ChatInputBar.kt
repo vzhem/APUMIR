@@ -30,9 +30,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -273,16 +271,16 @@ internal fun MessageInputBar(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-            // Камера слева от поля: «прям из чата сделать фотографию» должно
-            // быть доступно сразу, а не только когда поле в фокусе.
-            if (onCameraClick != null && !isSelfChat) {
-                IconButton(onClick = onCameraClick, enabled = !isPreparingFile && !isSending, modifier = Modifier.size(44.dp)) {
-                    Icon(
-                        Icons.Filled.PhotoCamera,
-                        contentDescription = stringResource(R.string.chat_photo_take),
-                        tint = Color(0xFF5A6472),
-                    )
-                }
+            // Одна кнопка «фото или видео» слева от поля (задача 55): внутри
+            // неё выбор — сделать фото или записать видео, как в топовых
+            // мессенджерах. Отдельные кнопки камеры и видеокружка убраны.
+            if (!isSelfChat) {
+                com.vladimir.messenger.ui.components.MediaCaptureButton(
+                    onTakePhoto = onCameraClick,
+                    onRecordVideo = { if (canAttach) onVideoNoteClick() else onVideoNoteLocked() },
+                    enabled = !isPreparingFile && !isSending && !voice.recording && !voice.processing,
+                    available = canAttach,
+                )
             }
             BasicTextField(
                 state     = inputState,
@@ -346,18 +344,8 @@ internal fun MessageInputBar(
                 enabled = !isSending && !isPreparingFile && !voice.recording && !voice.processing,
             )
             val hasDraft = inputState.text.isNotBlank()
-            IconButton(
-                onClick = { if (canAttach) onVideoNoteClick() else onVideoNoteLocked() },
-                enabled = !isSending && !isSelfChat && !isPreparingFile && !voice.recording &&
-                    !voice.processing && voice.previewUri == null,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Videocam,
-                    contentDescription = stringResource(R.string.video_note_record),
-                    tint = if (canAttach) Color(0xFF5A6472) else Color(0xFF9AA3AF),
-                )
-            }
+            // Видеокружок переехал в объединённую кнопку «фото или видео»
+            // слева от поля (задача 55) — здесь отдельной кнопки больше нет.
             IconButton(
                 onClick = {
                     if (hasDraft) onSend()
