@@ -225,6 +225,7 @@ fun ChatListScreen(
                 CoreWarmBar()
 
                 TopAppBar(
+                    modifier = Modifier.chatListTopBubble(),
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         // Прокрутка НЕ должна красить панель: под ней обои APU.
@@ -358,12 +359,7 @@ fun ChatListScreen(
                         )
                     }
                 }
-                if (showCreateFolder) {
-                    CreateFolderDialog(onDismiss = { showCreateFolder = false }) { name ->
-                        viewModel.createFolder(name)
-                        showCreateFolder = false
-                    }
-                }
+                if (showCreateFolder) CreateFolderDialog(onDismiss = { showCreateFolder = false }) { viewModel.createFolder(it); showCreateFolder = false }
             }
         },
         bottomBar = {
@@ -1153,11 +1149,14 @@ private fun SectionPage(
                 ) {
                     // Истории: полоса сверху ленты.
                     if (showStories) item(key = "stories") {
-                        com.vladimir.messenger.ui.components.StoriesStrip(
-                            stories = storiesNow,
-                            onAddClick = onAddStory,
-                            onOpenAuthor = { storyOpenAuthor = it },
-                        )
+                        // Истории — в отдельном пузыре во всю ширину ленты (задача 61).
+                        com.vladimir.messenger.ui.components.ApuBubble(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                            com.vladimir.messenger.ui.components.StoriesStrip(
+                                stories = storiesNow,
+                                onAddClick = onAddStory,
+                                onOpenAuthor = { storyOpenAuthor = it },
+                            )
+                        }
                     }
                     // Молчащий телефон — выше остальных плашек: пока ключ не
                     // читается, ни сообщения, ни истории, ни зеркало профиля
