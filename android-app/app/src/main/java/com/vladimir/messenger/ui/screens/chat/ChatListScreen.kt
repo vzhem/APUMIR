@@ -268,8 +268,9 @@ fun ChatListScreen(
                                                 uiState.rankVip,
                                             ),
                                             fontWeight = FontWeight.Bold,
+                                            // Не-VIP: пузырные чернила, не onSurface (задача 62).
                                             color = if (uiState.rankVip) Color(0xFF8A5F00)
-                                            else MaterialTheme.colorScheme.onSurface,
+                                            else ApuBubbleTextColor,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -301,6 +302,7 @@ fun ChatListScreen(
                                     contentDescription = stringResource(R.string.chat_scan_qr),
                                     size = 38.dp,
                                     corner = 12.dp,
+                                    gloss = 0.35f, // глянец приглушён (задача 62)
                                 )
                             }
                             ChatListHeaderMenu(

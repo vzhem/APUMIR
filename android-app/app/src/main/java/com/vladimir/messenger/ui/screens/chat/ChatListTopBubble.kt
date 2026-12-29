@@ -23,5 +23,7 @@ internal fun Modifier.chatListTopBubble(): Modifier {
         .apuPremiumLift(6.dp, shape)
         .apuBubbleSurface(shape = shape)
         .apuPremiumThread(shape = shape, inset = 18.dp)
-        .apuPremiumGloss(shape, intensity = 0.45f, topFraction = 0.6f)
+        // Глянец здесь убран почти в ноль (задача 62): на светлой поверхности
+        // 0.45 белела пузырь и замывала значки поиска/QR/меню и текст ранга.
+        .apuPremiumGloss(shape, intensity = 0.12f, topFraction = 0.45f)
 }

@@ -282,11 +282,11 @@ private fun StoryBubble(
         Text(
             title,
             style = MaterialTheme.typography.labelSmall,
-            // Подпись — на плашке поверхности темы (задача 56): голый текст
-            // лежал прямо на обоях и в тёмной теме не читался («Моя история»
-            // тонула), а тема может не совпадать с цветом обоев. Плашка, как
-            // у дат в чате, читается на любых обоях в обеих темах.
-            color = MaterialTheme.colorScheme.onSurface,
+            // Подпись — на светлой пузырной плашке (задача 62): полоса теперь
+            // живёт в светлом ApuBubble (задача 61), и тёмная плашка темы
+            // (задача 56) читалась на нём чёрным пятном. Плашка семейства
+            // пузырей с тёмными чернилами читается в обеих темах.
+            color = ApuBubbleTextColor,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -299,9 +299,12 @@ private fun StoryBubble(
                 .wrapContentWidth(unbounded = true)
                 .graphicsLayer { alpha = labelAlpha }
                 .background(
-                    MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    ApuBubbleSurfaceColor.copy(alpha = 0.95f),
                     RoundedCornerShape(50),
                 )
+                // Тонкая золотая кромка: плашка на светлом пузыре не теряется
+                // и не выглядит пятном (задача 62).
+                .border(1.dp, storyGold.copy(alpha = 0.55f), RoundedCornerShape(50))
                 .padding(horizontal = 7.dp, vertical = 1.dp)
                 .then(if (self || showLabel) Modifier.clickable(onClick = tap) else Modifier),
         )

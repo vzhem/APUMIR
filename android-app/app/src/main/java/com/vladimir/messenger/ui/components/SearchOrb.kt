@@ -117,8 +117,11 @@ fun SearchOrb(
                 center = Offset(cx, cy + h * 0.012f),
                 style = Stroke(width = line),
             )
+            // Обод и ручка тёмные (задача 62): белая лупа на бледном верхе
+            // золотой клавиши замывалась, особенно когда клавиша легла на
+            // светлый пузырь шапки.
             drawCircle(
-                color = Color.White,
+                color = ApuGoldInk,
                 radius = lens,
                 center = Offset(cx, cy),
                 style = Stroke(width = line),
@@ -134,7 +137,7 @@ fun SearchOrb(
                 cap = StrokeCap.Round,
             )
             drawLine(
-                color = Color.White,
+                color = ApuGoldInk,
                 start = start,
                 end = end,
                 strokeWidth = line * 1.15f,
