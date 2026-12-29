@@ -1,6 +1,7 @@
 package com.vladimir.messenger.ui.screens.chat
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -19,7 +20,11 @@ import com.vladimir.messenger.ui.components.apuPremiumThread
 @Composable
 internal fun Modifier.chatListTopBubble(): Modifier {
     val shape = RoundedCornerShape(18.dp)
-    return padding(horizontal = 12.dp, vertical = 6.dp)
+    // Статус-бар сверху — не под пузырём (задача 63): без этого отступа
+    // поверхность пузыря заходила под часы/антенну/батарею и закрывала их.
+    // TopAppBar при этом сам инсеты не применяет (windowInsets = 0 в экране).
+    return statusBarsPadding()
+        .padding(horizontal = 12.dp, vertical = 6.dp)
         .apuPremiumLift(6.dp, shape)
         .apuBubbleSurface(shape = shape)
         .apuPremiumThread(shape = shape, inset = 18.dp)

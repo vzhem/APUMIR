@@ -136,8 +136,10 @@ fun StoriesStrip(
         expanded = false
         onOpenAuthor(author)
     }
+    // Без fillMaxWidth (задача 63): полоса обхватывается пузырём по ширине
+    // содержимого; при большом числе историй LazyRow упирается в ширину экрана.
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
