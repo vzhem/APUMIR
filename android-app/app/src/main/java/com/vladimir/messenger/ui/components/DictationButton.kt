@@ -17,8 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -130,9 +132,10 @@ fun DictationButton(
 }
 
 /**
- * Значок диктовки (задача 53, владелец 2026-12-29): контур головы человека
- * и буква «А» у рта — голос становится текстом. Микрофон здесь больше не
- * рисуем: он значит запись голосового сообщения, а не набор текста.
+ * Значок диктовки: лицо человека в профиль (вид сбоку) и буква «А» у рта —
+ * голос становится текстом. Анфас-вриант владелец не понял (задача 54),
+ * поэтому голова повёрнута в профиль вправо, буква — ровно у губ.
+ * Микрофон здесь не рисуем: он значит запись голосового, а не набор текста.
  */
 @Composable
 private fun DictationHeadIcon(tint: Color, contentDescription: String) {
@@ -140,7 +143,7 @@ private fun DictationHeadIcon(tint: Color, contentDescription: String) {
     val letter = remember(tint) {
         measurer.measure(
             AnnotatedString("А"),
-            TextStyle(color = tint, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+            TextStyle(color = tint, fontSize = 12.sp, fontWeight = FontWeight.Bold),
         )
     }
     Canvas(
@@ -148,29 +151,48 @@ private fun DictationHeadIcon(tint: Color, contentDescription: String) {
             .size(26.dp)
             .semantics(mergeDescendants = true) { this.contentDescription = contentDescription }
     ) {
-        val stroke = 1.8.dp.toPx()
-        val r = size.minDimension * 0.24f
-        val cx = size.width * 0.34f
-        val cy = size.height * 0.36f
-        // Голова.
-        drawCircle(tint, radius = r, center = Offset(cx, cy), style = Stroke(stroke))
-        // Плечи: нижняя полудуга под головой.
-        drawArc(
-            color = tint,
-            startAngle = 0f,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset(cx - r * 1.55f, cy + r * 0.35f),
-            size = Size(r * 3.1f, r * 2.3f),
-            style = Stroke(stroke),
+        val w = size.width
+        val h = size.height
+        fun p(x: Float, y: Float) = Offset(w * x, h * y)
+        // Контур профиля: макушка → лоб → нос → губы → подбородок → челюсть →
+        // шея → плечо → спина обратно к макушке. Координаты — доли холста.
+        val profile = Path().apply {
+            val start = p(0.30f, 0.05f)
+            moveTo(start.x, start.y)
+            var c1 = p(0.45f, 0.05f); var c2 = p(0.505f, 0.15f); var end = p(0.51f, 0.27f)
+            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y) // лоб к брови
+            c1 = p(0.52f, 0.33f); c2 = p(0.57f, 0.395f); end = p(0.555f, 0.45f)
+            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y) // нос, кончик
+            c1 = p(0.53f, 0.475f); c2 = p(0.505f, 0.495f); end = p(0.505f, 0.52f)
+            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y) // под носом
+            c1 = p(0.525f, 0.54f); c2 = p(0.52f, 0.56f); end = p(0.51f, 0.575f)
+            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y) // губы; рот ≈ 0.56h
+            c1 = p(0.525f, 0.615f); c2 = p(0.51f, 0.66f); end = p(0.50f, 0.685f)
+            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y) // подбородок
+            c1 = p(0.45f, 0.73f); c2 = p(0.39f, 0.745f); end = p(0.355f, 0.735f)
+            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y) // челюсть к уху
+            val neck = p(0.355f, 0.85f)
+            lineTo(neck.x, neck.y) // шея спереди
+            c1 = p(0.315f, 0.89f); c2 = p(0.22f, 0.915f); end = p(0.13f, 0.93f)
+            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y) // плечо
+            val bottom = p(0.06f, 0.95f)
+            lineTo(bottom.x, bottom.y)
+            c1 = p(0.105f, 0.82f); c2 = p(0.12f, 0.63f); end = p(0.13f, 0.45f)
+            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y) // затылок снизу
+            c1 = p(0.14f, 0.25f); c2 = p(0.19f, 0.09f); end = p(0.30f, 0.05f)
+            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y) // затылок к макушке
+            close()
+        }
+        drawPath(
+            profile, tint,
+            style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
-        // Буква «А» у рта.
+        // Глаз.
+        drawCircle(tint, radius = 0.9.dp.toPx(), center = p(0.415f, 0.305f))
+        // Буква «А» у рта: голос выходит изо рта и становится текстом.
         drawText(
             letter,
-            topLeft = Offset(
-                size.width - letter.size.width - 1.dp.toPx(),
-                cy - letter.size.height / 2,
-            ),
+            topLeft = Offset(w * 0.615f, h * 0.56f - letter.size.height / 2),
         )
     }
 }

@@ -21,6 +21,10 @@ import com.vladimir.messenger.R
 import com.vladimir.messenger.ui.components.ApuBubbleField
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
+import com.vladimir.messenger.ui.components.DictationButton
+import com.vladimir.messenger.ui.components.VoiceRecordBar
+import com.vladimir.messenger.ui.components.rememberVoiceRecorder
+import android.net.Uri
 import com.vladimir.messenger.ui.components.swipeBack
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +71,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -231,6 +236,7 @@ fun SavedScreen(
                             viewModel.addNote(draft)
                             draft = ""
                         },
+                        onVoiceReady = { uri -> viewModel.addLocalFile(uri) },
                         onFocusChange = { focused -> inputFocused = focused },
                     )
                     // Панель разделов не мешает набору: пока печатаешь, она
@@ -1074,6 +1080,7 @@ private fun SavedInputBar(
     text: String,
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
+    onVoiceReady: (Uri) -> Unit,
     onFocusChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -1089,6 +1096,10 @@ private fun SavedInputBar(
     LaunchedEffect(Unit) {
         snapshotFlow { inputState.text.toString() }.collect { onTextChange(it) }
     }
+    // Голосовая заметка — как в личном чате (задачи 53–54): та же запись
+    // с полосой управления, файл уходит в избранное путём «файл с телефона»
+    // (addLocalFile), а не отдельным механизмом.
+    val voice = rememberVoiceRecorder(onVoiceReady)
 
     Column(
         modifier = modifier
@@ -1105,40 +1116,64 @@ private fun SavedInputBar(
             .apuPremiumGloss(intensity = 0.45f, topFraction = 0.55f)
             .padding(horizontal = 8.dp, vertical = 8.dp),
     ) {
-        BasicTextField(
-            state = inputState,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color(0xFF1E2430)),
-            cursorBrush = SolidColor(Color(0xFF1E2430)),
-            decorator = object : TextFieldDecorator {
-                @Composable
-                override fun Decoration(content: @Composable () -> Unit) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .apuBubbleSurface(color = Color.White)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        if (inputState.text.isEmpty()) {
-                            Text(
-                                stringResource(R.string.sv_note_hint),
-                                color = Color(0xFF5A6472),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
+        // Поле с диктовкой и микрофоном в ряд — как панель личного чата
+        // (задача 54): диктовка набирает текст сюда же, микрофон пишет
+        // голосовую заметку той же полосой, что везде.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                state = inputState,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color(0xFF1E2430)),
+                cursorBrush = SolidColor(Color(0xFF1E2430)),
+                decorator = object : TextFieldDecorator {
+                    @Composable
+                    override fun Decoration(content: @Composable () -> Unit) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .apuBubbleSurface(color = Color.White)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            if (inputState.text.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.sv_note_hint),
+                                    color = Color(0xFF5A6472),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                            }
+                            content()
                         }
-                        content()
                     }
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { state -> onFocusChange(state.isFocused) },
-        )
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { state -> onFocusChange(state.isFocused) },
+            )
+            DictationButton(
+                value = inputState.text.toString(),
+                onValueChange = { inputState.edit { replace(0, length, it) } },
+                enabled = !voice.recording && !voice.processing,
+            )
+            IconButton(
+                onClick = { voice.toggle() },
+                enabled = !voice.processing,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Mic,
+                    contentDescription = stringResource(R.string.voice_record),
+                    tint = if (voice.recording) Color(0xFFE5484D) else Color(0xFF5A6472),
+                )
+            }
+        }
+        if (voice.recording || voice.processing) {
+            VoiceRecordBar(voice)
+        }
 
         Spacer(Modifier.height(6.dp))
 
         // Кнопка читает активность прямо из inputState: как в чате, она
         // загорается сразу при первом символе, без задержки на рекомпозицию.
-        val canSend = inputState.text.isNotBlank()
+        val canSend = inputState.text.isNotBlank() && !voice.recording && !voice.processing
         ApuTextAction(
             label = stringResource(R.string.action_send),
             onClick = onSend,

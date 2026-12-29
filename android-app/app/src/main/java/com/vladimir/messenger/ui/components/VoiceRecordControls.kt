@@ -268,10 +268,14 @@ fun VoiceRecordBar(
     }
     var showEffectPicker by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth()) {
+        // Кнопки — в две строки (задача 54, скриншот владельца): в одну
+        // «Отмена» + «Пауза/Продолжить» + «Отправить» на узком экране не
+        // влезали, и «Отправить» обрезалась до «Отп…». Верхняя строка —
+        // точка, время и отмена; нижняя — пауза слева, отправить справа.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
+                .padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -288,6 +292,13 @@ fun VoiceRecordBar(
             )
             Spacer(Modifier.weight(1f))
             ApuTextAction(label = stringResource(R.string.voice_cancel), onClick = controller.cancel)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (showPause) {
                 ApuTextAction(
                     label = stringResource(
@@ -296,6 +307,7 @@ fun VoiceRecordBar(
                     onClick = controller.togglePause,
                 )
             }
+            Spacer(Modifier.weight(1f))
             ApuTextAction(
                 label = stringResource(if (stopToPreview) R.string.voice_finish_recording else R.string.voice_stop),
                 onClick = if (stopToPreview) controller.stopHold else controller.toggle,
