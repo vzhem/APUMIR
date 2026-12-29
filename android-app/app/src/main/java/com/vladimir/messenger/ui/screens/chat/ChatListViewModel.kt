@@ -617,6 +617,9 @@ class ChatListViewModel @Inject constructor(
         return sections
     }
 
+    /** Пустая ручная папка по «+» в конце полоски вкладок (задача 58). */
+    fun createFolder(name: String) = com.vladimir.messenger.data.folder.ChatFolderStore.createEmpty(appContext, name)
+
     /** Переключение раздела полоской под рангом. */
     fun onSectionSelected(target: InboxSection) {
         // Списки всех разделов уже готовы, поэтому переключение мгновенное:

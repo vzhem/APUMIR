@@ -2515,7 +2515,7 @@ The file is not on this phone</string>
     <string name="folder_type_channel">Channel</string>
     <string name="folder_menu_add">Add to folder…</string>
     <string name="folder_empty_title">Nothing here yet</string>
-    <string name="folder_empty_hint">Add personal chats, groups and channels here: from the menu of any chat (Add to folder…) or with the + button on this tab.</string>
+    <string name="folder_empty_hint">You can add a contact, a group or a channel here: create new ones with the buttons below, or put existing ones here from a chat menu (Add to folder…) or with the + button on this tab.</string>
     <string name="folder_menu_remove">Remove from folder</string>
     <string name="folder_picker_empty">No custom folders yet. Create one below or in Settings > Chat folders.</string>
     <string name="folder_removed_toast">Removed from folder %1$s</string>

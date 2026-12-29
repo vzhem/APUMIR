@@ -96,6 +96,15 @@ object ChatFolderStore {
         if (keys != folder.chatKeys) update(context, folder.copy(chatKeys = keys))
     }
 
+    /** Новая пустая ручная папка («+» в конце полоски вкладок, задача 58). */
+    fun createEmpty(context: Context, name: String): ChatFolder? {
+        val clean = name.trim()
+        if (clean.isBlank()) return null
+        val folder = ChatFolder(newId(), clean)
+        add(context, folder)
+        return folder
+    }
+
     /** Новая ручная папка сразу с одним чатом (выбор папки из меню чата). */
     fun createWithChat(context: Context, name: String, key: String): ChatFolder {
         val folder = ChatFolder(newId(), name, ChatFolder.Rule.CUSTOM, setOf(key))

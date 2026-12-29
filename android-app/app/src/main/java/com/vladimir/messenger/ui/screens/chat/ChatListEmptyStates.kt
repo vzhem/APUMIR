@@ -1,13 +1,16 @@
 package com.vladimir.messenger.ui.screens.chat
 
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Icon
@@ -89,13 +92,18 @@ internal fun EmptyChatList(
 }
 
 /**
- * Пустая ручная папка на главном экране. Раньше здесь показывался общий
- * пустой список («добавьте контакт по QR»), хотя в папку кладутся не только
- * личные чаты, но и группы с каналами (владелец 2026-12-26): формулировка
- * общая, кнопки «Добавить контакт» нет — состав меняется кнопкой «+».
+ * Пустая ручная папка на главном экране (задача 58): объявление говорит, что
+ * сюда можно добавить контакт, группу или канал, и даёт три кнопки создания
+ * под ним; уже имеющиеся чаты кладутся сюда из их меню («В папку…») или
+ * кнопкой «+» на этой вкладке.
  */
 @Composable
-internal fun EmptyFolderChats(modifier: Modifier = Modifier) {
+internal fun EmptyFolderChats(
+    onAddContact: () -> Unit,
+    onCreateGroup: () -> Unit,
+    onCreateChannel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     HintBubble(
         modifier = modifier.padding(32.dp),
     ) {
@@ -120,5 +128,35 @@ internal fun EmptyFolderChats(modifier: Modifier = Modifier) {
             textAlign = TextAlign.Center,
             color = HintBubbleMutedColor,
         )
+        Spacer(modifier = Modifier.height(20.dp))
+        ApuPremiumContentButton(
+            onClick = onAddContact,
+            style = DiagnosticsActionStyle.PRIMARY,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.PersonAdd, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(stringResource(R.string.chat_add_contact))
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        ApuPremiumContentButton(
+            onClick = onCreateGroup,
+            style = DiagnosticsActionStyle.GLASS,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.Group, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(stringResource(R.string.chat_new_group))
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        ApuPremiumContentButton(
+            onClick = onCreateChannel,
+            style = DiagnosticsActionStyle.GLASS,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.Campaign, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(stringResource(R.string.chat_new_channel))
+        }
     }
 }

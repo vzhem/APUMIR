@@ -44,7 +44,7 @@
     <string name="folder_type_channel">Канал</string>
     <string name="folder_menu_add">В папку…</string>
     <string name="folder_empty_title">Здесь пока пусто</string>
-    <string name="folder_empty_hint">Добавляйте сюда личные чаты, группы и каналы: из меню любого чата («В папку…») или кнопкой «+» на этой вкладке.</string>
+    <string name="folder_empty_hint">Сюда можно добавить контакт, группу или канал: создайте новые кнопками ниже или положите уже имеющиеся сюда из меню чата («В папку…») либо кнопкой «+» на этой вкладке.</string>
     <string name="folder_menu_remove">Убрать из папки</string>
     <string name="folder_picker_empty">Своих папок пока нет. Создайте папку кнопкой ниже или в Настройки → Папки с чатами.</string>
     <string name="folder_removed_toast">Убрано из папки „%1$s“</string>

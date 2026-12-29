@@ -141,6 +141,7 @@ fun ChatListScreen(
     var fabMenuExpanded by remember { mutableStateOf(false) }
     // Меню ручной папки по долгому нажатию на вкладку (задача 52).
     var folderMenuId by remember { mutableStateOf<String?>(null) }
+    var showCreateFolder by remember { mutableStateOf(false) }
 
     // Подтверждения опасных действий из меню «⋮» в пузырях.
     var confirmDeleteChat by remember { mutableStateOf<com.vladimir.messenger.domain.model.Chat?>(null) }
@@ -316,11 +317,13 @@ fun ChatListScreen(
                 // Вкладка «Не прочитано» показывает бейдж с числом чатов с непрочитано >0.
                 ApuTabBar(
                     titles = uiState.sections.map { stringResource(it.labelRes) } +
-                        uiState.folders.map { it.name },
+                        uiState.folders.map { it.name } + "+",
                     selectedIndex = pagerState.currentPage,
                     offsetFraction = pagerState.currentPageOffsetFraction,
                     onSelect = { index ->
-                        pagerScope.launch { pagerState.scrollToPageWithMotion(index) }
+                        // Последняя «вкладка» — «+» в конце полоски: создаёт папку, а не листает (задача 58).
+                        if (index >= uiState.sections.size + uiState.folders.size) showCreateFolder = true
+                        else pagerScope.launch { pagerState.scrollToPageWithMotion(index) }
                     },
                     badges = uiState.sections.map { sec ->
                         when (sec) {
@@ -352,6 +355,12 @@ fun ChatListScreen(
                                 }
                             },
                         )
+                    }
+                }
+                if (showCreateFolder) {
+                    CreateFolderDialog(onDismiss = { showCreateFolder = false }) { name ->
+                        viewModel.createFolder(name)
+                        showCreateFolder = false
                     }
                 }
             }
@@ -1086,6 +1095,18 @@ private fun SectionPage(
                 }
             }
 
+            // Пустая ручная папка: объявление про контакт, группу и канал
+            // (задача 58). Ветка раньше карточки Избранного, иначе та
+            // перекрывала папку общим «Нет чатов» (жалоба по скриншоту).
+            items.isEmpty() && currentFolder?.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM -> {
+                EmptyFolderChats(
+                    onAddContact = onAddContactClick,
+                    onCreateGroup = onCreateGroupClick,
+                    onCreateChannel = onCreateChannelClick,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
             // Даже на новом аккаунте «Избранное» доступно как первый личный
             // контакт: туда можно сразу складывать заметки и файлы.
             items.isEmpty() && showSavedContact -> {
@@ -1096,14 +1117,6 @@ private fun SectionPage(
                 EmptyChatList(
                     isSearchActive = false,
                     onAddContact = onAddContactClick,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-
-            // Пустая ручная папка: формулировка общая (чаты, группы, каналы),
-            // а не «добавьте контакт по QR» — папка не только про контакты.
-            items.isEmpty() && currentFolder?.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM -> {
-                EmptyFolderChats(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }

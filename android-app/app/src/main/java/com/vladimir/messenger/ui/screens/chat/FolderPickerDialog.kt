@@ -277,6 +277,41 @@ internal fun FolderRenameDialog(folder: ChatFolder, onDismiss: () -> Unit) {
 }
 
 /**
+ * Создание пустой папки по «+» в конце полоски вкладок (задача 58): имя —
+ * как в переименовании ниже по файлу; папка сразу появляется вкладкой.
+ */
+@Composable
+internal fun CreateFolderDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    ApuSettingsDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.folder_create)) },
+        text = {
+            ApuBubbleField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = { Text(stringResource(R.string.folder_name_hint)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            ApuTextAction(
+                label = stringResource(R.string.folder_create),
+                onClick = {
+                    val trimmed = name.trim()
+                    if (trimmed.isNotEmpty()) onCreate(trimmed)
+                },
+                enabled = name.isNotBlank(),
+            )
+        },
+        dismissButton = {
+            ApuTextAction(label = stringResource(R.string.action_cancel), onClick = onDismiss)
+        },
+    )
+}
+
+/**
  * FAB-карандаш главного экрана: меню создания, а на вкладке ручной папки
  * над ним — «плюс» состава папки. Вынесена из `ChatListScreen` (потолок
  * god-файла): поведение то же, что было инлайн.
