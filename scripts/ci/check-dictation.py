@@ -67,7 +67,9 @@ class DictationContractTest(unittest.TestCase):
         self.assertIn("onDispose { VoiceDictation.stop() }", button)
         bar = read(self.INPUT_BAR)
         self.assertIn("DictationButton(", bar)
-        self.assertIn("if (!isSelfChat) {", bar)
+        # Задача 53 (2026-12-29): диктовка есть и в Избранном (своём чате) —
+        # гард !isSelfChat вокруг кнопки убран намеренно.
+        self.assertNotIn("if (!isSelfChat) {", bar)
 
     def test_dictation_works_in_groups_and_channels_too(self):
         # Владелец 2026-12-24: «Также сделай эту функцию для групп и каналов».

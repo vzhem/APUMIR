@@ -9,7 +9,6 @@ import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.R
 import androidx.compose.ui.platform.LocalContext
 import com.vladimir.messenger.ui.components.ApuBubbleField
-import com.vladimir.messenger.ui.components.GroupVoiceMessageControls
 import com.vladimir.messenger.ui.components.rememberVoiceRecorder
 import com.vladimir.messenger.ui.components.ApuNotificationBadge
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
@@ -64,8 +63,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Close
@@ -469,7 +466,7 @@ fun GroupChatScreen(
     }
     // Голосовое сообщение: запись и отправка тем же путём, что у файла.
     val voice = rememberVoiceRecorder { uri -> viewModel.onFileSelected(uri) }
-    var showVoiceMenu by remember { mutableStateOf(false) }
+    // (Меню голосовой записи убрано в задаче 53: запись идёт тапом, как в личном чате.)
     var showVoiceEffectPicker by remember { mutableStateOf(false) }
     var showSendOptions by remember { mutableStateOf(false) }
     val storeContext = LocalContext.current
@@ -1407,32 +1404,13 @@ fun GroupChatScreen(
                                 available = uiState.canAttach,
                                 onClick = { if (uiState.canAttach) launchVideoNote() else viewModel.onAttachLocked() },
                             )
+                            // Запись голосом — как в личном чате (задача 53):
+                            // один тап запускает, полоса ниже ведёт запись
+                            // (пауза/отмена/отправить/эффект), повторный тап — отправить.
                             IconButton(
-                                onClick = {},
-                                enabled = !uiState.sending && !uiState.isPreparingFile && !voice.processing &&
-                                    voice.previewUri == null,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .pointerInput(uiState.canAttach) {
-                                        detectTapGestures(
-                                            onTap = {
-                                                if (uiState.canAttach) showVoiceMenu = !showVoiceMenu
-                                                else viewModel.onAttachLocked()
-                                            },
-                                            onLongPress = {
-                                                showVoiceMenu = false
-                                                if (uiState.canAttach) voice.startHold()
-                                                else viewModel.onAttachLocked()
-                                            },
-                                            onPress = {
-                                                try {
-                                                    awaitRelease()
-                                                } finally {
-                                                    voice.stopHold()
-                                                }
-                                            },
-                                        )
-                                    },
+                                onClick = { if (uiState.canAttach) voice.toggle() else viewModel.onAttachLocked() },
+                                enabled = !uiState.sending && !uiState.isPreparingFile && !voice.processing,
+                                modifier = Modifier.size(40.dp),
                             ) {
                                 Icon(
                                     Icons.Filled.Mic,
@@ -1541,11 +1519,10 @@ fun GroupChatScreen(
                         dictation = true,
                         onCameraClick = if (photoAttach.allowed) ({ if (uiState.canAttach) photoAttach.openCamera() else viewModel.onAttachLocked() }) else null,
                     )
-                    GroupVoiceMessageControls(
-                        voice, showVoiceMenu,
-                        onMenuDismiss = { showVoiceMenu = false },
-                        onPickEffect = { showVoiceEffectPicker = true },
-                    )
+                    // Та же полоса записи, что в личном чате и канале (задача 53).
+                    if (voice.recording || voice.processing) {
+                        com.vladimir.messenger.ui.components.VoiceRecordBar(voice)
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 val canSend = (uiState.draft.isNotBlank() || uiState.stagedFile != null) &&

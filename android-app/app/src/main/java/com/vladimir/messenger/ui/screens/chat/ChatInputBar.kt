@@ -339,13 +339,12 @@ internal fun MessageInputBar(
             // Диктовка текста голосом — с третьего ранга (владелец 2026-12-24:
             // «Сделай чтобы эта функция работала с третьего ранга»). Кнопка
             // сама решает, показывать ли её, и сама запускает микрофон.
-            if (!isSelfChat) {
-                com.vladimir.messenger.ui.components.DictationButton(
-                    value = inputState.text.toString(),
-                    onValueChange = { inputState.edit { replace(0, length, it) } },
-                    enabled = !isSending && !isPreparingFile && !voice.recording && !voice.processing,
-                )
-            }
+            // В Избранном (своём чате) она теперь тоже есть (задача 53).
+            com.vladimir.messenger.ui.components.DictationButton(
+                value = inputState.text.toString(),
+                onValueChange = { inputState.edit { replace(0, length, it) } },
+                enabled = !isSending && !isPreparingFile && !voice.recording && !voice.processing,
+            )
             val hasDraft = inputState.text.isNotBlank()
             IconButton(
                 onClick = { if (canAttach) onVideoNoteClick() else onVideoNoteLocked() },
@@ -364,7 +363,12 @@ internal fun MessageInputBar(
                     if (hasDraft) onSend()
                     else if (canAttach) voice.toggle() else onVoiceLocked()
                 },
-                enabled = !isSending && !isSelfChat && !isPreparingFile && dictationState == com.vladimir.messenger.data.voice.VoiceDictation.State.Idle,
+                // Избранное (свой чат): голосовая запись — как в личном чате
+                // (задача 53); отправка текста себе остаётся выключена ниже по смыслу:
+                // с черновиком кнопка неактивна, без него — работает микрофон.
+                enabled = !isSending && !isPreparingFile &&
+                    dictationState == com.vladimir.messenger.data.voice.VoiceDictation.State.Idle &&
+                    (!isSelfChat || !hasDraft),
                 modifier = Modifier
                     .padding(start = 4.dp)
                     .size(44.dp)

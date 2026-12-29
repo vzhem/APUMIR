@@ -1,9 +1,9 @@
 package com.vladimir.messenger.ui.components
 
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardVoice
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -16,10 +16,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.rank.FeatureRankPolicy
@@ -110,11 +121,56 @@ fun DictationButton(
                 contentDescription = stringResource(R.string.dictation_stop),
                 tint = MaterialTheme.colorScheme.primary,
             )
-            VoiceDictation.State.Idle -> Icon(
-                Icons.Filled.KeyboardVoice,
-                contentDescription = stringResource(R.string.dictation_start),
+            VoiceDictation.State.Idle -> DictationHeadIcon(
                 tint = Color(0xFF5A6472),
+                contentDescription = stringResource(R.string.dictation_start),
             )
         }
+    }
+}
+
+/**
+ * Значок диктовки (задача 53, владелец 2026-12-29): контур головы человека
+ * и буква «А» у рта — голос становится текстом. Микрофон здесь больше не
+ * рисуем: он значит запись голосового сообщения, а не набор текста.
+ */
+@Composable
+private fun DictationHeadIcon(tint: Color, contentDescription: String) {
+    val measurer = rememberTextMeasurer()
+    val letter = remember(tint) {
+        measurer.measure(
+            AnnotatedString("А"),
+            TextStyle(color = tint, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+        )
+    }
+    Canvas(
+        modifier = Modifier
+            .size(26.dp)
+            .semantics(mergeDescendants = true) { this.contentDescription = contentDescription }
+    ) {
+        val stroke = 1.8.dp.toPx()
+        val r = size.minDimension * 0.24f
+        val cx = size.width * 0.34f
+        val cy = size.height * 0.36f
+        // Голова.
+        drawCircle(tint, radius = r, center = Offset(cx, cy), style = Stroke(stroke))
+        // Плечи: нижняя полудуга под головой.
+        drawArc(
+            color = tint,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(cx - r * 1.55f, cy + r * 0.35f),
+            size = Size(r * 3.1f, r * 2.3f),
+            style = Stroke(stroke),
+        )
+        // Буква «А» у рта.
+        drawText(
+            letter,
+            topLeft = Offset(
+                size.width - letter.size.width - 1.dp.toPx(),
+                cy - letter.size.height / 2,
+            ),
+        )
     }
 }
