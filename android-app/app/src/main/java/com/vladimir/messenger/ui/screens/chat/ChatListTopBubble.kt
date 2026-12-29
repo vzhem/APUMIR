@@ -2,6 +2,7 @@ package com.vladimir.messenger.ui.screens.chat
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.vladimir.messenger.ui.components.apuBubbleSurface
@@ -15,6 +16,7 @@ import com.vladimir.messenger.ui.components.apuPremiumThread
  * ширину — той же, что у полоски вкладок под ней. Вынесена сюда, потому что
  * ChatListScreen у потолка god-файла.
  */
+@Composable
 internal fun Modifier.chatListTopBubble(): Modifier {
     val shape = RoundedCornerShape(18.dp)
     return padding(horizontal = 12.dp, vertical = 6.dp)
