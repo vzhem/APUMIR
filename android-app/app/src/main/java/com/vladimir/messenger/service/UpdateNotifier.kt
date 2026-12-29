@@ -60,15 +60,17 @@ class UpdateNotifier @Inject constructor(
     /**
      * Сосед в рое раздаёт версию новее этой установки. Файл по-прежнему
      * запрашивается только руками из «Настройки → Обновления».
+     *
+     * Владелец 2026-12-28 (задача 51): всплывающие уведомления о версиях ОТ
+     * СОСЕДЕЙ временно приостановлены — уведомление приходит только об
+     * официальных релизах. Сами предложения соседа по-прежнему сохраняются
+     * (`ApkSeeder`) и видны ручной проверке в «Обновлениях»; чтобы вернуть
+     * уведомления, убрать этот выход.
      */
     fun notifyPeerRelease(version: String, compact: Boolean = false) {
         if (!com.vladimir.messenger.BuildConfig.APU_SELF_UPDATE) return
-        val text = if (compact) {
-            context.getString(R.string.update_notification_compact_text, displayVersion(version))
-        } else {
-            context.getString(R.string.update_notification_peer_text, displayVersion(version))
-        }
-        postOnce(version = version, kind = "peer", text = text)
+        UpdateDiagnosticsStore.recordNotification(context, version, "peer", "peer_suspended")
+        Log.i(TAG, "update from peer ${displayVersion(version)} noted without notification (suspended)")
     }
 
     /**
