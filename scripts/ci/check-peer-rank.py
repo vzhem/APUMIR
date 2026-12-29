@@ -56,6 +56,8 @@ MY_AVATAR = (KOTLIN / "ui/components/MyAvatar.kt").read_text()
 CONTACT_CARD = (KOTLIN / "ui/components/ContactCard.kt").read_text()
 PROFILE_SHEET = (KOTLIN / "ui/components/PeerProfileSheet.kt").read_text()
 CHAT_LIST = (KOTLIN / "ui/screens/chat/ChatListScreen.kt").read_text()
+# Меню «⋮» шапки живет в соседнем файле (god-файл ChatListScreen у потолка).
+HEADER_MENU = (KOTLIN / "ui/screens/chat/FolderPickerDialog.kt").read_text()
 CHAT_LIST_VM = (KOTLIN / "ui/screens/chat/ChatListViewModel.kt").read_text()
 CHAT_DETAIL = (KOTLIN / "ui/screens/chat/ChatDetailScreen.kt").read_text()
 CHAT_DETAIL_VM = (KOTLIN / "ui/screens/chat/ChatDetailViewModel.kt").read_text()
@@ -147,12 +149,17 @@ class PeerRankContractTest(unittest.TestCase):
     def test_chat_list_qr_and_overflow_actions_have_contrast_on_light_wallpapers(self):
         header = CHAT_LIST[CHAT_LIST.index("SearchOrb(onClick = { isSearchVisible = true })"):]
         qr = header[header.index("IconButton(onClick = onScanQrClick)"):]
-        self.assertIn("ApuPremiumIconTile(", qr[:qr.index("Box {")])
+        self.assertIn("ApuPremiumIconTile(", qr[:qr.index("ChatListHeaderMenu(")])
         self.assertIn("Icons.Default.QrCodeScanner", qr)
-        self.assertIn("Icons.Default.MoreVert", header)
-        self.assertGreaterEqual(header.count("ApuPremiumIconTile("), 2)
         self.assertIn("contentDescription = stringResource(R.string.chat_scan_qr)", header)
-        self.assertIn("contentDescription = stringResource(R.string.chat_more)", header)
+        # Плитка меню «⋮» — в соседнем файле (потолок god-файла), но это та же шапка.
+        self.assertIn("fun ChatListHeaderMenu(", HEADER_MENU)
+        self.assertIn("ApuPremiumIconTile(", HEADER_MENU)
+        self.assertIn("Icons.Default.MoreVert", HEADER_MENU)
+        self.assertIn("contentDescription = stringResource(R.string.chat_more)", HEADER_MENU)
+        self.assertGreaterEqual(
+            qr.count("ApuPremiumIconTile(") + HEADER_MENU.count("ApuPremiumIconTile("), 2
+        )
 
     def test_vip_starts_at_the_tenth_rank(self):
         # Порог один на всё приложение: политика рангов, а не второе число.
