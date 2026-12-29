@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ApuBubbleTextColor
 import com.vladimir.messenger.ui.components.ApuPremiumDialog
 import com.vladimir.messenger.ui.components.ApuPremiumIconTile
@@ -38,7 +37,6 @@ import com.vladimir.messenger.ui.components.apuPremiumLift
 import com.vladimir.messenger.ui.components.apuPremiumThread
 import com.vladimir.messenger.ui.components.apuRowPress
 import com.vladimir.messenger.ui.components.DiagnosticsActionStyle
-import com.vladimir.messenger.ui.components.ApuActionsMenu
 import com.vladimir.messenger.ui.components.ApuTabBar
 import com.vladimir.messenger.ui.components.Avatar
 import com.vladimir.messenger.ui.components.ApuMainTabBar
@@ -90,7 +88,6 @@ import com.vladimir.messenger.util.OwnInvite
 import com.vladimir.messenger.data.link.ShortShare
 import com.vladimir.messenger.ui.components.InviteAttachDialog
 import com.vladimir.messenger.ui.components.NotificationMuteDialog
-import com.vladimir.messenger.ui.components.ApuPremiumFloatingActionButton
 private data class NotificationMuteTarget(
     val id: String,
     val title: String,
@@ -142,6 +139,8 @@ fun ChatListScreen(
 
     // Меню создания у кнопки-карандаша: чат, группа, канал.
     var fabMenuExpanded by remember { mutableStateOf(false) }
+    // Меню ручной папки по долгому нажатию на вкладку (задача 52).
+    var folderMenuId by remember { mutableStateOf<String?>(null) }
 
     // Подтверждения опасных действий из меню «⋮» в пузырях.
     var confirmDeleteChat by remember { mutableStateOf<com.vladimir.messenger.domain.model.Chat?>(null) }
@@ -302,35 +301,11 @@ fun ChatListScreen(
                                     corner = 12.dp,
                                 )
                             }
-                            Box {
-                                var menuOpen by remember { mutableStateOf(false) }
-                                IconButton(onClick = { menuOpen = true }) {
-                                    ApuPremiumIconTile(
-                                        icon = Icons.Default.MoreVert,
-                                        contentDescription = stringResource(R.string.chat_more),
-                                        size = 38.dp,
-                                        corner = 12.dp,
-                                    )
-                                }
-                                ApuActionsMenu(
-                                    expanded = menuOpen,
-                                    onDismiss = { menuOpen = false },
-                                    // Контакты, Группы, Профиль и Настройки живут в нижней панели,
-                                    // «Избранное» — первым контактом в списке чатов.
-                                    actions = listOf(
-                                        ApuAction(stringResource(R.string.chat_connect_by_link), Icons.Default.Link) {
-                                            showConnectDialog = true
-                                        },
-                                        ApuAction(stringResource(R.string.chat_invite_apu), Icons.Default.PersonAdd) {
-                                            showInviteShare = true
-                                        },
-                                        ApuAction(stringResource(R.string.folder_title), Icons.Default.Folder) {
-                                            menuOpen = false
-                                            onFoldersClick()
-                                        },
-                                    ),
-                                )
-                            }
+                            ChatListHeaderMenu(
+                                onConnectByLink = { showConnectDialog = true },
+                                onInvite = { showInviteShare = true },
+                                onFolders = onFoldersClick,
+                            )
                         }
                     },
                     scrollBehavior = scrollBehavior,
@@ -354,7 +329,31 @@ fun ChatListScreen(
                             else -> 0
                         }
                     } + uiState.folders.map { uiState.folderUnread[it.id] ?: 0 },
+                    onLongPressTab = { index ->
+                        if (index >= uiState.sections.size) {
+                            uiState.folders.getOrNull(index - uiState.sections.size)?.takeIf {
+                                it.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM
+                            }?.let { folderMenuId = it.id }
+                        }
+                    },
                 )
+                folderMenuId?.let { menuFolderId ->
+                    uiState.folders.firstOrNull { it.id == menuFolderId }?.let { menuFolder ->
+                        FolderTabActionsDialog(
+                            folder = menuFolder,
+                            onDismiss = { folderMenuId = null },
+                            onDeleted = {
+                                folderMenuId = null
+                                val lastPage = uiState.sections.size + uiState.folders.size - 2
+                                if (pagerState.currentPage > lastPage) {
+                                    pagerScope.launch {
+                                        pagerState.scrollToPageWithMotion(lastPage.coerceAtLeast(0))
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
             }
         },
         bottomBar = {
@@ -373,37 +372,14 @@ fun ChatListScreen(
         floatingActionButton = {
             // FAB-карандаш: меню создания; на вкладке ручной папки над ним — «плюс» состава папки.
             val fabFolder = uiState.folders.getOrNull(pagerState.currentPage - uiState.sections.size)?.takeIf { pagerState.currentPage >= uiState.sections.size && it.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                fabFolder?.let { FolderAddFab(it) }
-            Box {
-                ApuPremiumFloatingActionButton(
-                    onClick = { fabMenuExpanded = true },
-                    icon = Icons.Default.Edit,
-                    contentDescription = stringResource(R.string.chat_create),
-                )
-                ApuActionsMenu(
-                    expanded = fabMenuExpanded,
-                    onDismiss = { fabMenuExpanded = false },
-                    actions = listOf(
-                        ApuAction(
-                            title = stringResource(R.string.chat_new_chat),
-                            icon = Icons.Default.Person,
-                            onClick = onAddContactClick,
-                        ),
-                        ApuAction(
-                            title = stringResource(R.string.chat_new_group),
-                            icon = Icons.Default.Group,
-                            onClick = onCreateGroupClick,
-                        ),
-                        ApuAction(
-                            title = stringResource(R.string.chat_new_channel),
-                            icon = Icons.Default.Campaign,
-                            onClick = onCreateChannelClick,
-                        ),
-                    ),
-                )
-            }
-            }
+            ChatListCreateFab(
+                fabFolder = fabFolder,
+                expanded = fabMenuExpanded,
+                onExpandedChange = { fabMenuExpanded = it },
+                onNewChat = onAddContactClick,
+                onNewGroup = onCreateGroupClick,
+                onNewChannel = onCreateChannelClick,
+            )
         },
     ) { paddingValues ->
         Box(
@@ -1120,6 +1096,14 @@ private fun SectionPage(
                 EmptyChatList(
                     isSearchActive = false,
                     onAddContact = onAddContactClick,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
+            // Пустая ручная папка: формулировка общая (чаты, группы, каналы),
+            // а не «добавьте контакт по QR» — папка не только про контакты.
+            items.isEmpty() && folder?.rule == com.vladimir.messenger.data.folder.ChatFolder.Rule.CUSTOM -> {
+                EmptyFolderChats(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }

@@ -86,3 +86,38 @@ internal fun EmptyChatList(
         }
     }
 }
+
+/**
+ * Пустая ручная папка на главном экране. Раньше здесь показывался общий
+ * пустой список («добавьте контакт по QR»), хотя в папку кладутся не только
+ * личные чаты, но и группы с каналами (владелец 2026-12-26): формулировка
+ * общая, кнопки «Добавить контакт» нет — состав меняется кнопкой «+».
+ */
+@Composable
+internal fun EmptyFolderChats(modifier: Modifier = Modifier) {
+    HintBubble(
+        modifier = modifier.padding(32.dp),
+    ) {
+        Icon(
+            Icons.Default.FolderOpen,
+            contentDescription = null,
+            modifier = Modifier.size(72.dp),
+            tint = HintBubbleMutedColor,
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            stringResource(R.string.folder_empty_title),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = HintBubbleTextColor,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.folder_empty_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            color = HintBubbleMutedColor,
+        )
+    }
+}

@@ -22,8 +22,14 @@ class VoiceRecorder(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var file: File? = null
     private var startedAt = 0L
+    private var pausedAt = 0L
+    private var pausedTotalMs = 0L
     private var sampler: Job? = null
     private val levels = ArrayList<Int>()
+
+    /** Стоит ли запись на паузе; пауза не попадает ни в файл, ни в длительность. */
+    @Volatile var paused: Boolean = false
+        private set
 
     /** Текущая громкость 0-9 для живого индикатора. */
     @Volatile var level: Int = 0
@@ -55,18 +61,55 @@ class VoiceRecorder(private val context: Context) {
         recorder = rec
         file = out
         startedAt = System.currentTimeMillis()
+        pausedAt = 0L
+        pausedTotalMs = 0L
+        paused = false
         levels.clear()
         sampler = scope.launch {
             while (recorder != null) {
                 val amp = try { recorder?.maxAmplitude ?: 0 } catch (_: Exception) { 0 }
                 // Корень, а не линейная шкала: тихая речь тоже даёт видимый столбик.
                 val lvl = (sqrt(amp / 32767f) * 9f).toInt().coerceIn(0, 9)
-                level = lvl
-                levels.add(lvl)
+                // На паузе рекордер молчит: не пишем тишину в волну и не
+                // показываем живой уровень, которого нет.
+                if (!paused) {
+                    level = lvl
+                    levels.add(lvl)
+                }
                 delay(100)
             }
         }
         return true
+    }
+
+    /** Пауза записи: файл продолжается после resume, пауза в него не попадает. */
+    fun pause(): Boolean {
+        val rec = recorder ?: return false
+        if (paused) return true
+        return try {
+            rec.pause()
+            paused = true
+            pausedAt = System.currentTimeMillis()
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("VoiceRecorder", "recorder pause failed", e)
+            false
+        }
+    }
+
+    /** Продолжить запись после паузы. */
+    fun resume(): Boolean {
+        val rec = recorder ?: return false
+        if (!paused) return true
+        return try {
+            rec.resume()
+            pausedTotalMs += System.currentTimeMillis() - pausedAt
+            paused = false
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("VoiceRecorder", "recorder resume failed", e)
+            false
+        }
     }
 
     /** Остановить и отдать файл с волной. null, если записи не было или она короткая. */
@@ -78,7 +121,9 @@ class VoiceRecorder(private val context: Context) {
         level = 0
         val out = file
         file = null
-        val seconds = ((System.currentTimeMillis() - startedAt) / 1000L).toInt()
+        val pausedSpan = if (paused) System.currentTimeMillis() - pausedAt else 0L
+        paused = false
+        val seconds = ((System.currentTimeMillis() - startedAt - pausedTotalMs - pausedSpan) / 1000L).toInt()
         return try {
             rec.stop()
             if (out == null || !out.exists() || out.length() == 0L || seconds < 1) {
@@ -106,6 +151,7 @@ class VoiceRecorder(private val context: Context) {
         sampler?.cancel()
         sampler = null
         level = 0
+        paused = false
         try {
             rec?.stop()
         } catch (_: Exception) {

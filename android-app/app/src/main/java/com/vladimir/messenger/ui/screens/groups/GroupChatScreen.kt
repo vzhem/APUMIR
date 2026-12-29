@@ -1380,7 +1380,10 @@ fun GroupChatScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                     }
-                    if (inputFocused) {
+                    // Без топиков поле ввода никто не фокусирует за пользователя:
+                    // лента открывается сразу, и тулбар с микрофоном был
+                    // физически недоступен (владелец 2026-12-26, группа без тем).
+                    if (inputFocused || !hasTopics) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = {

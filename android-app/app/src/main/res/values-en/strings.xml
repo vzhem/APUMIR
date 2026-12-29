@@ -1992,6 +1992,7 @@ The file is not on this phone</string>
     <string name="voice_preview">Voice preview</string>
     <string name="voice_finish_recording">Stop recording</string>
     <string name="voice_pause">Pause</string>
+    <string name="voice_resume">Resume</string>
     <string name="voice_speed_normal">1x</string>
     <string name="voice_speed_half">0.5x</string>
     <string name="voice_speed_three_quarters">0.75x</string>
@@ -2509,6 +2510,8 @@ The file is not on this phone</string>
     <string name="folder_type_group">Group</string>
     <string name="folder_type_channel">Channel</string>
     <string name="folder_menu_add">Add to folder…</string>
+    <string name="folder_empty_title">Nothing here yet</string>
+    <string name="folder_empty_hint">Add personal chats, groups and channels here: from the menu of any chat (Add to folder…) or with the + button on this tab.</string>
     <string name="folder_menu_remove">Remove from folder</string>
     <string name="folder_picker_empty">No custom folders yet. Create one below or in Settings > Chat folders.</string>
     <string name="folder_removed_toast">Removed from folder %1$s</string>

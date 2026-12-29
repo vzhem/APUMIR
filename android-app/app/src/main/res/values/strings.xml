@@ -43,6 +43,8 @@
     <string name="folder_type_group">Группа</string>
     <string name="folder_type_channel">Канал</string>
     <string name="folder_menu_add">В папку…</string>
+    <string name="folder_empty_title">Здесь пока пусто</string>
+    <string name="folder_empty_hint">Добавляйте сюда личные чаты, группы и каналы: из меню любого чата («В папку…») или кнопкой «+» на этой вкладке.</string>
     <string name="folder_menu_remove">Убрать из папки</string>
     <string name="folder_picker_empty">Своих папок пока нет. Создайте папку кнопкой ниже или в Настройки → Папки с чатами.</string>
     <string name="folder_removed_toast">Убрано из папки „%1$s“</string>
@@ -2118,6 +2120,7 @@
     <string name="voice_preview">Предпрослушивание голосового</string>
     <string name="voice_finish_recording">Остановить запись</string>
     <string name="voice_pause">Пауза</string>
+    <string name="voice_resume">Продолжить</string>
     <string name="voice_speed_normal">1×</string>
     <string name="voice_speed_half">0,5×</string>
     <string name="voice_speed_three_quarters">0,75×</string>

@@ -1,6 +1,8 @@
 package com.vladimir.messenger.ui.screens.chat
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,8 +15,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,8 +45,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.folder.ChatFolder
 import com.vladimir.messenger.data.folder.ChatFolderStore
+import com.vladimir.messenger.ui.components.ApuAction
+import com.vladimir.messenger.ui.components.ApuActionsMenu
 import com.vladimir.messenger.ui.components.ApuBubbleField
 import com.vladimir.messenger.ui.components.ApuPremiumCheckbox
+import com.vladimir.messenger.ui.components.ApuPremiumIconTile
 import com.vladimir.messenger.ui.components.ApuPremiumFloatingActionButton
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
@@ -261,4 +274,191 @@ internal fun FolderRenameDialog(folder: ChatFolder, onDismiss: () -> Unit) {
             ApuTextAction(label = stringResource(R.string.action_cancel), onClick = onDismiss)
         },
     )
+}
+
+/**
+ * FAB-карандаш главного экрана: меню создания, а на вкладке ручной папки
+ * над ним — «плюс» состава папки. Вынесена из `ChatListScreen` (потолок
+ * god-файла): поведение то же, что было инлайн.
+ */
+@Composable
+internal fun ChatListCreateFab(
+    fabFolder: ChatFolder?,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onNewChat: () -> Unit,
+    onNewGroup: () -> Unit,
+    onNewChannel: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        fabFolder?.let { FolderAddFab(it) }
+        Box {
+            ApuPremiumFloatingActionButton(
+                onClick = { onExpandedChange(true) },
+                icon = Icons.Default.Edit,
+                contentDescription = stringResource(R.string.chat_create),
+            )
+            ApuActionsMenu(
+                expanded = expanded,
+                onDismiss = { onExpandedChange(false) },
+                actions = listOf(
+                    ApuAction(
+                        title = stringResource(R.string.chat_new_chat),
+                        icon = Icons.Default.Person,
+                        onClick = onNewChat,
+                    ),
+                    ApuAction(
+                        title = stringResource(R.string.chat_new_group),
+                        icon = Icons.Default.Group,
+                        onClick = onNewGroup,
+                    ),
+                    ApuAction(
+                        title = stringResource(R.string.chat_new_channel),
+                        icon = Icons.Default.Campaign,
+                        onClick = onNewChannel,
+                    ),
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * Меню ручной папки по долгому нажатию на её вкладку (задача 52): состав
+ * папки, переименование и удаление — те же действия, что в Настройки →
+ * «Папки с чатами». Удаление спрашивает подтверждение; после него вкладка
+ * пропадает, и вызывающий экран удерживает листалку в допустимых страницах.
+ */
+@Composable
+internal fun FolderTabActionsDialog(
+    folder: ChatFolder,
+    onDismiss: () -> Unit,
+    onDeleted: () -> Unit,
+) {
+    val context = LocalContext.current
+    var confirmingDelete by remember(folder.id) { mutableStateOf(false) }
+    var renameOpen by remember(folder.id) { mutableStateOf(false) }
+    var addOpen by remember(folder.id) { mutableStateOf(false) }
+
+    ApuSettingsDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(folder.name, maxLines = 1) },
+        text = {
+            if (confirmingDelete) {
+                Text(
+                    stringResource(R.string.folder_delete_text, folder.name),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            } else {
+                Column(Modifier.fillMaxWidth()) {
+                    FolderTabActionRow(
+                        icon = Icons.Default.Add,
+                        label = stringResource(R.string.folder_menu_add),
+                        onClick = { addOpen = true },
+                    )
+                    FolderTabActionRow(
+                        icon = Icons.Default.Edit,
+                        label = stringResource(R.string.chat_rename),
+                        onClick = { renameOpen = true },
+                    )
+                    FolderTabActionRow(
+                        icon = Icons.Default.Delete,
+                        label = stringResource(R.string.folder_delete),
+                        tint = Color(0xFFE5484D),
+                        onClick = { confirmingDelete = true },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (confirmingDelete) {
+                ApuTextAction(
+                    label = stringResource(R.string.folder_delete),
+                    onClick = {
+                        ChatFolderStore.delete(context, folder.id)
+                        onDeleted()
+                    },
+                )
+            } else {
+                ApuTextAction(label = stringResource(R.string.action_close), onClick = onDismiss)
+            }
+        },
+        dismissButton = if (confirmingDelete) {
+            { ApuTextAction(label = stringResource(R.string.action_cancel), onClick = { confirmingDelete = false }) }
+        } else {
+            null
+        },
+    )
+    // Поддиалоги — после основного: так они рисуются поверх меню папки.
+    if (addOpen) {
+        FolderAddChatsDialog(folder = folder, onDismiss = { addOpen = false })
+    }
+    if (renameOpen) {
+        FolderRenameDialog(folder = folder, onDismiss = { renameOpen = false })
+    }
+}
+
+@Composable
+private fun FolderTabActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color = Color(0xFF5A6472),
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (tint == Color(0xFFE5484D)) tint else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/**
+ * Меню «⋮» в шапке главного экрана: подключение по ссылке, приглашение
+ * и настройки папок. Вынесено из `ChatListScreen` (потолок god-файла).
+ */
+@Composable
+internal fun ChatListHeaderMenu(
+    onConnectByLink: () -> Unit,
+    onInvite: () -> Unit,
+    onFolders: () -> Unit,
+) {
+    Box {
+        var menuOpen by remember { mutableStateOf(false) }
+        IconButton(onClick = { menuOpen = true }) {
+            ApuPremiumIconTile(
+                icon = Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.chat_more),
+                size = 38.dp,
+                corner = 12.dp,
+            )
+        }
+        ApuActionsMenu(
+            expanded = menuOpen,
+            onDismiss = { menuOpen = false },
+            // Контакты, Группы, Профиль и Настройки живут в нижней панели,
+            // «Избранное» — первым контактом в списке чатов.
+            actions = listOf(
+                ApuAction(stringResource(R.string.chat_connect_by_link), Icons.Default.Link) {
+                    onConnectByLink()
+                },
+                ApuAction(stringResource(R.string.chat_invite_apu), Icons.Default.PersonAdd) {
+                    onInvite()
+                },
+                ApuAction(stringResource(R.string.folder_title), Icons.Default.Folder) {
+                    menuOpen = false
+                    onFolders()
+                },
+            ),
+        )
+    }
 }
