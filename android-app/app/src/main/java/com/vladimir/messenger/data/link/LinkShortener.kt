@@ -85,9 +85,11 @@ class LinkShortener @Inject constructor(
     private fun local(code: String): String? = synchronized(lock) { targetsByCode[code] }
 
     /** Register a new browser-readable code only if the worker is the fallback. */
-    suspend fun codeFor(target: String): String? = withContext(Dispatchers.IO) {
+    suspend fun codeFor(target: String, forceExternal: Boolean = false): String? = withContext(Dispatchers.IO) {
         synchronized(lock) { codesByTarget[target] }?.let { return@withContext it }
-        if (!RustBridge.externalTransportAllowed() || System.currentTimeMillis() < downUntilMs) {
+        // Задача 80: явный шаринг пользователем идёт к сервису напрямую, мимо
+        // гейта внешнего транспорта ядра (сам запрос — HTTPS из приложения).
+        if (!forceExternal && (!RustBridge.externalTransportAllowed() || System.currentTimeMillis() < downUntilMs)) {
             return@withContext null
         }
         val code = runCatching { botApi.shortenLink(target) }.getOrNull()
@@ -100,7 +102,7 @@ class LinkShortener @Inject constructor(
         code
     }
 
-    suspend fun shorten(target: String): String? = codeFor(target)?.let { ShortLinks.build(it) }
+    suspend fun shorten(target: String, forceExternal: Boolean = false): String? = codeFor(target, forceExternal)?.let { ShortLinks.build(it) }
 
     /** Resolve by direct request before even considering the worker endpoint. */
     suspend fun expand(code: String): String? = withContext(Dispatchers.IO) {

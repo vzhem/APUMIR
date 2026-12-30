@@ -371,7 +371,7 @@ class ChannelViewModel @Inject constructor(
                     .setType(mediaType.ifBlank { "application/octet-stream" })
                     .putExtra(android.content.Intent.EXTRA_STREAM, uri)
                     .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (caption != null) intent.putExtra(android.content.Intent.EXTRA_TEXT, caption)
+                if (caption != null) intent.putExtra(android.content.Intent.EXTRA_TEXT, caption) else if (backTarget != null) _uiState.update { it.copy(error = appContext.getString(R.string.share_backlink_no_link)) }
                 val chooser = android.content.Intent.createChooser(intent, appContext.getString(R.string.ch_share_chooser))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(chooser)

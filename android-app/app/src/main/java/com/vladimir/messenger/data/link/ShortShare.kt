@@ -66,7 +66,7 @@ object ShortShare {
             runCatching {
                 EntryPointAccessors.fromApplication(app, LinkShortenerEntryPoint::class.java)
                     .linkShortener()
-                    .shorten(target)
+                    .shorten(target, forceExternal = true)
             }.onFailure { Log.w(TAG, "short link failed: ${it.javaClass.simpleName}") }
                 .getOrNull()
         }

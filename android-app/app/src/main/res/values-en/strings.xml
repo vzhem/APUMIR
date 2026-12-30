@@ -1343,6 +1343,7 @@
     <string name="gc_saved_as">Saved: %1$s</string>
     <string name="gc_save_failed">Couldn’t save the file</string>
     <string name="gc_share_error">Couldn’t share: %1$s</string>
+    <string name="share_backlink_no_link">File sent without an APU link: short-link service did not respond</string>
     <string name="gc_choose_topic">Choose a topic</string>
     <string name="gc_poll_needs">A question and at least two answer options are needed</string>
     <string name="gc_saved_fav">Added to Favorites</string>

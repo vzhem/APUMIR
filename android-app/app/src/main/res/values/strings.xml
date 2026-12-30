@@ -1447,6 +1447,7 @@
     <string name="gc_saved_as">Сохранено: %1$s</string>
     <string name="gc_save_failed">Не удалось сохранить файл</string>
     <string name="gc_share_error">Не удалось поделиться: %1$s</string>
+    <string name="share_backlink_no_link">Файл отправлен без ссылки в APU: сервис коротких ссылок не ответил</string>
     <string name="gc_choose_topic">Выберите тему</string>
     <string name="gc_poll_needs">Нужны вопрос и хотя бы два варианта ответа</string>
     <string name="gc_saved_fav">Добавлено в избранное</string>
