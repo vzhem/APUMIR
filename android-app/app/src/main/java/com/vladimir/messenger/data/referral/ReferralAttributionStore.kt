@@ -28,6 +28,8 @@ object ReferralAttributionStore {
     private const val SENT_KEY = "attributed_contacts_v1"
     private const val TOTAL_KEY = "credited_total_v2"
     private const val CREDITED_KEY = "credited_invitees_v1"
+    /** Когда кого зачли: строки «nodeId|tsMs» (задача 65). У старых записей даты нет. */
+    private const val CREDITED_AT_KEY = "credited_at_v1"
 
     /**
      * Последний отказ с причиной. Нужен для диагностики на телефоне: буфер
@@ -129,6 +131,31 @@ object ReferralAttributionStore {
 
     // Старый клиент мог завершиться после записи ID, но до увеличения счётчика.
     // Это два представления одних приглашений, поэтому берём максимум, не сумму.
+    /** Когда зачли каждого приглашённого (пусто у записей до задачи 65). */
+    @Synchronized
+    fun creditedAt(context: Context): Map<String, Long> = creditedAtIn(context, PREFS_NAME)
+
+    @Synchronized
+    internal fun creditedAtIn(context: Context, prefsName: String): Map<String, Long> {
+        requireAllowedStore(prefsName)
+        return creditedAtMapIn(context, prefsName)
+    }
+
+    private fun creditedAtMapIn(context: Context, prefsName: String): LinkedHashMap<String, Long> {
+        val prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val raw = prefs.getString(CREDITED_AT_KEY, null).orEmpty()
+        val result = LinkedHashMap<String, Long>()
+        raw.lineSequence().forEach { line ->
+            val parts = line.split("|")
+            if (parts.size == 2) {
+                val id = ReferralWire.canonicalNodeId(parts[0].trim())
+                val ts = parts[1].trim().toLongOrNull()
+                if (id != null && ts != null && ts > 0) result[id] = ts
+            }
+        }
+        return result
+    }
+
     @Synchronized
     internal fun totalIn(context: Context, prefsName: String, legacy: Int): Int {
         requireAllowedStore(prefsName)
@@ -147,11 +174,18 @@ object ReferralAttributionStore {
         val updated = LinkedHashSet(creditedInviteesIn(context, prefsName))
         if (!updated.add(invitee)) return false
         while (updated.size > MAX_TRACKED) updated.remove(updated.first())
+        // Дата зачёта для окна «приглашённые друзья» (задача 65) — той же фиксацией.
+        val times = creditedAtMapIn(context, prefsName)
+        times.remove(invitee)
+        times[invitee] = System.currentTimeMillis()
+        val encodedTimes = times.entries.takeLast(MAX_TRACKED)
+            .joinToString("\n") { "${it.key}|${it.value}" }
         val next = (totalIn(context, prefsName, legacy) + 1)
             .coerceAtMost(ReferralRankStore.MAX_SUPPORTED_COUNT)
         // Единственная фиксация: после перезапуска видны либо оба значения, либо ни одно.
         return context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
-            .edit().putStringSet(CREDITED_KEY, updated).putInt(TOTAL_KEY, next).commit()
+            .edit().putStringSet(CREDITED_KEY, updated).putInt(TOTAL_KEY, next)
+            .putString(CREDITED_AT_KEY, encodedTimes).commit()
     }
 
     /** Запомнить последний отказ — для отчёта на телефоне, не для логики. */

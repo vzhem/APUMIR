@@ -1840,6 +1840,10 @@
     <string name="ch_photo_index">Photo %1$d</string>
     <string name="ch_more_photos">More photos (%1$d/%2$d)</string>
     <string name="rank_confirmed_friends">Confirmed friends: %1$d</string>
+    <string name="rank_confirmed_friends_title">Invited friends</string>
+    <string name="rank_confirmed_friends_empty">No confirmed invites yet: a friend follows your link, installs APU — and the invite appears here.</string>
+    <string name="rank_confirmed_at">confirmed %1$s</string>
+    <string name="rank_confirmed_dates_note">Dates are recorded from this version on — early invites have none.</string>
     <string name="rank_to_vip">Rank units left to VIP: %1$d</string>
     <string name="rank_promo_chip">promo code +%1$d</string>
     <string name="rank_total_qualified">Total toward rank: %1$d</string>

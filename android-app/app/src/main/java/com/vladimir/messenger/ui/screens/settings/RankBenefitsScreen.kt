@@ -208,11 +208,8 @@ fun RankBenefitsScreen(onBackClick: () -> Unit, onOpenPet: () -> Unit = {}) {
                                             ApuVipBadge()
                                         }
                                     }
-                                    Text(
-                                        stringResource(R.string.rank_confirmed_friends, earned),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = HintBubbleMutedColor,
-                                    )
+                                    // Тап открывает список приглашённых друзей (задача 65).
+                                    ConfirmedFriendsCountText(earned)
                                 }
                                 ApuSettingsChip(stringResource(R.string.rank_your_rank))
                             }
