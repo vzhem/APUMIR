@@ -116,8 +116,6 @@ class GroupRepository(
      */
     private val backgroundScope: CoroutineScope =
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    /** Задача 79: разовый ремонт счётчиков тем за запуск процесса. */
-    @Volatile private var topicCountsRepaired = false
     /**
      * Рой постов (этап 1, docs/CHANNEL_SWARM_DESIGN.md): манифесты постов,
      * закреплённые ключи подписантов и подпись моих манифестов. Без
@@ -227,6 +225,8 @@ class GroupRepository(
     /** Android context for local text/name colour preferences; null in JVM tests. */
     private val appContext: android.content.Context? = null,
 ) {
+    /** Задача 79: разовый ремонт счётчиков тем за запуск процесса. */
+    @Volatile private var topicCountsRepaired = false
     private val notificationReads = com.vladimir.messenger.data.repository.IncomingGroupNotificationReads.forContext(groupDao, appContext)
 
     /** Раунд 137: что уже ретранслировали (и когда) - без повторного шторма. */
