@@ -6,11 +6,15 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -18,8 +22,10 @@ import com.vladimir.messenger.R
 import com.vladimir.messenger.data.swarm.StoragePolicy
 import com.vladimir.messenger.data.update.Offer
 import com.vladimir.messenger.data.update.PatchOfferUi
+import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuSettingsDivider
 import com.vladimir.messenger.ui.components.ApuSettingsItem
+import com.vladimir.messenger.ui.components.ApuTextAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
@@ -195,4 +201,55 @@ internal fun PatchUpdateDownloadItem(
         ),
         onClick = { onDownload(best.nodeId) },
     )
+}
+
+/**
+ * Строка предрелиза (задача 68): отдельным пунктом под официальным
+ * скачиванием. Тап без находки — проверка; с находкой — окно с явным
+ * предупреждением «непроверенная версия», и скачивание только из него.
+ */
+@Composable
+internal fun PrereleaseUpdateItem(viewModel: SettingsViewModel) {
+    val prerelease by viewModel.prereleaseRelease.collectAsStateWithLifecycle()
+    val checking by viewModel.prereleaseChecking.collectAsStateWithLifecycle()
+    var showWarning by remember { mutableStateOf(false) }
+    val found = prerelease
+    ApuSettingsItem(
+        icon = Icons.Default.Science,
+        title = stringResource(R.string.st_prerelease_title),
+        subtitle = when {
+            checking -> stringResource(R.string.st_prerelease_checking)
+            found != null -> stringResource(R.string.st_prerelease_found_tpl, found.version)
+            else -> stringResource(R.string.st_prerelease_hint)
+        },
+        onClick = when {
+            checking -> null
+            found != null -> ({ showWarning = true })
+            else -> viewModel::onCheckPrerelease
+        },
+    )
+    if (showWarning && found != null) {
+        ApuSettingsDialog(
+            onDismissRequest = { showWarning = false },
+            title = { Text(stringResource(R.string.st_prerelease_warning_title)) },
+            text = {
+                Text(stringResource(R.string.st_prerelease_warning_body, found.version))
+            },
+            confirmButton = {
+                ApuTextAction(
+                    label = stringResource(R.string.st_prerelease_download),
+                    onClick = {
+                        showWarning = false
+                        viewModel.onDownloadPrerelease()
+                    },
+                )
+            },
+            dismissButton = {
+                ApuTextAction(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = { showWarning = false },
+                )
+            },
+        )
+    }
 }

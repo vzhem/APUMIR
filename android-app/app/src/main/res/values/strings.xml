@@ -2296,6 +2296,14 @@
     <string name="mb_join_unknown">Условия вступления не указаны в приглашении</string>
     <string name="mb_send_join_request">Отправить заявку</string>
     <string name="st_official_download">Скачать с официального сайта</string>
+    <string name="st_prerelease_title">Предрелизная версия</string>
+    <string name="st_prerelease_hint">Проверить свежую сборку с GitHub (ещё не проверена)</string>
+    <string name="st_prerelease_checking">Проверяю предрелиз…</string>
+    <string name="st_prerelease_found_tpl">Предрелиз %1$s найден — нажмите, чтобы скачать</string>
+    <string name="st_prerelease_none">Новых предрелизов нет</string>
+    <string name="st_prerelease_warning_title">Непроверенная версия!</string>
+    <string name="st_prerelease_warning_body">Предрелиз %1$s ещё не проверен и не выпущен всем пользователям. Это может быть сборка с ошибками — возможны сбои и потеря чатов или файлов. Скачивайте только если понимаете риск.</string>
+    <string name="st_prerelease_download">Скачать предрелиз</string>
     <string name="st_official_download_version">Скачать с официального сайта — v%1$s</string>
     <string name="st_official_checking">Проверяем версию на официальном сайте…</string>
     <string name="st_official_check_download_hint">Проверить свежую версию и скачать, если она новее установленной</string>

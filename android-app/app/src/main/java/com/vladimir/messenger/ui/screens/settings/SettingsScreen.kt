@@ -2216,6 +2216,9 @@ private fun ApkUpdatesCard(viewModel: SettingsViewModel) {
             version = official?.version,
         )
         ApuSettingsDivider()
+        // Предрелиз: проверка и скачивание непроверенной сборки с предупреждением (задача 68).
+        PrereleaseUpdateItem(viewModel)
+        ApuSettingsDivider()
 
         // Моя раздача.
         seed?.let { s ->

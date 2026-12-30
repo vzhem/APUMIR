@@ -201,6 +201,16 @@ class SettingsViewModel @Inject constructor(
     val officialRelease: kotlinx.coroutines.flow.StateFlow<com.vladimir.messenger.service.UpdateChecker.ReleaseInfo?>
         get() = _officialRelease.asStateFlow()
 
+    /** Предрелиз (GitHub), найденный ручной проверкой; null — не найден (задача 68). */
+    private val _prereleaseRelease = MutableStateFlow<com.vladimir.messenger.service.UpdateChecker.ReleaseInfo?>(null)
+    val prereleaseRelease: kotlinx.coroutines.flow.StateFlow<com.vladimir.messenger.service.UpdateChecker.ReleaseInfo?>
+        get() = _prereleaseRelease.asStateFlow()
+
+    /** Идёт ли проверка предрелиза. */
+    private val _prereleaseChecking = MutableStateFlow(false)
+    val prereleaseChecking: kotlinx.coroutines.flow.StateFlow<Boolean>
+        get() = _prereleaseChecking.asStateFlow()
+
     /** Кнопка официального скачивания нажата: запрос уже принят, идёт проверка/постановка. */
     private val _officialDownloadStarting = MutableStateFlow(false)
     val officialDownloadStarting: kotlinx.coroutines.flow.StateFlow<Boolean>
@@ -612,6 +622,86 @@ class SettingsViewModel @Inject constructor(
             } finally {
                 _officialDownloadStarting.value = false
                 _updatesChecking.value = false
+                officialTapGate.release()
+            }
+        }
+    }
+
+    /**
+     * Предрелиз (задача 68): ручная проверка новейшего prerelease на GitHub.
+     * Найденный релиз кладём в состояние — карточка покажет его и по тапу
+     * откроет предупреждение; скачивание запускается только после согласия.
+     */
+    fun onCheckPrerelease() {
+        if (_prereleaseChecking.value) return
+        _prereleaseChecking.value = true
+        viewModelScope.launch {
+            try {
+                val current = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
+                val release = runCatching { updateChecker.checkPrerelease(current) }.getOrNull()
+                _prereleaseRelease.value = release
+                if (release != null) {
+                    toastIf(context.getString(R.string.st_prerelease_found_tpl, release.version))
+                } else {
+                    val outcome = runCatching {
+                        com.vladimir.messenger.service.UpdateDiagnosticsStore.snapshot(context).outcome
+                    }.getOrDefault("")
+                    toastIf(
+                        context.getString(
+                            if (outcome == "prerelease_none") R.string.st_prerelease_none
+                            else R.string.st_check_unreachable,
+                        ),
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SettingsVM", "prerelease check failed", e)
+                toastIf(context.getString(R.string.st_check_unreachable))
+            } finally {
+                _prereleaseChecking.value = false
+            }
+        }
+    }
+
+    /**
+     * Скачивание подтверждённого человеком предрелиза: напрямую с GitHub
+     * (preferOfficial=false — релейное подтверждение смотрит лишь стабильный
+     * Latest и предрелиз не отдаст). Дальше — тот же DownloadManager и приём
+     * файла в раздел, что у официального релиза.
+     */
+    fun onDownloadPrerelease() {
+        val release = _prereleaseRelease.value ?: return
+        if (!officialTapGate.tryAcquire()) return
+        if (officialDownloadBusy()) {
+            officialTapGate.release()
+            toastIf(context.getString(R.string.upd_download_already_running))
+            return
+        }
+        _prereleaseChecking.value = true
+        toastIf(context.getString(R.string.st_download_request_accepted))
+        viewModelScope.launch {
+            try {
+                stopNeighborDownloadForOfficial()
+                val id = withContext(Dispatchers.IO) {
+                    updateChecker.downloadApk(release, preferOfficial = false)
+                }
+                if (id >= 0L) {
+                    refreshOfficialDownload()
+                    toastIf(context.getString(R.string.st_download_started))
+                } else {
+                    toastIf(com.vladimir.messenger.ui.update.UpdateDownloadMessages.forStarted(context, id))
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("SettingsVM", "prerelease download failed", e)
+                if (e is com.vladimir.messenger.service.UpdateChecker.UpdateDownloadBlockedException && e.inFlight) {
+                    refreshOfficialDownload()
+                }
+                toastIf(com.vladimir.messenger.ui.update.UpdateDownloadMessages.forError(context, e))
+            } finally {
+                _prereleaseChecking.value = false
                 officialTapGate.release()
             }
         }

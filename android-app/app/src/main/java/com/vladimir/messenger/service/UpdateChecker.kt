@@ -511,6 +511,69 @@ class UpdateChecker @Inject constructor(
         }
     }
 
+    /**
+     * Предрелиз с GitHub (задача 68): новейший не-черновой prerelease новее
+     * установленной версии. Только ручная кнопка — список релизов фоном не
+     * ходим. Скачивание идёт напрямую по URL ассета: релей и зеркало отдают
+     * лишь стабильный Latest, поэтому downloadUrl здесь — сам GitHub, а
+     * зеркало отключаем (allowSiteMirror=false).
+     */
+    suspend fun checkPrerelease(currentVersion: String): ReleaseInfo? = withContext(Dispatchers.IO) {
+        if (!com.vladimir.messenger.BuildConfig.APU_SELF_UPDATE) return@withContext null
+        val trace = UpdateDiagnosticsStore.begin(context, currentVersion, "prerelease_manual")
+        try {
+            trace.manualWindow =
+                if (extendManualWindow(MANUAL_WINDOW_MS)) "opened" else "already_allowed"
+            val url = "$GITHUB_API/$GITHUB_USER/$GITHUB_REPO/releases?per_page=20&nocache=${System.currentTimeMillis()}"
+            val response = httpGet(url, trace, "github") ?: return@withContext null
+            val releases = org.json.JSONArray(response.body)
+            for (i in 0 until releases.length()) {
+                val json = releases.optJSONObject(i) ?: continue
+                if (!json.optBoolean("prerelease") || json.optBoolean("draft")) continue
+                val tag = json.optString("tag_name", "").trim()
+                if (tag.isBlank() || !isVersionNewer(currentVersion, tag)) continue
+                val assets = json.optJSONArray("assets") ?: continue
+                var canonicalUrl: String? = null
+                var legacyUrl: String? = null
+                var canonicalSha256: String? = null
+                var legacySha256: String? = null
+                for (j in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(j) ?: continue
+                    val name = asset.optString("name", "")
+                    when {
+                        name.equals("APU-$tag.apk", ignoreCase = true) ||
+                            name.equals("P2P-Messenger-$tag.apk", ignoreCase = true) -> {
+                            canonicalUrl = asset.optString("browser_download_url", "")
+                                .takeIf { it.isNotBlank() }
+                            canonicalSha256 = normalizedUpdateSha256(asset.optString("digest", ""))
+                        }
+                        name.equals("app-release.apk", ignoreCase = true) -> {
+                            legacyUrl = asset.optString("browser_download_url", "")
+                                .takeIf { it.isNotBlank() }
+                            legacySha256 = normalizedUpdateSha256(asset.optString("digest", ""))
+                        }
+                    }
+                }
+                val downloadUrl = canonicalUrl ?: legacyUrl ?: continue
+                trace.outcome = "prerelease_available"
+                return@withContext ReleaseInfo(
+                    version = tag,
+                    downloadUrl = downloadUrl,
+                    releaseNotes = humanNotes(json.optString("body", "")),
+                    publishedAt = json.optString("published_at", ""),
+                    apkSha256 = if (legacyUrl != null) legacySha256 else canonicalSha256,
+                    allowSiteMirror = false,
+                )
+            }
+            trace.outcome = "prerelease_none"
+            null
+        } catch (error: Exception) {
+            Log.d(TAG, "Prerelease check failed: ${error.message}")
+            trace.outcome = "prerelease_error"
+            null
+        }
+    }
+
     /** The sidecar is rechecked again when the person actually starts the download. */
     private fun preferUcozApkIfCurrent(release: ReleaseInfo): ReleaseInfo {
         if (UpdateSiteMirror.currentCopy(release, externalReleaseAllowedNow()) == null) return release

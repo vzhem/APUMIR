@@ -2622,6 +2622,14 @@ The file is not on this phone</string>
     <string name="mb_join_unknown">The invitation doesn’t state the joining terms</string>
     <string name="mb_send_join_request">Send a request</string>
     <string name="st_official_download">Download from the official site</string>
+    <string name="st_prerelease_title">Prerelease version</string>
+    <string name="st_prerelease_hint">Check the newest GitHub build (unverified)</string>
+    <string name="st_prerelease_checking">Checking prerelease…</string>
+    <string name="st_prerelease_found_tpl">Prerelease %1$s found — tap to download</string>
+    <string name="st_prerelease_none">No new prereleases</string>
+    <string name="st_prerelease_warning_title">Unverified version!</string>
+    <string name="st_prerelease_warning_body">Prerelease %1$s has not been verified and is not released to all users yet. It may contain bugs — crashes and loss of chats or files are possible. Download only if you understand the risk.</string>
+    <string name="st_prerelease_download">Download prerelease</string>
     <string name="st_official_download_version">Download from the official site — v%1$s</string>
     <string name="st_official_checking">Checking the version on the official site…</string>
     <string name="st_official_check_download_hint">Check for a fresh version and download it if it is newer than the installed one</string>
