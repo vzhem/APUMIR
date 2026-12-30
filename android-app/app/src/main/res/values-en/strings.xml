@@ -220,6 +220,10 @@
     <string name="settings_connection_status">Connection status</string>
     <string name="settings_public_ip">Public IP</string>
     <string name="settings_public_ip_unknown">Could not detect (no network?)</string>
+    <string name="settings_public_ip_history_title">Public IP history</string>
+    <string name="settings_public_ip_history_empty">No history yet: the address has not been detected with the network on.</string>
+    <string name="settings_public_ip_seen">since %1$s · last seen %2$s</string>
+    <string name="settings_public_ip_current">now</string>
     <string name="settings_restart_engine">Restart network engine</string>
     <string name="settings_restart_engine_hint">Reconnect to all peers</string>
     <string name="settings_collect_peers">Collect peer data</string>

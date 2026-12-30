@@ -278,6 +278,10 @@
     <string name="settings_connection_status">Статус соединения</string>
     <string name="settings_public_ip">Публичный IP</string>
     <string name="settings_public_ip_unknown">Не удалось определить (нет сети?)</string>
+    <string name="settings_public_ip_history_title">История публичных IP</string>
+    <string name="settings_public_ip_history_empty">История пуста: адрес ещё ни разу не определялся при включённой сети.</string>
+    <string name="settings_public_ip_seen">с %1$s · последний раз %2$s</string>
+    <string name="settings_public_ip_current">сейчас</string>
     <string name="settings_restart_engine">Перезапустить сетевой движок</string>
     <string name="settings_restart_engine_hint">Пересоединиться со всеми пирами</string>
     <string name="settings_collect_peers">Собрать данные об абонентах</string>

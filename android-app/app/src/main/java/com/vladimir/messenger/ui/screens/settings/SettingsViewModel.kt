@@ -950,6 +950,12 @@ class SettingsViewModel @Inject constructor(
                 }
             }
 
+            // История публичных адресов (задача 64): увиденный адрес падает в
+            // локальную историю для окна по тапу на строку «Публичный IP».
+            publicIp?.let { ip ->
+                withContext(Dispatchers.IO) { PublicIpHistoryStore.record(context, ip) }
+            }
+
             // Чтение настроек и сборка ссылки трогают диск - тоже в фон.
             val savedName = withContext(Dispatchers.IO) {
                 context.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)

@@ -1433,11 +1433,8 @@ private fun SettingsTabContent(
                         onClick  = onPeerRatingClick,
                     )
                     ApuSettingsDivider()
-                    SettingsItem(
-                        icon     = Icons.Default.Public,
-                        title    = stringResource(R.string.settings_public_ip),
-                        subtitle = uiState.publicIp ?: stringResource(R.string.settings_public_ip_unknown),
-                    )
+                    // Тап — история своих адресов (задача 64); ряд с диалогом в PublicIpHistory.kt.
+                    PublicIpSettingsItem(uiState.publicIp)
                     ApuSettingsDivider()
                     // Выборы пути доставки — в этой же карточке, без диалога
                     // (2026-12-28). Сам блок вынесен отдельным файлом.
