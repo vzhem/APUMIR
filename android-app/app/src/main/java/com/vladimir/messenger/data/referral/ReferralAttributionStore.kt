@@ -178,7 +178,7 @@ object ReferralAttributionStore {
         val times = creditedAtMapIn(context, prefsName)
         times.remove(invitee)
         times[invitee] = System.currentTimeMillis()
-        val encodedTimes = times.entries.takeLast(MAX_TRACKED)
+        val encodedTimes = times.entries.toList().takeLast(MAX_TRACKED)
             .joinToString("\n") { "${it.key}|${it.value}" }
         val next = (totalIn(context, prefsName, legacy) + 1)
             .coerceAtMost(ReferralRankStore.MAX_SUPPORTED_COUNT)
