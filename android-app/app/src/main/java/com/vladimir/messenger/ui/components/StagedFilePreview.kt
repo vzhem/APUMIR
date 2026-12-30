@@ -17,8 +17,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.vladimir.messenger.data.group.GroupFileMarker
 import com.vladimir.messenger.data.group.GroupFilePreviewStore
+import com.vladimir.messenger.util.GroupFileMarker
 
 /**
  * Задача 75: ведущий элемент чипа staged-вложения (группа и канал).

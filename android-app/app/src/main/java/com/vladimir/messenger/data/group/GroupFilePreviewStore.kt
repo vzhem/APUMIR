@@ -134,7 +134,7 @@ class GroupFilePreviewStore(private val root: File) {
         files.sortedBy { it.lastModified() }.take(excess).forEach { it.delete() }
     }
 
-    private companion object {
+    companion object {
         const val TAG = "GroupPreviewStore"
         const val MAX_SIDE_PX = 640
         const val MAX_THUMBNAILS = 2048
