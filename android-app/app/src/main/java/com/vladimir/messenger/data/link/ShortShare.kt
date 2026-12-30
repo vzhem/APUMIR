@@ -55,6 +55,23 @@ object ShortShare {
         withShortLink(context, link) { shared -> AppShare.shareText(context, text(shared), title) }
     }
 
+    /**
+     * Задача 78: короткая ссылка для подписи к расшаренному файлу.
+     * Null — сервис не ответил: файл уходит без подписи, как раньше
+     * (длинная форма с идентификаторами наружу не попадает).
+     */
+    suspend fun shortened(context: Context, target: String): String? {
+        val app = context.applicationContext
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                EntryPointAccessors.fromApplication(app, LinkShortenerEntryPoint::class.java)
+                    .linkShortener()
+                    .shorten(target)
+            }.onFailure { Log.w(TAG, "short link failed: ${it.javaClass.simpleName}") }
+                .getOrNull()
+        }
+    }
+
     private fun withShortLink(context: Context, link: String, then: (String) -> Unit) {
         val app = context.applicationContext
         scope.launch {

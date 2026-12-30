@@ -358,7 +358,7 @@ class ChannelViewModel @Inject constructor(
     }
 
     /** «Поделиться» принятым файлом (или своей копией) через системное окно. */
-    fun shareFile(file: java.io.File, displayName: String, mediaType: String) {
+    fun shareFile(file: java.io.File, displayName: String, mediaType: String, backTarget: String? = null) {
         val ctx = appContext
         viewModelScope.launch {
             runCatching {
@@ -366,10 +366,12 @@ class ChannelViewModel @Inject constructor(
                 val dst = java.io.File(dir, displayName.ifBlank { file.name })
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { file.copyTo(dst, overwrite = true) }
                 val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", dst)
+                val caption = backTarget?.let { com.vladimir.messenger.data.link.ShortShare.shortened(ctx, it) }
                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
                     .setType(mediaType.ifBlank { "application/octet-stream" })
                     .putExtra(android.content.Intent.EXTRA_STREAM, uri)
                     .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (caption != null) intent.putExtra(android.content.Intent.EXTRA_TEXT, caption)
                 val chooser = android.content.Intent.createChooser(intent, appContext.getString(R.string.ch_share_chooser))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(chooser)

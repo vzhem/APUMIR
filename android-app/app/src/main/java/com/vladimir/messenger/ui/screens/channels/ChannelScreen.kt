@@ -1,8 +1,10 @@
 package com.vladimir.messenger.ui.screens.channels
 
 import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
+import com.vladimir.messenger.ui.motion.JumpToItemOnce
 import com.vladimir.messenger.ui.components.ApuBackButton
 import com.vladimir.messenger.ui.components.photoBubbleSize
+import com.vladimir.messenger.data.link.ApuOpenLinks
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
 import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.R
@@ -145,6 +147,7 @@ fun ChannelScreen(
     onBackClick: () -> Unit,
     onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
     onAddContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
+    postId: String? = null,
     viewModel: ChannelViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -433,6 +436,8 @@ fun ChannelScreen(
                         listState.scrollToItem(uiState.posts.lastIndex)
                     }
                 }
+                // Задача 78: глубокая ссылка сразу к посту.
+                JumpToItemOnce(postId, { uiState.posts.indexOfFirst { it.messageId == postId } }) { listState.scrollToItemWithMotion(it) }
                 // Раунд 246: закреп и лента - в Column. Раньше лента в
                 // fillMaxSize-Box рисовалась поверх плашки закрепов
                 // (владелец: «закреп провалился под ленту»).
@@ -694,7 +699,7 @@ fun ChannelScreen(
                                         authorCopyFor = { viewModel.authorCopyFor(it) },
                                         onDownload = { viewModel.requestFile(post) },
                                         onSave = { name, file -> viewModel.requestSaveFile(name, file) },
-                                        onShare = { f -> viewModel.shareFile(f, info.displayName, info.mediaType) },
+                                        onShare = { f -> viewModel.shareFile(f, info.displayName, info.mediaType, ApuOpenLinks.channel(uiState.channelId, post.messageId)) },
                                         servedCount = uiState.servedFiles[GroupFileMarker.key(uiState.channelId, info.sha256)] ?: 0,
                                         onFavorite = { viewModel.saveFileToFavorites(it) },
                                     )

@@ -167,6 +167,7 @@ import com.vladimir.messenger.ui.components.topicIconName
 import com.vladimir.messenger.ui.components.TopicIconView
 import com.vladimir.messenger.util.ImageLinkDetector
 import com.vladimir.messenger.util.AppShare
+import com.vladimir.messenger.data.link.ApuOpenLinks
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -197,6 +198,7 @@ fun GroupChatScreen(
     onJoinByLink: (link: String) -> Unit = {},
     /** Добавить собеседника из состава группы в контакты. */
     onAddContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
+    msgId: String? = null,
     viewModel: GroupChatViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(uiState.groupId) { mutableStateOf(0) }
@@ -675,6 +677,9 @@ fun GroupChatScreen(
                 }
                 feedScope.launch { feedListState.scrollToItemWithMotion(index) }
             }
+            // Задача 78: глубокая ссылка сразу к сообщению (тема уже выбрана).
+            var deepJumpDone by remember(msgId) { mutableStateOf(false) }
+            LaunchedEffect(msgId, shownMessages.size) { val t = msgId; if (t != null && !deepJumpDone && shownMessages.isNotEmpty()) { scrollToMessage(t); deepJumpDone = true } }
     // Владелец 2026-11-18: низ экрана выглядел срезанным - поле ввода и
     // золотая «Отправить» уходили под системную панель, а лента держала
     // мёртвые 200dp запаса «на глаз». Теперь оверлей ввода сам сообщает свою
@@ -1122,7 +1127,7 @@ fun GroupChatScreen(
                             authorCopyFor = { viewModel.authorCopyFor(it) },
                             onDownload = { viewModel.requestFile(message, card) },
                             onSave = { name, file -> viewModel.requestSaveFile(name, file) },
-                            onShare = { f -> viewModel.shareFile(f, card.displayName, card.mediaType) },
+                            onShare = { f -> viewModel.shareFile(f, card.displayName, card.mediaType, ApuOpenLinks.group(uiState.groupId, uiState.selectedTopicId, message.id)) },
                             onFavorite = { viewModel.saveFileToFavorites(it) },
                             servedCount = uiState.servedFiles[GroupFileMarker.key(uiState.groupId, card.sha256)] ?: 0,
                             previewThumbFor = { sha, tr -> viewModel.previewThumbFor(sha, tr) },
