@@ -304,17 +304,28 @@ private fun ChatPhotoAttachHost(
     val scope = rememberCoroutineScope()
 
     // Запасной путь пикера без разрешения на медиа: обычный системный выбор.
-    // Картинка — как раньше в редактор, видео пережимаем в высоком качестве
-    // тем же путём, что галерею; документы уходят как есть (это и есть файл).
+    // Задача 74 (владелец): выбранное через системный проводник фото обязано
+    // прикрепиться сразу и уже сжатым (160 КБ-бюджет энкодера), а не уходить
+    // 6-мегабайтным файлом и не требовать лишнего шага редактора, на котором
+    // выбор терялся. Поэтому картинку и видео здесь готовим тем же путём,
+    // что галерею (preparedOutgoingUri: фото — пережатие, видео — перекодировка
+    // в высоком качестве), документы уходят как есть. Разрешение на чтение
+    // дополнительно закрепляем: без persistable-права ряд проводников
+    // отозвал доступ к моменту чтения, и вложение молча терялось.
     val fileFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && !state.openEditorIfImage(uri)) {
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
             val isVideo = context.contentResolver.getType(uri).orEmpty().startsWith("video/")
-            if (isVideo) {
+            if (isVideo || ChatPhotoAttachState.isImage(context, uri)) {
                 state.preparing = true
                 scope.launch {
                     try {
                         val prepared = withContext(Dispatchers.IO) {
-                            preparedOutgoingUri(context, ChatMediaPick(uri, true, VideoQuality.HIGH))
+                            preparedOutgoingUri(context, ChatMediaPick(uri, isVideo, VideoQuality.HIGH))
                         }
                         onReady(prepared ?: uri)
                     } finally {
