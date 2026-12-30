@@ -736,6 +736,23 @@ interface GroupDao {
         "lastMessagePreview = :preview, lastMessageAtMs = :atMs WHERE id = :topicId")
     suspend fun refreshDeferredTopicAfterDelete(topicId: String, preview: String, atMs: Long)
 
+    /** Задача 79: пересчёт счётчика темы по видимым строкам (после удалений). */
+    @Query(
+        "UPDATE group_topics SET messageCount = :count, " +
+            "unreadCount = MIN(unreadCount, :count), lastMessagePreview = :preview, lastMessageAtMs = :atMs " +
+            "WHERE id = :topicId"
+    )
+    suspend fun updateTopicCounter(topicId: String, count: Int, preview: String, atMs: Long)
+
+    /** Задача 79: разовый ремонт счётчиков тем (старые удаления их не уменьшали). Только число. */
+    @Query(
+        "UPDATE group_topics SET messageCount = (SELECT COUNT(*) FROM messages m " +
+            "WHERE m.chatId = group_topics.groupId AND m.topicId = group_topics.id AND m.content NOT LIKE :partPattern) " +
+            "WHERE messageCount <> (SELECT COUNT(*) FROM messages m " +
+            "WHERE m.chatId = group_topics.groupId AND m.topicId = group_topics.id AND m.content NOT LIKE :partPattern)"
+    )
+    suspend fun repairTopicMessageCounts(partPattern: String)
+
     @Query("UPDATE group_topics SET unreadCount = unreadCount + 1 WHERE id = :topicId")
     suspend fun incrementTopicUnread(topicId: String)
 

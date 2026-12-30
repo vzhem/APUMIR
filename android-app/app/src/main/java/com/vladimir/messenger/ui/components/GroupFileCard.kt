@@ -137,6 +137,7 @@ data class FileCardState(
             } else {
                 null
             }
+            val shareableFile = localFile ?: thumb // задача 79: полный файл мог уйти по сроку — делиться/сохранять можно превью
             return FileCardState(
                 info = info,
                 transfer = transfer,
@@ -151,10 +152,10 @@ data class FileCardState(
                         GroupFileMarker.isSticker(info)
                 } ?: thumb,
                 onDownload = onDownload,
-                onSave = localFile?.let { file ->
+                onSave = shareableFile?.let { file ->
                     { onSave(info.displayName, file) }
                 },
-                onShare = localFile?.let { f -> { onShare(f) } },
+                onShare = shareableFile?.let { f -> { onShare(f) } },
                 onFavorite = if (complete && onFavorite != null) {
                     { onFavorite(transfer!!) }
                 } else {

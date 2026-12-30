@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.transform
+import kotlinx.coroutines.flow.onEach
 import java.util.UUID
 
 /**
@@ -115,6 +116,8 @@ class GroupRepository(
      */
     private val backgroundScope: CoroutineScope =
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /** Задача 79: разовый ремонт счётчиков тем за запуск процесса. */
+    @Volatile private var topicCountsRepaired = false
     /**
      * Рой постов (этап 1, docs/CHANNEL_SWARM_DESIGN.md): манифесты постов,
      * закреплённые ключи подписантов и подпись моих манифестов. Без
@@ -1031,6 +1034,12 @@ class GroupRepository(
 
     fun observeTopics(groupId: String): Flow<List<TopicSummary>> =
         groupDao.observeTopics(groupId)
+            .onEach {
+                if (!topicCountsRepaired) {
+                    topicCountsRepaired = true
+                    backgroundScope.launch { runCatching { groupDao.repairTopicMessageCounts(InlineImage.PART_MARKER + "%") } }
+                }
+            }
             .map { list -> list.map { toTopicSummary(it) } }
             .flowOn(Dispatchers.IO)
 
@@ -1928,7 +1937,17 @@ class GroupRepository(
         messageDao.deleteById(messageId)
         // р250: вместе с сообщением уходит и приклеенный к нему опрос (с голосами).
         polls.deleteForMessage(messageId)
+        refreshTopicCounter(groupId, topicId)
         refreshGroupLastPreview(groupId)
+    }
+
+    /** Задача 79: счётчик и подпись темы пересчитываются по факту (удаления их не уменьшали). */
+    private suspend fun refreshTopicCounter(groupId: String, topicId: String) {
+        if (topicId.isBlank()) return
+        val pattern = InlineImage.PART_MARKER + "%"
+        val count = messageDao.countTopicTexts(groupId, topicId, pattern)
+        val latest = messageDao.latestVisibleInTopic(groupId, topicId, pattern)
+        groupDao.updateTopicCounter(topicId, count, latest?.let { preview(it.content) } ?: "", latest?.timestamp ?: 0L)
     }
 
     /**
@@ -2012,6 +2031,7 @@ class GroupRepository(
             }
         }
         messageDao.deleteMessagesBySenderInChat(groupId, authorId)
+        for (topic in groupDao.getTopics(groupId)) refreshTopicCounter(groupId, topic.id)
         refreshGroupLastPreview(groupId)
 
         val bulkTarget = GroupWire.DELETE_BY_AUTHOR_PREFIX + authorId
@@ -2071,6 +2091,7 @@ class GroupRepository(
                 groupDao.markTopicRead(groupId, topic.id)
             }
         }
+        for (topic in groupDao.getTopics(groupId)) refreshTopicCounter(groupId, topic.id)
         notificationReads.group(groupId)
         groupDao.updateGroupLastMessage(groupId, "", 0L)
 
@@ -3380,6 +3401,7 @@ class GroupRepository(
                             }
                         }
                         messageDao.deleteMessagesBySenderInChat(packet.groupId, authorId)
+                        for (topic in groupDao.getTopics(packet.groupId)) refreshTopicCounter(packet.groupId, topic.id)
                         refreshGroupLastPreview(packet.groupId)
                         relayMessageDelete(group.id, packet.messageId, senderId)
                         Log.i(TAG, "delete author messages applied author=$authorId group=${group.id} actor=$senderId")
