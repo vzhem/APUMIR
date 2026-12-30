@@ -808,7 +808,7 @@ private fun SavedItemBubble(
                     modifier = Modifier
                         .fillMaxWidth()
                         .edgeToEdgeInBubble(14.dp)
-                        .then(if (isStickerItem) Modifier.heightIn(max = 360.dp).aspectRatio(1f) else Modifier.heightIn(max = 240.dp))
+                        .then(if (isStickerItem) Modifier.heightIn(max = 360.dp).aspectRatio(1f) else Modifier.heightIn(max = 320.dp))
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(enabled = !selectionMode) { showFull = true },
                 )
@@ -816,11 +816,11 @@ private fun SavedItemBubble(
                 Image(
                     bitmap = shownBitmap.asImageBitmap(),
                     contentDescription = item.fileName,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit, // задача 76: целиком, без обрезки
                     modifier = Modifier
                         .fillMaxWidth()
                         .edgeToEdgeInBubble(14.dp)
-                        .heightIn(max = 240.dp)
+                        .heightIn(max = 320.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(enabled = !selectionMode) { showFull = true },
                 )
@@ -843,11 +843,11 @@ private fun SavedItemBubble(
                     Image(
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = stringResource(R.string.saved_photo_of, index + 1, photos.size),
-                        contentScale = ContentScale.FillWidth,
+                        contentScale = ContentScale.Fit, // задача 76: целиком, без обрезки
                         modifier = Modifier
                             .fillMaxWidth()
                             .edgeToEdgeInBubble(14.dp)
-                            .heightIn(max = 240.dp)
+                            .heightIn(max = 320.dp)
                             .padding(bottom = 6.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { viewerIndex = index },

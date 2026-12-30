@@ -2374,11 +2374,11 @@ private fun MessageBubble(
                         androidx.compose.foundation.Image(
                             bitmap = attachedBitmap.asImageBitmap(),
                             contentDescription = stringResource(R.string.group_message_image),
-                            contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit, // задача 76: целиком, без обрезки
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .edgeToEdgeInBubble(8.dp)
-                                .heightIn(max = 240.dp)
+                                .heightIn(max = 320.dp)
                                 .clickable { showFullImage = true },
                         )
                         if (bodyText.isNotBlank()) {
@@ -2388,7 +2388,7 @@ private fun MessageBubble(
                     imageUrl != null -> ImagePreview(
                         model = imageUrl,
                         contentDescription = stringResource(R.string.group_message_image),
-                        modifier = Modifier.fillMaxWidth().edgeToEdgeInBubble(8.dp).heightIn(max = 240.dp),
+                        modifier = Modifier.fillMaxWidth().edgeToEdgeInBubble(8.dp).heightIn(max = 320.dp),
                     )
                     // Пост из одних фотографий: сами фото - в ленте канала, а
                     // здесь, над комментариями, пузырь не должен быть пустым.

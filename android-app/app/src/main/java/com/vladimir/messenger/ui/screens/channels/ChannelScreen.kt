@@ -1249,11 +1249,10 @@ private fun PostGallery(images: List<String>, pending: Int) {
             androidx.compose.foundation.Image(
                 bitmap = single.asImageBitmap(),
                 contentDescription = stringResource(R.string.channel_post_photo),
-                // Без contentScale картинка рисовалась в своих пикселях и
-                // висела крошечной посреди карточки: сжатие ужимает её до
-                // нескольких сотен точек по стороне. FillWidth растягивает
-                // на всю ширину поста, высота подстраивается сама.
-                contentScale = ContentScale.FillWidth,
+                // Задача 76: Fit — фото видно целиком в посте (высокие
+                // портреты FillWidth обрезал по потолку высоты), размер
+                // ограничен шириной поста и потолком 320dp по высоте.
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
                     .edgeToEdgeInBubble(12.dp)

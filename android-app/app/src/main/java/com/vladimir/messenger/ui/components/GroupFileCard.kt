@@ -280,11 +280,11 @@ fun GroupFileCard(
             StickerAnimated(
                 file = java.io.File(previewPath),
                 contentDescription = info.displayName,
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.Fit, // задача 76: фото целиком в пузыре, без обрезки
                 modifier = Modifier
                     .fillMaxWidth()
                     .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
-                    .heightIn(max = 240.dp)
+                    .heightIn(max = 320.dp)
                     .then(if (stickerFloating) Modifier else Modifier.clip(RoundedCornerShape(8.dp)))
                     .combinedClickable(
                         onClick = { showFull = true },
@@ -296,11 +296,11 @@ fun GroupFileCard(
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = info.displayName,
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.Fit, // задача 76: фото целиком в пузыре, без обрезки
                 modifier = Modifier
                     .fillMaxWidth()
                     .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
-                    .heightIn(max = 240.dp)
+                    .heightIn(max = 320.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .combinedClickable(
                         onClick = { showFull = true },

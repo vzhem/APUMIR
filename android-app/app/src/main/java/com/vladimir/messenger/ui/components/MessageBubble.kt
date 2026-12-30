@@ -255,7 +255,7 @@ fun MessageBubble(
                         modifier = Modifier
                             .fillMaxWidth()
                             .edgeToEdgeInBubble(12.dp)
-                            .heightIn(max = 240.dp)
+                            .heightIn(max = 320.dp)
                             .clip(RoundedCornerShape(12.dp)),
                     )
                 } else if (isSelected) {
