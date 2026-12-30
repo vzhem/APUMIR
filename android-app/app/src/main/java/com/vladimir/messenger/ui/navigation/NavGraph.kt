@@ -781,6 +781,13 @@ fun MessengerNavGraph(
             RankBenefitsScreen(
                 onBackClick = { navController.popBackStack() },
                 onOpenPet = { navController.navigate(Screen.Pet.route) },
+                // Полная карточка приглашённого друга (задача 67): чат и добавление в контакты.
+                onOpenPeerChat = { chatId, contactName, contactId ->
+                    navController.navigate(Screen.ChatDetail.createRoute(chatId, contactName, contactId))
+                },
+                onAddPeerContact = { peerId, peerName ->
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
+                },
             )
         }
         composable(route = Screen.Pet.route) {

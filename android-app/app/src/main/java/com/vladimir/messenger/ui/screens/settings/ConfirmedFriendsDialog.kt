@@ -34,8 +34,10 @@ import com.vladimir.messenger.ui.components.ApuSettingsDivider
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.HintBubbleMutedColor
+import com.vladimir.messenger.ui.components.PeerContactActionsViewModel
 import com.vladimir.messenger.ui.components.PeerProfileSheet
 import com.vladimir.messenger.ui.components.rememberPeerOnline
+import androidx.hilt.navigation.compose.hiltViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,9 +50,15 @@ import kotlinx.coroutines.flow.flowOf
  * Даты у приглашений до этой версии не велись — честно помечаем сноской.
  */
 @Composable
-internal fun ConfirmedFriendsCountText(earned: Int) {
+internal fun ConfirmedFriendsCountText(
+    earned: Int,
+    onOpenPeerChat: (chatId: String, contactName: String, contactId: String) -> Unit,
+    onAddPeerContact: (peerId: String, peerName: String) -> Unit,
+) {
     var showList by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf<ConfirmedFriendProfile?>(null) }
+    val peerActions: PeerContactActionsViewModel = hiltViewModel()
+    val contactIds by peerActions.contactIds.collectAsStateWithLifecycle()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.clickable { showList = true },
@@ -81,13 +89,33 @@ internal fun ConfirmedFriendsCountText(earned: Int) {
     if (target != null) {
         val context = LocalContext.current
         val online = rememberPeerOnline(context, target.nodeId)
+        // Полная карточка (задача 67): писать можно и не контакту (друг уже
+        // с нами через приглашение), а «добавить» показываем, только пока
+        // человека нет в адресной книге (живой снимок, не снимок на тапе).
+        val isContactNow = target.isContact ||
+            contactIds.any { it.equals(target.nodeId, ignoreCase = true) }
         PeerProfileSheet(
             name = target.name,
             contactId = target.nodeId,
             isOnline = online,
             onDismiss = { profile = null },
             username = target.username,
-            isContact = target.isContact,
+            isContact = isContactNow,
+            onAddContact = if (!isContactNow) {
+                {
+                    profile = null
+                    onAddPeerContact(target.nodeId, target.name)
+                }
+            } else {
+                null
+            },
+            onMessage = {
+                peerActions.openChat(target.nodeId, target.name) { chat ->
+                    profile = null
+                    onOpenPeerChat(chat.id, chat.contactName, chat.contactId)
+                }
+            },
+            messageEnabled = true,
         )
     }
 }
