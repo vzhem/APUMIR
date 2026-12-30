@@ -1,6 +1,7 @@
 package com.vladimir.messenger.ui.screens.groups
 import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import com.vladimir.messenger.ui.components.ApuBackButton
+import com.vladimir.messenger.ui.components.photoBubbleSize
 
 // Группа: горизонтальные темы под шапкой, переписка на всю ширину.
 
@@ -2378,7 +2379,7 @@ private fun MessageBubble(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .edgeToEdgeInBubble(8.dp)
-                                .heightIn(max = 320.dp)
+                                .photoBubbleSize(attachedBitmap) // задача 77: по пропорциям снимка
                                 .clickable { showFullImage = true },
                         )
                         if (bodyText.isNotBlank()) {

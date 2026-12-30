@@ -2,6 +2,8 @@ package com.vladimir.messenger.ui.screens.saved
 
 import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import com.vladimir.messenger.ui.components.ApuSettingsHeader
+import com.vladimir.messenger.ui.components.fileAspectRatio
+import com.vladimir.messenger.ui.components.photoBubbleSize
 import com.vladimir.messenger.ui.components.ApuBackButton
 
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
@@ -801,6 +803,8 @@ private fun SavedItemBubble(
             }
             if (isLiveItem && previewPath != null) {
                 // Раунд 170: гифки/webp крутит Coil, webm-стикеры покадрово.
+                // Задача 77: ящик по пропорциям кадра.
+                val animAspect = remember(previewPath) { fileAspectRatio(java.io.File(previewPath)) }
                 com.vladimir.messenger.ui.components.StickerAnimated(
                     file = java.io.File(previewPath),
                     contentDescription = item.fileName,
@@ -808,7 +812,7 @@ private fun SavedItemBubble(
                     modifier = Modifier
                         .fillMaxWidth()
                         .edgeToEdgeInBubble(14.dp)
-                        .then(if (isStickerItem) Modifier.heightIn(max = 360.dp).aspectRatio(1f) else Modifier.heightIn(max = 320.dp))
+                        .then(if (isStickerItem) Modifier.heightIn(max = 360.dp).aspectRatio(1f) else Modifier.photoBubbleSize(animAspect)) // задача 77
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(enabled = !selectionMode) { showFull = true },
                 )
@@ -820,7 +824,7 @@ private fun SavedItemBubble(
                     modifier = Modifier
                         .fillMaxWidth()
                         .edgeToEdgeInBubble(14.dp)
-                        .heightIn(max = 320.dp)
+                        .photoBubbleSize(shownBitmap) // задача 77: по пропорциям снимка
                         .clip(RoundedCornerShape(14.dp))
                         .clickable(enabled = !selectionMode) { showFull = true },
                 )
@@ -847,7 +851,7 @@ private fun SavedItemBubble(
                         modifier = Modifier
                             .fillMaxWidth()
                             .edgeToEdgeInBubble(14.dp)
-                            .heightIn(max = 320.dp)
+                            .photoBubbleSize(bitmap) // задача 77: по пропорциям снимка
                             .padding(bottom = 6.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { viewerIndex = index },

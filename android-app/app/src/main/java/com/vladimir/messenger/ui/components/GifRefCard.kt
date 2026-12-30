@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -81,6 +80,8 @@ fun GifRefCard(
 
     var showFull by remember(sha) { mutableStateOf(false) }
     val shownFile = file
+    // Задача 77: ящик по пропорциям гифки — большое и целиком.
+    val gifAspect = remember(shownFile) { shownFile?.let { fileAspectRatio(it) } ?: 1.2f }
     if (showFull && shownFile != null) {
         PhotoViewer(
             photos = listOf(PhotoSource.File(shownFile.absolutePath)),
@@ -102,7 +103,7 @@ fun GifRefCard(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 300.dp)
+                    .photoBubbleSize(gifAspect) // задача 77: по пропорциям кадра
                     .apuBubbleSurface()
                     .clickable { showFull = true },
             )

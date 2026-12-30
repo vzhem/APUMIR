@@ -2,6 +2,7 @@ package com.vladimir.messenger.ui.screens.channels
 
 import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import com.vladimir.messenger.ui.components.ApuBackButton
+import com.vladimir.messenger.ui.components.photoBubbleSize
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
 import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.R
@@ -1249,14 +1250,13 @@ private fun PostGallery(images: List<String>, pending: Int) {
             androidx.compose.foundation.Image(
                 bitmap = single.asImageBitmap(),
                 contentDescription = stringResource(R.string.channel_post_photo),
-                // Задача 76: Fit — фото видно целиком в посте (высокие
-                // портреты FillWidth обрезал по потолку высоты), размер
-                // ограничен шириной поста и потолком 320dp по высоте.
+                // Задачи 76-77: Fit и ящик по пропорциям снимка — фото
+                // большое и видно целиком, как в Telegram.
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
                     .edgeToEdgeInBubble(12.dp)
-                    .heightIn(max = 320.dp)
+                    .photoBubbleSize(single) // задача 77: по пропорциям снимка
                     .padding(top = 8.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { viewerIndex = 0 },

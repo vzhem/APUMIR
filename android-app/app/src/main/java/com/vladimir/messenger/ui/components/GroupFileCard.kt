@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -277,6 +276,8 @@ fun GroupFileCard(
             previewPath != null
         ) {
             // Раунд 170: гифки/webp крутит Coil, webm-стикеры - покадрово.
+            // Задача 77: ящик по пропорциям кадра — большое и целиком.
+            val animAspect = remember(previewPath) { fileAspectRatio(java.io.File(previewPath)) }
             StickerAnimated(
                 file = java.io.File(previewPath),
                 contentDescription = info.displayName,
@@ -284,7 +285,7 @@ fun GroupFileCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
-                    .heightIn(max = 320.dp)
+                    .photoBubbleSize(animAspect) // задача 77: по пропорциям кадра
                     .then(if (stickerFloating) Modifier else Modifier.clip(RoundedCornerShape(8.dp)))
                     .combinedClickable(
                         onClick = { showFull = true },
@@ -300,7 +301,7 @@ fun GroupFileCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
-                    .heightIn(max = 320.dp)
+                    .photoBubbleSize(bitmap) // задача 77: по пропорциям снимка
                     .clip(RoundedCornerShape(8.dp))
                     .combinedClickable(
                         onClick = { showFull = true },
