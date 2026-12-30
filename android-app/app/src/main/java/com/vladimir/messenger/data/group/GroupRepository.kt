@@ -235,7 +235,7 @@ class GroupRepository(
      * просьбы о постах, поэтому оно осталось здесь и передаётся одним объектом.
      * Ленивая, потому что строится из методов этого класса.
      */
-    private val topicIngress: GroupTopicIngress by lazy { GroupTopicIngress(groupDao, clock) }
+    private val topicIngress: GroupTopicIngress by lazy { GroupTopicIngress(groupDao, messageDao, clock) }
 
     private val groupAvatars: GroupAvatarReplication by lazy {
         GroupAvatarReplication(

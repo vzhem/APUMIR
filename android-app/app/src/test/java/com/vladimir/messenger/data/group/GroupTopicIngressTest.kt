@@ -21,7 +21,7 @@ class GroupTopicIngressTest {
             "admin" to member("admin", GroupRole.ADMIN, GroupPermissions.Admin.MANAGE_TOPICS),
         )
         val dao = groupDao(group(), members, topics)
-        val ingress = GroupTopicIngress(dao, clock = { 77L })
+        val ingress = GroupTopicIngress(dao, messageDao(mutableListOf()), clock = { 77L })
         val created = GroupWire.Packet.TopicCreated("g1", "topic", "News", "📌")
 
         ingress.create("me", "admin", created)

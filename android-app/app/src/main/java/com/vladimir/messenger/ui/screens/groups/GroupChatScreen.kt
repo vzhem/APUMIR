@@ -2122,6 +2122,8 @@ private fun TopicBubble(topic: TopicSummary, onEdit: (() -> Unit)? = null, onTog
                     ApuNotificationBadge(topic.unreadCount)
                 }
             }
+            // Задача 73: меню управления темой (есть только у управляющих).
+            if (onEdit != null) TopicManageButton(topic, onOpen = onClick, onEdit = onEdit, onToggleClosed = { onToggleClosed?.invoke() }, onDelete = { onDelete?.invoke() })
         }
     }
 }
