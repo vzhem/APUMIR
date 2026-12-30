@@ -1088,7 +1088,7 @@ class GroupRepository(
         )
         broadcast(
             groupId,
-            GroupWire.buildTopicCreated(groupId, topicId, clean, iconEmoji),
+            buildTopicCreated(groupId, topicId, clean, iconEmoji),
             excludeSelf = true,
         )
         return runCatching { toTopicSummary(groupDao.getTopicById(topicId) ?: error("topic vanished")) }
@@ -1119,7 +1119,7 @@ class GroupRepository(
             groupDao.updateTopicIcon(topicId, iconEmoji.take(16))
             broadcast(
                 topic.groupId,
-                GroupWire.buildTopicUpdated(topic.groupId, topicId, clean, iconEmoji),
+                buildTopicUpdated(topic.groupId, topicId, clean, iconEmoji),
                 excludeSelf = true,
             )
             Result.success(Unit)
@@ -1128,6 +1128,31 @@ class GroupRepository(
     suspend fun setTopicClosed(topicId: String, closed: Boolean): Result<Unit> =
         withTopicAdminRight(topicId) {
             groupDao.updateTopicClosed(topicId, closed)
+            Result.success(Unit)
+        }
+
+    /**
+     * Задача 73: удаление темы со всеми сообщениями у всех участников.
+     * Служебную General не трогаем (в ней живёт весь общий чат без тем);
+     * участникам уходит TopicDeleted — ingress повторяет то же действие.
+     */
+    suspend fun deleteTopic(topicId: String): Result<Unit> =
+        withTopicAdminRight(topicId) {
+            val topic = groupDao.getTopicById(topicId)
+                ?: return@withTopicAdminRight Result.failure(IllegalStateException("Тема не найдена"))
+            if (topic.isGeneral) {
+                return@withTopicAdminRight Result.failure(
+                    IllegalStateException("Служебную тему удалить нельзя"),
+                )
+            }
+            messageDao.deleteTopicMessages(topic.groupId, topicId)
+            groupDao.deleteTopic(topicId)
+            refreshGroupLastPreview(topic.groupId)
+            broadcast(
+                topic.groupId,
+                buildTopicDeleted(topic.groupId, topicId),
+                excludeSelf = true,
+            )
             Result.success(Unit)
         }
 
@@ -3573,6 +3598,8 @@ class GroupRepository(
 
             is GroupWire.Packet.TopicUpdated -> topicIngress.update(me, senderId, packet)
 
+            is GroupWire.Packet.TopicDeleted -> topicIngress.delete(me, senderId, packet)
+
             is GroupWire.Packet.JoinRequest -> {
                 val saved = groupDao.receiveJoin(me, senderId, packet, clock()) ?: return
                 val group = groupDao.getGroupById(packet.groupId) ?: return
@@ -4700,7 +4727,7 @@ class GroupRepository(
             )
             broadcast(
                 groupId,
-                GroupWire.buildTopicCreated(groupId, topicId, GENERAL_TOPIC_NAME, ""),
+                buildTopicCreated(groupId, topicId, GENERAL_TOPIC_NAME, ""),
                 excludeSelf = true,
             )
         }

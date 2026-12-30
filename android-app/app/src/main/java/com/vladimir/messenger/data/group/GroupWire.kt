@@ -34,10 +34,6 @@ object GroupWire {
     const val MAX_PEERS = 30
 
     const val KIND_MESSAGE = "msg"
-    const val KIND_TOPIC = "topic"
-    // Раунд 260: переименование/смена значка темы. Старые версии молча
-    // пропускают неизвестный вид - обновление дойдёт после автоапдейта.
-    const val KIND_TOPIC_UPDATED = "topicup"
     const val KIND_JOIN_REQUEST = "req"
     const val KIND_JOIN_DECISION = "reqd"
     /** Карточка группы владельца абоненту, подавшему заявку: название, число участников, дата. */
@@ -724,6 +720,12 @@ object GroupWire {
             val topicId: String,
             val name: String,
             val iconEmoji: String,
+        ) : Packet()
+
+        /** Задача 73: тема удалена автором с правом управления темами. */
+        data class TopicDeleted(
+            val groupId: String,
+            val topicId: String,
         ) : Packet()
 
         data class JoinRequest(
@@ -1513,24 +1515,6 @@ object GroupWire {
     fun buildCapabilities(nodeId: String, offeredBytes: Long, atMs: Long): String =
         "$PREFIX|$KIND_CAPABILITIES|$nodeId|${offeredBytes.coerceAtLeast(0L)}|${atMs.coerceAtLeast(0L)}"
 
-    fun buildTopicCreated(
-        groupId: String,
-        topicId: String,
-        name: String,
-        iconEmoji: String = "",
-    ): String =
-        "$PREFIX|$KIND_TOPIC|$groupId|$topicId|${encode(name)}" +
-            if (iconEmoji.isNotEmpty()) "|${encode(iconEmoji)}" else ""
-
-    /** Раунд 260: тема переименована и/или сменила значок. */
-    fun buildTopicUpdated(
-        groupId: String,
-        topicId: String,
-        name: String,
-        iconEmoji: String,
-    ): String =
-        "$PREFIX|$KIND_TOPIC_UPDATED|$groupId|$topicId|${encode(name)}|${encode(iconEmoji)}"
-
     fun buildJoinRequest(
         groupId: String,
         displayName: String,
@@ -2036,6 +2020,13 @@ object GroupWire {
                 val name = decode(parts[4]) ?: return null
                 val icon = decode(parts[5]).orEmpty()
                 if (name.isBlank()) null else Packet.TopicUpdated(groupId, parts[3], name, icon)
+            } else {
+                null
+            }
+
+            // Задача 73: удаление темы.
+            KIND_TOPIC_DELETED -> if (parts.size == 4) {
+                Packet.TopicDeleted(groupId, parts[3])
             } else {
                 null
             }
@@ -2713,7 +2704,7 @@ object GroupWire {
         return out
     }
 
-    private fun encode(value: String): String =
+    internal fun encode(value: String): String =
         Base64.getUrlEncoder().withoutPadding()
             .encodeToString(value.toByteArray(StandardCharsets.UTF_8))
 

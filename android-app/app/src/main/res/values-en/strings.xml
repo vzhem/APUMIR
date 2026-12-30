@@ -709,6 +709,13 @@
     <string name="group_delete_for_me">Delete for me only</string>
     <string name="group_pinned">Pinned</string>
     <string name="group_topic_name">Topic name</string>
+    <string name="group_topic_open">Open topic</string>
+    <string name="group_topic_edit">Edit topic</string>
+    <string name="group_topic_close">Close topic</string>
+    <string name="group_topic_reopen">Reopen topic</string>
+    <string name="group_topic_delete">Delete topic</string>
+    <string name="group_topic_delete_q">Delete topic?</string>
+    <string name="group_topic_delete_body">The topic %1$s and all its messages will be deleted for every participant. This cannot be undone.</string>
     <string name="group_cancel_reply">Cancel reply</string>
     <!-- Identity protection -->
     <string name="identity_title">Identity protection</string>

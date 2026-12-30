@@ -879,12 +879,13 @@ class GroupChatViewModel @Inject constructor(
     private fun observeGroup() {
         viewModelScope.launch {
             groupRepository.observeGroup(groupId).collect { summary ->
-                _uiState.update {
-                    it.copy(
-                        group = summary,
-                        // р250: медленный режим - из настроек группы.
-                        slowModeSeconds = summary?.slowModeSeconds ?: 0,
-                    )
+                _uiState.update { st ->
+                    // Задача 73: права пересчитываем и здесь (участники могли прийти раньше группы).
+                    val g = summary?.takeUnless { it.isLeft }
+                    st.copy(group = summary, slowModeSeconds = summary?.slowModeSeconds ?: 0,
+                        canPin = g?.let { groupActorCanPin(it.ownerId, st.me) } == true,
+                        canManageTopics = g?.let { groupActorCanManageTopics(it.ownerId, st.me) } == true,
+                        canModerate = g?.let { groupActorCanModerateMessages(it.ownerId, st.me) } == true)
                 }
                 refreshAttachRights(_uiState.value.me, summary)
             }
@@ -1401,9 +1402,13 @@ class GroupChatViewModel @Inject constructor(
     fun updateTopic(topicId: String, name: String, iconEmoji: String) {
         viewModelScope.launch {
             groupRepository.updateTopic(topicId, name, iconEmoji)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .reportTopicError()
         }
     }
+
+    fun deleteTopic(topicId: String) { viewModelScope.launch { groupRepository.deleteTopic(topicId).reportTopicError() } }
+    fun setTopicClosed(topicId: String, closed: Boolean) { viewModelScope.launch { groupRepository.setTopicClosed(topicId, closed).reportTopicError() } }
+    private fun Result<Unit>.reportTopicError() = onFailure { e -> _uiState.update { it.copy(error = e.message) } }
 
     // ── р237: черновик темы ────────────────────────────────────────────────
 

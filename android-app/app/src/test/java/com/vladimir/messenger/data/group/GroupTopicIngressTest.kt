@@ -1,6 +1,7 @@
 package com.vladimir.messenger.data.group
 
 import com.vladimir.messenger.data.local.dao.GroupDao
+import com.vladimir.messenger.data.local.dao.MessageDao
 import com.vladimir.messenger.data.local.entity.GroupEntity
 import com.vladimir.messenger.data.local.entity.GroupMemberEntity
 import com.vladimir.messenger.data.local.entity.GroupTopicEntity
@@ -52,7 +53,9 @@ class GroupTopicIngressTest {
             "stale" to member("stale", GroupRole.OWNER, GroupPermissions.Admin.MANAGE_TOPICS),
             "admin" to member("admin", GroupRole.ADMIN, GroupPermissions.Admin.MANAGE_TOPICS),
         )
-        val ingress = GroupTopicIngress(groupDao(group(), members, topics), clock = { 99L })
+        val ingress = GroupTopicIngress(
+            groupDao(group(), members, topics), messageDao(mutableListOf()), clock = { 99L },
+        )
 
         ingress.create("me", "stale", GroupWire.Packet.TopicCreated("g1", "spoofed", "Spoofed", ""))
         assertFalse(topics.containsKey("spoofed"))
@@ -101,7 +104,50 @@ class GroupTopicIngressTest {
                 topics[id]?.let { topics[id] = it.copy(iconEmoji = args[1] as String) }
                 Unit
             }
+            "deleteTopic" -> { topics.remove(args[0] as String); Unit }
             else -> error("Unexpected GroupDao call: ${method.name}")
         }
     } as GroupDao
+
+    private fun messageDao(deletedTopics: MutableList<String>): MessageDao =
+        Proxy.newProxyInstance(MessageDao::class.java.classLoader, arrayOf(MessageDao::class.java)) {
+            _, method, args ->
+            when (method.name) {
+                "deleteTopicMessages" -> { deletedTopics.add(args[1] as String); 0 }
+                else -> error("Unexpected MessageDao call: ${method.name}")
+            }
+        } as MessageDao
+
+    @Test
+    fun topicDeleteRequiresAdminCapabilityAndSparesGeneral() = runBlocking {
+        val topics = mutableMapOf(
+            "topic" to GroupTopicEntity("topic", "g1", "News"),
+            "general" to GroupTopicEntity("general", "g1", "General", isGeneral = true),
+        )
+        val members = mutableMapOf(
+            "owner" to member("owner", GroupRole.OWNER),
+            "me" to member("me", GroupRole.MEMBER),
+            "admin" to member("admin", GroupRole.ADMIN, GroupPermissions.Admin.MANAGE_TOPICS),
+        )
+        val deleted = mutableListOf<String>()
+        val ingress = GroupTopicIngress(
+            groupDao(group(), members, topics), messageDao(deleted), clock = { 1L },
+        )
+
+        // Служебная General не удаляется даже админским пакетом.
+        ingress.delete("me", "admin", GroupWire.Packet.TopicDeleted("g1", "general"))
+        assertEquals(true, topics.containsKey("general"))
+        assertEquals(emptyList<String>(), deleted)
+
+        // Обычная тема удаляется вместе с сообщениями (запись в fake MessageDao).
+        ingress.delete("me", "admin", GroupWire.Packet.TopicDeleted("g1", "topic"))
+        assertFalse(topics.containsKey("topic"))
+        assertEquals(listOf("topic"), deleted)
+
+        // Разжалованный админ тему удалить не может.
+        topics["topic"] = GroupTopicEntity("topic", "g1", "News")
+        members["admin"] = member("admin", GroupRole.ADMIN, permissions = 0L)
+        ingress.delete("me", "admin", GroupWire.Packet.TopicDeleted("g1", "topic"))
+        assertEquals(true, topics.containsKey("topic"))
+    }
 }

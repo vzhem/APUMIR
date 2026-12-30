@@ -26,7 +26,7 @@ class GroupPushWakePolicyTest {
         val photoPart = GroupWire.buildMessage(groupId, "post-42", "APUIMGP1:1/1/3:AAAA", "part-1", "Канал")
         val textPart = GroupWire.buildMessage(groupId, topicId, "APUIMGP1:0/1/2:msg-1/0:хвост", "part-2", "Alice")
         val blankMsg = GroupWire.buildMessage(groupId, topicId, "   ", "msg-blank", "Alice")
-        val topicCreated = GroupWire.buildTopicCreated(groupId, "post-42", "Новый пост")
+        val topicCreated = buildTopicCreated(groupId, "post-42", "Новый пост")
         val roster = GroupWire.buildRoster(groupId, listOf(GroupWire.RosterEntry(me, "Me", "OWNER")))
         val typing = GroupWire.buildTyping(groupId, topicId, typing = true)
         val edit = GroupWire.buildEdit(groupId, topicId, "msg-1", "Исправлено")
@@ -46,7 +46,7 @@ class GroupPushWakePolicyTest {
     @Test fun correspondentClassificationAllowsSharedCommunityPacketsAndRejectsGossip() {
         val shared = listOf(
             GroupWire.buildMessage(groupId, topicId, "Пост", "msg-1", "Alice"),
-            GroupWire.buildTopicCreated(groupId, "post-1", "Заголовок"),
+            buildTopicCreated(groupId, "post-1", "Заголовок"),
             GroupWire.buildRoster(groupId, listOf(GroupWire.RosterEntry(me, "Me", "OWNER"))),
             GroupWire.buildJoinDecision(groupId, peer(2), approved = true),
             GroupWire.buildJoinRequest(groupId, "Bob", "привет", "slug1"),

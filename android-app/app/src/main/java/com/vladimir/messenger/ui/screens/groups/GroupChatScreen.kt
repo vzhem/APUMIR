@@ -226,7 +226,8 @@ fun GroupChatScreen(
     var showCreatePoll by remember { mutableStateOf(false) }
     // Раунд 260: тап по значку темы в шапке открывает её редактирование.
     var showMembers by remember { mutableStateOf(false) }
-    var showEditTopic by remember { mutableStateOf(false) }
+    var topicToEdit by remember { mutableStateOf<TopicSummary?>(null) } // задача 73: тема из меню списка/шапки
+    var topicToDelete by remember { mutableStateOf<TopicSummary?>(null) }
     // «Три точки» шапки: уведомления и все способы пригласить в группу/канал.
     var showTopMenu by remember { mutableStateOf(false) }
     var showNotificationMuteDialog by remember { mutableStateOf(false) }
@@ -744,7 +745,7 @@ fun GroupChatScreen(
                     // Название группы всегда открывает список; доступ проверяется в окне.
                     // Шестерёнка по-прежнему открывает настройки.
                     val openHeader: (() -> Unit)? = when {
-                        topicHeader && selectedTopic != null && uiState.canManageTopics -> ({ showEditTopic = true })
+                        topicHeader && selectedTopic != null && uiState.canManageTopics -> ({ topicToEdit = selectedTopic })
                         !topicHeader -> ({ showMembers = true })
                         else -> null
                     }
@@ -906,7 +907,12 @@ fun GroupChatScreen(
                         }
                     }
                     items(uiState.topics, key = { it.id }) { topic ->
-                        TopicBubble(topic = topic) {
+                        TopicBubble(
+                            topic = topic,
+                            onEdit = if (uiState.canManageTopics) ({ topicToEdit = topic }) else null,
+                            onToggleClosed = if (uiState.canManageTopics) ({ viewModel.setTopicClosed(topic.id, !topic.isClosed) }) else null,
+                            onDelete = if (uiState.canManageTopics) ({ topicToDelete = topic }) else null,
+                        ) {
                             viewModel.selectTopic(topic.id)
                             showFeed = true
                         }
@@ -1675,20 +1681,22 @@ fun GroupChatScreen(
         )
     }
 
-    if (showEditTopic && selectedTopic != null) {
-        val topic = selectedTopic
+    topicToEdit?.let { topic ->
         NewTopicDialog(
             title = stringResource(R.string.group_edit_topic),
             confirmLabel = stringResource(R.string.admin_save),
             initialName = topic.name,
             initialIcon = topic.iconEmoji.ifBlank { TopicIconCatalog.DEFAULT },
-            onDismiss = { showEditTopic = false },
+            onDismiss = { topicToEdit = null },
             onCreate = { name, icon ->
                 viewModel.updateTopic(topic.id, name, icon)
-                showEditTopic = false
+                topicToEdit = null
             },
         )
     }
+
+    // Задача 73: подтверждение удаления темы из её меню в списке тем.
+    TopicDeleteDialog(topicToDelete, onDismiss = { topicToDelete = null }, onConfirm = { viewModel.deleteTopic(it); topicToDelete = null })
 
     inviteMethodGroup?.let { group ->
         GroupInviteMethodDialog(
@@ -2033,7 +2041,7 @@ private fun messagesLabel(count: Int): String = when {
 }
 
 @Composable
-private fun TopicBubble(topic: TopicSummary, onClick: () -> Unit) {
+private fun TopicBubble(topic: TopicSummary, onEdit: (() -> Unit)? = null, onToggleClosed: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onClick: () -> Unit) {
     ApuBubbleCard(
         modifier = Modifier
             .fillMaxWidth()

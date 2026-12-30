@@ -189,7 +189,7 @@ class GroupWireTest {
 
     @Test
     fun topicRoundTrip() {
-        val parsed = GroupWire.parse(GroupWire.buildTopicCreated("g", "t", "Флуд | оффтоп"))
+        val parsed = GroupWire.parse(buildTopicCreated("g", "t", "Флуд | оффтоп"))
         assertTrue(parsed is GroupWire.Packet.TopicCreated)
         assertEquals("Флуд | оффтоп", (parsed as GroupWire.Packet.TopicCreated).name)
     }
@@ -572,7 +572,7 @@ class GroupWireTest {
     /** Значок темы доходит до получателя шестым полем конверта. */
     @Test
     fun topicCreatedCarriesIcon() {
-        val parsed = GroupWire.parse(GroupWire.buildTopicCreated("g", "t", "Флуд", "🔥"))
+        val parsed = GroupWire.parse(buildTopicCreated("g", "t", "Флуд", "🔥"))
         assertTrue(parsed is GroupWire.Packet.TopicCreated)
         assertEquals("🔥", (parsed as GroupWire.Packet.TopicCreated).iconEmoji)
     }
@@ -582,7 +582,7 @@ class GroupWireTest {
     fun legacyTopicWithoutIconStillParses() {
         val name = java.util.Base64.getUrlEncoder().withoutPadding()
             .encodeToString("Старая тема".toByteArray(Charsets.UTF_8))
-        val parsed = GroupWire.parse("${GroupWire.PREFIX}|${GroupWire.KIND_TOPIC}|g|t|$name")
+        val parsed = GroupWire.parse("${GroupWire.PREFIX}|${KIND_TOPIC}|g|t|$name")
         assertTrue(parsed is GroupWire.Packet.TopicCreated)
         assertEquals("", (parsed as GroupWire.Packet.TopicCreated).iconEmoji)
     }

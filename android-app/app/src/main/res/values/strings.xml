@@ -813,6 +813,13 @@
     <string name="group_delete_for_me">Удалить только у себя</string>
     <string name="group_pinned">Закреплено</string>
     <string name="group_topic_name">Название темы</string>
+    <string name="group_topic_open">Перейти к теме</string>
+    <string name="group_topic_edit">Редактировать тему</string>
+    <string name="group_topic_close">Закрыть тему</string>
+    <string name="group_topic_reopen">Снова открыть тему</string>
+    <string name="group_topic_delete">Удалить тему</string>
+    <string name="group_topic_delete_q">Удалить тему?</string>
+    <string name="group_topic_delete_body">Тема %1$s и все её сообщения будут удалены у всех участников. Это действие нельзя отменить.</string>
     <string name="group_cancel_reply">Отменить ответ</string>
     <!-- Защита личности -->
     <string name="identity_title">Защита личности</string>

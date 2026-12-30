@@ -243,6 +243,7 @@ object GroupPushWakePolicy {
         is GroupWire.Packet.Message -> packet.groupId
         is GroupWire.Packet.TopicCreated -> packet.groupId
         is GroupWire.Packet.TopicUpdated -> packet.groupId
+        is GroupWire.Packet.TopicDeleted -> packet.groupId
         is GroupWire.Packet.JoinRequest -> packet.groupId
         is GroupWire.Packet.JoinDecision -> packet.groupId
         is GroupWire.Packet.JoinInfo -> packet.groupId
