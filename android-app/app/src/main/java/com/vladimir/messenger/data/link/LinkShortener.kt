@@ -89,10 +89,12 @@ class LinkShortener @Inject constructor(
         synchronized(lock) { codesByTarget[target] }?.let { return@withContext it }
         // Задача 80: явный шаринг пользователем идёт к сервису напрямую, мимо
         // гейта внешнего транспорта ядра (сам запрос — HTTPS из приложения).
+        // Задача 81: флаг пробрасывается и в BotApi - там гейт стоял второй
+        // раз внутри postJson и завернёт запрос даже при форсе отсюда.
         if (!forceExternal && (!RustBridge.externalTransportAllowed() || System.currentTimeMillis() < downUntilMs)) {
             return@withContext null
         }
-        val code = runCatching { botApi.shortenLink(target) }.getOrNull()
+        val code = runCatching { botApi.shortenLink(target, forceExternal) }.getOrNull()
         if (code == null || !ShortLinks.matchesWorkerCode(code, target)) {
             downUntilMs = System.currentTimeMillis() + RETRY_MS
             Log.w(TAG, "short link service unavailable, using long link")
