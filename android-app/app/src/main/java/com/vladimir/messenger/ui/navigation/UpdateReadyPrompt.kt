@@ -106,7 +106,7 @@ internal fun UpdateReadyPrompt() {
             )
         },
         dismissButton = {
-            ApuTextAction(label = stringResource(R.string.upd_later)) { dismissLater() }
+            ApuTextAction(label = stringResource(R.string.upd_later), onClick = { dismissLater() })
         },
     )
 }
