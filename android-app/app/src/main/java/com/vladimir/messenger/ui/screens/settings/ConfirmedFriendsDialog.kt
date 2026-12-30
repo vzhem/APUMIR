@@ -34,6 +34,8 @@ import com.vladimir.messenger.ui.components.ApuSettingsDivider
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
 import com.vladimir.messenger.ui.components.HintBubbleMutedColor
+import com.vladimir.messenger.ui.components.PeerProfileSheet
+import com.vladimir.messenger.ui.components.rememberPeerOnline
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,6 +50,7 @@ import kotlinx.coroutines.flow.flowOf
 @Composable
 internal fun ConfirmedFriendsCountText(earned: Int) {
     var showList by remember { mutableStateOf(false) }
+    var profile by remember { mutableStateOf<ConfirmedFriendProfile?>(null) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.clickable { showList = true },
@@ -65,12 +68,43 @@ internal fun ConfirmedFriendsCountText(earned: Int) {
         )
     }
     if (showList) {
-        ConfirmedFriendsDialog(onDismiss = { showList = false })
+        ConfirmedFriendsDialog(
+            onDismiss = { showList = false },
+            // Тап по нику: список закрываем, открываем профиль (задача 66).
+            onOpenProfile = {
+                showList = false
+                profile = it
+            },
+        )
+    }
+    val target = profile
+    if (target != null) {
+        val context = LocalContext.current
+        val online = rememberPeerOnline(context, target.nodeId)
+        PeerProfileSheet(
+            name = target.name,
+            contactId = target.nodeId,
+            isOnline = online,
+            onDismiss = { profile = null },
+            username = target.username,
+            isContact = target.isContact,
+        )
     }
 }
 
+/** Кого открываем в профиле из списка приглашённых (задача 66). */
+private data class ConfirmedFriendProfile(
+    val nodeId: String,
+    val name: String,
+    val username: String,
+    val isContact: Boolean,
+)
+
 @Composable
-private fun ConfirmedFriendsDialog(onDismiss: () -> Unit) {
+private fun ConfirmedFriendsDialog(
+    onDismiss: () -> Unit,
+    onOpenProfile: (ConfirmedFriendProfile) -> Unit,
+) {
     val context = LocalContext.current
     val invitees = remember { ReferralAttributionStore.creditedInvitees(context) }
     val creditedAt = remember { ReferralAttributionStore.creditedAt(context) }
@@ -87,9 +121,9 @@ private fun ConfirmedFriendsDialog(onDismiss: () -> Unit) {
             ?: flowOf(emptyList<com.vladimir.messenger.domain.model.Contact>())
     }
     val contacts by contactsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val names = remember(contacts) {
+    val contactById = remember(contacts) {
         contacts.associate {
-            (RankWire.canonicalNodeId(it.id) ?: it.id.trim().lowercase()) to it.displayName
+            (RankWire.canonicalNodeId(it.id) ?: it.id.trim().lowercase()) to it
         }
     }
     val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
@@ -111,13 +145,25 @@ private fun ConfirmedFriendsDialog(onDismiss: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         items(sorted, key = { it }) { invitee ->
+                            val contact = contactById[invitee]
+                            val displayName = contact?.displayName?.ifBlank { null } ?: shortNodeId(invitee)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clickable {
+                                        onOpenProfile(
+                                            ConfirmedFriendProfile(
+                                                nodeId = invitee,
+                                                name = displayName,
+                                                username = contact?.username.orEmpty(),
+                                                isContact = contact != null,
+                                            )
+                                        )
+                                    }
                                     .padding(vertical = 6.dp),
                             ) {
                                 Text(
-                                    names[invitee]?.ifBlank { null } ?: shortNodeId(invitee),
+                                    displayName,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 val at = creditedAt[invitee]
