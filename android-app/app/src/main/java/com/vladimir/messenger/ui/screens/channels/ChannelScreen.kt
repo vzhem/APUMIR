@@ -1489,11 +1489,7 @@ private fun PostEditorDialog(
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                com.vladimir.messenger.ui.components.fileIconFor(stagedFile.mediaType),
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp),
-                            )
+                            com.vladimir.messenger.ui.components.StagedFileLeading(stagedFile)
                             Spacer(Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(

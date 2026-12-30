@@ -156,6 +156,7 @@ import com.vladimir.messenger.ui.components.edgeToEdgeInBubble
 import com.vladimir.messenger.ui.components.GroupQrInviteDialog
 import com.vladimir.messenger.ui.components.GroupInviteRecipientsDialog
 import com.vladimir.messenger.ui.components.InviteAttachDialog
+import com.vladimir.messenger.ui.components.StagedFileLeading
 import com.vladimir.messenger.ui.components.fileIconFor
 import com.vladimir.messenger.ui.components.ImagePreview
 import com.vladimir.messenger.ui.components.TopicEmojiCatalog
@@ -1297,7 +1298,7 @@ fun GroupChatScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(fileIconFor(staged.mediaType), contentDescription = null, modifier = Modifier.size(22.dp), tint = ApuBubbleAccentColor)
+                    StagedFileLeading(staged, tint = ApuBubbleAccentColor)
                     Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(staged.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis,
