@@ -372,6 +372,8 @@ fun MessengerNavGraph(
     // под NavHost - постоянная подложка: на каком бы кадре слайда ни
     // остановилась анимация, снизу всегда свой фон, а не белый.
     val cameoRoute = currentBackStack?.destination?.route
+    // Второе объявление обновления после скачивания (задача 69): окно «можно обновить» над NavHost.
+    UpdateReadyPrompt()
     PetCompanionOverlay(
         // The dedicated Pet screen already hosts its own walk-and-return showcase.
         visible = cameoRoute != null && cameoRoute != Screen.Pet.route,

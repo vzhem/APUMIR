@@ -1512,6 +1512,9 @@
     <string name="upd_whats_new">What’s new:</string>
     <string name="upd_downloading">Downloading the update…</string>
     <string name="upd_later">Later</string>
+    <string name="upd_ready_title">Update downloaded</string>
+    <string name="upd_ready_body_tpl">Version %1$s is downloaded and ready to install. The app will update now — chats and files stay intact.</string>
+    <string name="upd_ready_install">Update</string>
     <string name="upd_download_unknown_error">unknown reason</string>
     <string name="upd_patch_installed">The patch is built — the installer is opening.</string>
     <string name="upd_download_started">Download started. Please wait for it to finish — no second tap is needed. The finished file will appear under “Settings → Updates”.</string>
