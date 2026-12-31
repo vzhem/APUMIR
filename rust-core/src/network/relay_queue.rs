@@ -37,6 +37,16 @@ use crate::network::traffic_priority::{self, TrafficClass};
 /// TTL релейного сообщения по умолчанию (7 дней).
 pub const DEFAULT_RELAY_TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 
+/// Срок хранения ЧУЖОЙ копии на этом телефоне (задача 82, 2026-12-31):
+/// чужие пересылочные копии жили те же 7 дней, что и свои, и на телефоне-
+/// сервере давали очередь в тысячи записей при десятке телефонов сети:
+/// каждая копия ждала получателя неделями, хотя несёт её в основном
+/// очередь самого отправителя (7 дней, без изменений). Чужая копия здесь -
+/// только подстраховка на живую встречу узлов, поэтому ей хватает суток:
+/// дальше её держит отправитель, а не все телефоны сети разом. Свои
+/// сообщения этот предел не касается.
+pub const FOREIGN_RELAY_TTL_MS: i64 = 24 * 3600 * 1000;
+
 /// Максимум хопов (пересылок) — защита от петель и бесконечного распространения.
 pub const MAX_HOPS: u8 = 8;
 
@@ -787,6 +797,15 @@ pub struct RelayQueueStats {
     pub dropped_full_foreign: usize,
 }
 
+/// Урезать срок чужой копии: не дольше FOREIGN_RELAY_TTL_MS от создания
+/// (задача 82). Записи отправителя не касаемся - у них свой TTL.
+fn clamp_foreign_expiry(msg: &mut RelayMessage) {
+    let cap = msg.created_at_ms.saturating_add(FOREIGN_RELAY_TTL_MS);
+    if msg.expires_at_ms > cap {
+        msg.expires_at_ms = cap;
+    }
+}
+
 impl RelayQueue {
     /// Создать очередь с лимитами по умолчанию.
     pub fn new() -> Self {
@@ -1090,10 +1109,11 @@ impl RelayQueue {
         self.enqueue_own_returning_coalesced(msg).map(|(inserted, _)| inserted)
     }
 
-    fn enqueue_foreign(&self, msg: RelayMessage, free_expired: bool) -> Result<bool, RelayQueueError> {
+    fn enqueue_foreign(&self, mut msg: RelayMessage, free_expired: bool) -> Result<bool, RelayQueueError> {
         if msg.hops_exceeded() {
             return Ok(false);
         }
+        clamp_foreign_expiry(&mut msg);
 
         let mut entries = self.entries.lock().unwrap();
 
@@ -1184,7 +1204,7 @@ impl RelayQueue {
         }
         let now_ms = utc_now_ms();
         let mut freed_expired = false;
-        for msg in records {
+        for mut msg in records {
             if msg.hops_exceeded() {
                 continue;
             }
@@ -1217,6 +1237,7 @@ impl RelayQueue {
                     continue;
                 }
             }
+            clamp_foreign_expiry(&mut msg);
             // Категорию считаем до перемещения сообщения в запись.
             let kind = message_kind(&msg.msg_id, &msg.chat_scope, &msg.e2e_payload);
             *per_recipient.entry(msg.recipient.clone()).or_insert(0) += 1;
