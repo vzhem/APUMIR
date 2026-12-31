@@ -1388,7 +1388,7 @@ function handleAssetLinks() {
 
 // ---- реестр узлов -----------------------------------------------------------
 
-async function handleRegister(request, env) {
+export async function handleRegister(request, env) {
   const body = await request.json();
   const { node_id, public_key, display_name } = body;
   if (!node_id || !public_key) {
@@ -1396,11 +1396,23 @@ async function handleRegister(request, env) {
   }
   const key = "registry:" + node_id;
   const name = display_name || "Unknown";
-  // Задача 81: неизменённая запись реестра не жжёт суточные KV-записи:
-  // те же ключ и имя и запись свежая (TTL 30 дней) - запись пропускаем,
-  // обновляем только раз в 25 дней, чтобы срок не истёк между заходами.
+  // Запись в реестре — это личность узла: приложение берёт public_key из
+  // /lookup как ключ контакта. Пока node_id не связан с ключом
+  // криптографически (docs/IDENTITY_SIGNING_MIGRATION.md), не даём подменить
+  // чужой ключ: иначе любой, кто знает node_id, перехватит контакт.
+  // Ограничения: первая регистрация чужого node_id остаётся открытой, KV
+  // согласуется не мгновенно. Законной смены ключа сегодня нет: ядро держит
+  // node_id == public_key (CryptoManager: `let node_id = public_key.clone()`),
+  // поэтому у честного клиента ключ под тем же node_id меняется только при
+  // новой личности — тогда и node_id был бы новым.
   try {
     const existing = JSON.parse((await env.REGISTRY.get(key)) || "null");
+    if (existing && existing.public_key !== public_key) {
+      return json({ error: "public_key mismatch", node_id }, 409);
+    }
+    // Задача 81: неизменённая запись реестра не жжёт суточные KV-записи:
+    // те же ключ и имя и запись свежая (TTL 30 дней) - запись пропускаем,
+    // обновляем только раз в 25 дней, чтобы срок не истёк между заходами.
     if (existing && existing.public_key === public_key && existing.display_name === name &&
         Date.now() - (existing.registered_at || 0) < 25 * 24 * 60 * 60 * 1000) {
       return json({ success: true, node_id });
