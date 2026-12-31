@@ -97,11 +97,20 @@ pub async fn probe_broker(host: &str, port: u16) -> bool {
     let handshake = async {
         let io_err = |error: std::io::Error| error.to_string();
         let mut stream = if let Some(proxy) = crate::network::socks5::mqtt_socks5_proxy_config() {
+            // SOCKS5-мост сам снимает скобки перед передачей адреса.
             crate::network::socks5::connect_through(&proxy, host.to_string(), port)
                 .await
                 .map_err(io_err)?
         } else {
-            tokio::net::TcpStream::connect((host, port)).await.map_err(io_err)?
+            // `TcpStream::connect((host, port))` не принимает `[::1]`: кортеж
+            // сначала пробует разобрать host как `Ipv6Addr` (со скобками это
+            // не литерал), а потом уходит в DNS, который `[::1]` не знает.
+            // Сама сессия MQTT скобки переживает: rumqttc собирает
+            // `format!("{host}:{port}")` и tokio разбирает `[::1]:1883` как
+            // `SocketAddr` (а WSS-`split_url` снимает скобки сам). Поэтому
+            // чистим хост только на пробе, результат разбора не меняем.
+            let dial_host = host.trim_start_matches('[').trim_end_matches(']');
+            tokio::net::TcpStream::connect((dial_host, port)).await.map_err(io_err)?
         };
         stream.write_all(CONNECT).await.map_err(io_err)?;
         let mut header = [0u8; 2];
@@ -378,6 +387,31 @@ mod tests {
             parse_broker_endpoint("mqtt://host:1883"),
             Some(("host".to_string(), 1883))
         );
+    }
+
+    /// Проба обязана работать с bracketed IPv6: `TcpStream::connect` не принимает
+    /// `[::1]`, поэтому хост для дозвона очищаем от скобок. Поднимаем настоящий
+    /// loopback-слушатель и отвечаем CONNACK, как настоящий брокер.
+    #[tokio::test]
+    async fn bracketed_ipv6_loopback_probe_succeeds() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0))
+            .await
+            .expect("loopback IPv6 доступен");
+        let port = listener.local_addr().expect("локальный адрес").port();
+        let broker = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("connect");
+            let mut connect = [0u8; 20];
+            socket.read_exact(&mut connect).await.expect("CONNECT");
+            assert_eq!(&connect[2..6], b"MQTT".as_slice());
+            socket
+                .write_all(&[0x20, 0x02, 0x00, 0x00])
+                .await
+                .expect("CONNACK");
+        });
+        assert!(probe_broker("[::1]", port).await);
+        broker.await.expect("сервер пробы");
     }
 
     #[test]
