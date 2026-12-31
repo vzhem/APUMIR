@@ -176,8 +176,8 @@ class NotificationArrivalContract(unittest.TestCase):
         test = TEST.read_text(encoding='utf-8')
         runner = (ROOT / 'scripts/ci/run-android-navigation-tests.sh').read_text()
         guard = (ROOT / 'scripts/ci/check-android-notification-results.py').read_text()
-        for method in ('migrationFortyToFortyThreePreservesHistoryAndRoomValidatesSchema',
-                       'migrationFortyOneToFortyThreePreservesRowsAndIndexesSentRetries',
+        for method in ('migrationFortyToFortyFourPreservesHistoryAndRoomValidatesSchema',
+                       'migrationFortyOneToFortyFourPreservesRowsAndIndexesSentRetries',
                        'delayedArrivalsAreClaimedOnceAndSurviveRestartWithoutRearmingDuplicates',
                        'boundedQueueContinuesAfterFirstBatchIsClaimed',
                        'mirrorSnapshotsNeverExportOrApplyLocalNotificationWork',
