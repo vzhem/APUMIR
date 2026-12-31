@@ -129,6 +129,14 @@ SPLASH_MATH="$BASE/main/java/com/vladimir/messenger/ui/components/SplashOrbitGeo
 SPLASH_TEST="$BASE/test/java/com/vladimir/messenger/ui/components/SplashOrbitGeometryTest.kt"
 SETTINGS_LAYOUT="$BASE/main/java/com/vladimir/messenger/ui/components/ApuSettingsLayout.kt"
 SETTINGS_TEST="$BASE/test/java/com/vladimir/messenger/ui/components/ApuSettingsLayoutTest.kt"
+# Декоративные фазы и темп webm-стикеров (задача 87): чистый Kotlin без
+# Android-типов, поэтому общие часы и пауза кадра проверяются здесь же.
+ANIMATION_PREFS="$BASE/main/java/com/vladimir/messenger/ui/motion/AnimationPreferences.kt"
+ANIMATION_PREFS_TEST="$BASE/test/java/com/vladimir/messenger/ui/motion/AnimationPreferencesTest.kt"
+DECOR_CLOCK="$BASE/main/java/com/vladimir/messenger/ui/motion/DecorClock.kt"
+DECOR_CLOCK_TEST="$BASE/test/java/com/vladimir/messenger/ui/motion/DecorClockTest.kt"
+STICKER_TIMING="$BASE/main/java/com/vladimir/messenger/ui/components/StickerTiming.kt"
+STICKER_TIMING_TEST="$BASE/test/java/com/vladimir/messenger/ui/components/StickerTimingTest.kt"
 HEART_WIRE="$BASE/main/java/com/vladimir/messenger/data/heart/HeartWire.kt"
 HEART_TEST="$BASE/test/java/com/vladimir/messenger/data/heart/HeartWireTest.kt"
 GROUP_PERMS="$BASE/main/java/com/vladimir/messenger/data/group/GroupPermissions.kt"
@@ -367,7 +375,7 @@ PYGEN
 "$JAVA" -cp "$OUT/compiler/*:$OUT/runtime/kotlin-stdlib-$KOTLIN.jar" \
     org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
     -no-stdlib -no-reflect -jvm-target 17 -classpath "$CP" -d "$OUT/classes" \
-    "$STORY_VIDEO_DRAFT" "$STORY_VIDEO_DRAFT_TEST" "$VIDEO_AVATAR_POLICY" "$VIDEO_AVATAR_POLICY_TEST" "$AVATAR_VIDEO_WIRE" "$AVATAR_VIDEO_WIRE_TEST" "$MODEL/Message.kt" "$MODEL/MessageStatus.kt" "$MODEL/MessageChannel.kt" "$OBSERVER" "$TEST" "$PIN_POLICY" "$PIN_TEST" "$SPLASH_MATH" "$SPLASH_TEST" "$SETTINGS_LAYOUT" "$SETTINGS_TEST" "$HEART_WIRE" "$HEART_TEST" "$GROUP_PERMS" "$GROUP_PERMS_TEST" "$GROUP_MODELS" \
+    "$STORY_VIDEO_DRAFT" "$STORY_VIDEO_DRAFT_TEST" "$VIDEO_AVATAR_POLICY" "$VIDEO_AVATAR_POLICY_TEST" "$AVATAR_VIDEO_WIRE" "$AVATAR_VIDEO_WIRE_TEST" "$MODEL/Message.kt" "$MODEL/MessageStatus.kt" "$MODEL/MessageChannel.kt" "$OBSERVER" "$TEST" "$PIN_POLICY" "$PIN_TEST" "$SPLASH_MATH" "$SPLASH_TEST" "$SETTINGS_LAYOUT" "$SETTINGS_TEST" "$ANIMATION_PREFS" "$ANIMATION_PREFS_TEST" "$DECOR_CLOCK" "$DECOR_CLOCK_TEST" "$STICKER_TIMING" "$STICKER_TIMING_TEST" "$HEART_WIRE" "$HEART_TEST" "$GROUP_PERMS" "$GROUP_PERMS_TEST" "$GROUP_MODELS" \
     "$SLOW_MODE" "$SLOW_MODE_TEST" "$QUIET_HOURS" "$QUIET_HOURS_TEST" "$POST_MANIFEST" "$BASE/main/java/com/vladimir/messenger/data/group/GroupWallpaper.kt" "$BASE/test/java/com/vladimir/messenger/data/group/GroupWallpaperTest.kt" "$GROUP_WIRE" "$GROUP_WIRE_TOPICS" "$BASE/main/java/com/vladimir/messenger/data/group/GroupBlockMutationWire.kt" "$BASE/main/java/com/vladimir/messenger/data/group/JoinRequestReplayPolicy.kt" "$GROUP_AUTHORITY_WIRE" "$GROUP_ROSTER_MERGER" "$GROUP_SOS" "$SOS_MESSAGE" "$TEXT_COLOR_WIRE" "$STUB_DIR/TextColorPalette.kt" "$GROUP_WIRE_TEST" "$GROUP_AUTHORITY_WIRE_TEST" "$GROUP_WIRE_UPDATE_TEST" \
     "$OP_HEALTH" "$OP_BOUNDED_READ" "$OP_CLEANUP" "$OP_HEALTH_TEST" "$STORY_QUEUE" "$STORY_QUEUE_TEST" "$RUNTIME_HEALTH" "$RUNTIME_HEALTH_TEST" "$STUCK_WATCH" "$DIAG_REPORT" "$CORE_POLLED_FACTS" "$ENVIRONMENT_REPORT" "$PRESENCE_STRINGS" "$ONLINE_DAYS" "$ONLINE_DAYS_REPORT" "$ONLINE_DAYS_TEST" "$PUSH_DIAG_REPORT" "$PUSH_REGISTER_REASON" "$KEY_MISMATCH_REPORT" "$BROKER_SUMMARY" "$OWN_QUEUE_EXPLANATION" "$HELPER_ROUTE_REPORTS" "$CORE_DIAG_STAGE" "$ENGINE_START_BREAKDOWN" "$ENGINE_START_BREAKDOWN_TEST" "$STARTUP_PROGRESS" "$STARTUP_PROGRESS_TEST" "$APP_STARTUP_PROGRESS" "$APP_STARTUP_PROGRESS_TEST" "$RELAY_WAKE_YIELD" "$RELAY_WAKE_YIELD_TEST" "$CORE_LIFECYCLE_QUEUE" "$CORE_LIFECYCLE_QUEUE_TEST" "$CORE_ENGINE_SLOT" "$CORE_ENGINE_SLOT_TEST" "$PUSH_SCHEDULE_GATE" "$PUSH_SCHEDULE_GATE_TEST" "$CORE_SERVICE_GATE" "$CORE_SERVICE_GATE_TEST" "$PROCESS_HEARTBEAT" "$PROCESS_HEARTBEAT_TEST" "$DELIVERY_WAKE_POLICY" "$DELIVERY_WAKE_POLICY_TEST" "$UPDATE_DIAG_REPORT" "$RELAY_STORAGE" "$RELAY_STORAGE_TEST" "$DIAG_MQTT" "$DIAG_REPORT_TEST" "$DIAG_MQTT_TEST" \
     "$PUSH_INBOX_MODEL" "$PUSH_SOURCE/PushWakeQueue.kt" "$PUSH_SOURCE/PushWakeDrain.kt" "$PUSH_TESTS/PushWakeDrainTest.kt" \
@@ -399,6 +407,9 @@ PYGEN
     com.vladimir.messenger.data.security.IdentityHealthTest \
     com.vladimir.messenger.ui.components.SplashOrbitGeometryTest \
     com.vladimir.messenger.ui.components.ApuSettingsLayoutTest \
+    com.vladimir.messenger.ui.motion.AnimationPreferencesTest \
+    com.vladimir.messenger.ui.motion.DecorClockTest \
+    com.vladimir.messenger.ui.components.StickerTimingTest \
     com.vladimir.messenger.data.heart.HeartWireTest \
     com.vladimir.messenger.data.group.GroupPermissionsTest \
     com.vladimir.messenger.data.story.StoryVideoDraftTest \
