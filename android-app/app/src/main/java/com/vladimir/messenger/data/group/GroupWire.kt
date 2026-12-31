@@ -1602,7 +1602,7 @@ object GroupWire {
         val csv = entries.joinToString(";") {
             "${encode(it.topicId)},${encode(it.name)}" +
                 (if (it.iconEmoji.isNotEmpty() || it.minRank != 1 || it.accessMode != 1) ",${encode(it.iconEmoji)}" else "") +
-                (if (it.minRank != 1 || it.accessMode != 1) ",${it.minRank * 10 + it.accessMode}" else "")""
+                (if (it.minRank != 1 || it.accessMode != 1) ",${it.minRank * 10 + it.accessMode}" else "")
         }
         return "$PREFIX|$KIND_TOPICS|$groupId|$csv"
     }
