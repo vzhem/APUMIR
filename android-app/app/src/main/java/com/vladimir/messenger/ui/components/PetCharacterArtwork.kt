@@ -1,5 +1,10 @@
 package com.vladimir.messenger.ui.components
 
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import com.vladimir.messenger.ui.motion.AnimationSettings
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateDpAsState
@@ -42,7 +47,8 @@ fun PetCharacterArtwork(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     size: Dp = 148.dp,
-    motion: Float = 0f,
+    // Lambda: read inside graphicsLayer, so a step does not recompose the picture.
+    motion: () -> Float = { 0f },
     walking: Boolean = false,
     mirrored: Boolean = false,
 ) {
@@ -50,8 +56,9 @@ fun PetCharacterArtwork(
         painter = painterResource(imageRes),
         contentDescription = contentDescription,
         modifier = modifier.size(size).graphicsLayer {
-            rotationZ = if (walking) motion * 3.2f else 0f
-            translationY = if (walking) kotlin.math.abs(motion) * -4f else 0f
+            val step = if (walking) motion() else 0f
+            rotationZ = step * 3.2f
+            translationY = kotlin.math.abs(step) * -4f
             scaleX = if (mirrored) -1f else 1f
         },
     )
@@ -71,26 +78,28 @@ fun PetShowcase(
     var mirrored by remember { mutableStateOf(false) }
     var direction by remember { mutableFloatStateOf(1f) }
     var target by remember { mutableFloatStateOf(0f) }
-    val step = if (walking) {
+    val context = LocalContext.current
+    remember(context) { AnimationSettings.init(context) }
+    val saving by AnimationSettings.saving.collectAsState()
+    val step: State<Float> = if (walking) {
         val transition = rememberInfiniteTransition(label = "pet_stroll_steps")
-        val phase by transition.animateFloat(
+        transition.animateFloat(
             initialValue = -1f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(190), repeatMode = RepeatMode.Reverse),
             label = "pet_stroll_phase",
         )
-        phase
-    } else 0f
+    } else remember { mutableFloatStateOf(0f) }
 
     BoxWithConstraints(modifier.fillMaxWidth().height(170.dp), contentAlignment = Alignment.Center) {
         val travel = ((maxWidth - characterSize) / 2f).coerceAtLeast(0.dp).coerceAtMost(72.dp)
-        val translation by animateDpAsState(
+        val translation = animateDpAsState(
             targetValue = travel * target,
             animationSpec = tween(durationMillis = 1_900),
             label = "pet_stroll_progress",
         )
         Box(
-            Modifier.align(Alignment.Center).offset(x = translation).size(width = characterSize, height = 170.dp),
+            Modifier.align(Alignment.Center).offset { IntOffset(translation.value.roundToPx(), 0) }.size(width = characterSize, height = 170.dp),
         ) {
             Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(22.dp)) {
                 drawOval(
@@ -104,15 +113,15 @@ fun PetShowcase(
                 contentDescription = contentDescription,
                 size = characterSize,
                 walking = walking,
-                motion = step,
+                motion = { step.value },
                 mirrored = mirrored,
                 modifier = Modifier.align(Alignment.Center),
             )
         }
     }
 
-    LaunchedEffect(active, owner) {
-        if (!active) {
+    LaunchedEffect(active, saving, owner) {
+        if (!active || saving) {
             walking = false
             target = 0f
             return@LaunchedEffect

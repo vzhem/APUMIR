@@ -1,5 +1,8 @@
 package com.vladimir.messenger.ui.components
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.geometry.Size
 import android.Manifest
 import android.graphics.BitmapFactory
 import android.content.pm.PackageManager
@@ -552,8 +555,13 @@ fun StoryViewerDialog(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         activeStories.forEachIndexed { i, _ ->
                             Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = .25f))) {
-                                val fraction = if (i < index) 1f else if (i == index) progress else 0f
-                                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(Color.White))
+                                // progress changes every frame: read it in draw, never in composition.
+                                Box(Modifier.fillMaxSize().drawBehind {
+                                    val fraction = if (i < index) 1f else if (i == index) progress else 0f
+                                    val filled = size.width * fraction.coerceIn(0f, 1f)
+                                    val left = if (layoutDirection == LayoutDirection.Rtl) size.width - filled else 0f
+                                    drawRect(Color.White, topLeft = Offset(left, 0f), size = Size(filled, size.height))
+                                })
                             }
                         }
                     }

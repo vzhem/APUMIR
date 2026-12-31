@@ -29,7 +29,7 @@ import com.vladimir.messenger.ui.motion.chosenAnimationPreferences
 internal fun AnimationSettingsCard() {
     val context = LocalContext.current
     val settings = chosenAnimationPreferences()
-    val battery by AnimationSettings.battery.collectAsStateWithLifecycle()
+    val saving by AnimationSettings.saving.collectAsStateWithLifecycle()
     ApuSettingsCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(stringResource(R.string.motion_settings_title), style = MaterialTheme.typography.titleMedium)
@@ -56,7 +56,7 @@ internal fun AnimationSettingsCard() {
         MotionSwitch(R.string.motion_stop_story_video, R.string.motion_stop_story_video_hint, settings.stopStoryVideo) { AnimationSettings.set(context, settings.copy(stopStoryVideo = it)) }
         MotionSwitch(R.string.motion_auto_saving, R.string.motion_auto_saving_hint, settings.autoSaving) { AnimationSettings.set(context, settings.copy(autoSaving = it)) }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            if (settings.autoSaving && battery != null && battery!! < settings.batteryThreshold) {
+            if (saving) {
                 Text(stringResource(R.string.motion_saving_active), style = MaterialTheme.typography.bodySmall, color = ApuBubbleMutedColor)
             }
             val label = stringResource(R.string.motion_battery_threshold, settings.batteryThreshold)

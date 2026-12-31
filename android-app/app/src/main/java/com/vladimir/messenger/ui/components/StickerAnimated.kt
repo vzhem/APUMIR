@@ -1,5 +1,19 @@
 package com.vladimir.messenger.ui.components
 
+import android.os.Build
+import android.os.SystemClock
+import android.util.LruCache
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.unit.IntSize
+import com.vladimir.messenger.ui.motion.DecorClock
+import kotlin.math.roundToInt
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.ui.res.stringResource
 
 import com.vladimir.messenger.R
@@ -36,7 +50,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -50,11 +63,19 @@ private const val STICKER_FRAME_SIZE = 256
 /** Кадры темнее этой яркости (0..255 по самому тёмному каналу) - фон кадра. */
 private const val STICKER_KEY_THRESHOLD = 38
 
-/** Пауза между кадрами стикера, мс. */
-private const val STICKER_FRAME_DELAY_MS = 90L
+/** Кадры стикера и пауза, при которой цикл длится столько же, сколько само видео. */
+private class StickerClip(val frames: List<Bitmap>, val frameDelayMs: Long)
 
-/** Кэш извлечённых кадров: путь файла -> кадры (несколько последних стикеров). */
-private val stickerFrameCache = ConcurrentHashMap<String, List<Bitmap>>()
+/** LRU по байтам: вытесняется давно не показанный, а не случайный стикер. */
+private val stickerFrameCache = object : LruCache<String, StickerClip>(
+    (java.lang.Runtime.getRuntime().maxMemory() / 16).coerceAtMost(24L * 1024 * 1024).toInt(),
+) {
+    override fun sizeOf(key: String, value: StickerClip): Int =
+        value.frames.sumOf { it.allocationByteCount }.coerceAtLeast(1)
+}
+
+/** Не больше двух извлечений сразу: MediaMetadataRetriever занимает декодер и память. */
+private val stickerExtraction = Semaphore(2)
 
 /**
  * Анимированный стикер из файла: gif/webp - через Coil (анимация родная),
@@ -94,73 +115,79 @@ private fun WebmStickerFrames(
     val prefs = com.vladimir.messenger.ui.motion.animationPreferences()
     val animate = if (picker) prefs.stickerPicker else prefs.stickerChat
     val path = file.absolutePath
-    var frames by remember(path) { mutableStateOf(stickerFrameCache[path] ?: emptyList()) }
-    LaunchedEffect(path, animate) {
-        if (frames.isEmpty() || (animate && frames.size == 1)) {
-            val cached = stickerFrameCache[path]
-            if (cached != null) {
-                frames = cached
-            } else {
-                val extracted = withContext(Dispatchers.IO) { extractWebmFrames(file, animate) }
-                if (animate && extracted.isNotEmpty()) {
-                    trimStickerFrameCache()
-                    stickerFrameCache[path] = extracted
-                }
-                frames = extracted
+    // Статичный первый кадр тоже кэшируется: прокрутка не открывает видео заново.
+    val key = remember(path, animate) { "$path|${file.lastModified()}|$animate" }
+    var clip by remember(key) { mutableStateOf(stickerFrameCache.get(key)) }
+    LaunchedEffect(key) {
+        if (clip != null) return@LaunchedEffect
+        clip = stickerExtraction.withPermit {
+            stickerFrameCache.get(key) ?: withContext(Dispatchers.IO) { extractWebmFrames(file, animate) }
+                ?.also { stickerFrameCache.put(key, it) }
+        }
+    }
+    val shown = clip ?: return
+    val index = remember(shown) { mutableIntStateOf(0) }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(shown, owner) {
+        if (shown.frames.size < 2) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                // Кадр вычисляется по общим часам: копии одного стикера идут синхронно.
+                index.intValue = ((SystemClock.uptimeMillis() / shown.frameDelayMs) % shown.frames.size).toInt()
+                delay(DecorClock.delayToNextTick(SystemClock.uptimeMillis(), shown.frameDelayMs))
             }
         }
     }
-    if (frames.isEmpty()) return
-    var index by remember(path) { mutableIntStateOf(0) }
-    val owner = LocalLifecycleOwner.current
-    LaunchedEffect(path, frames.size, animate, owner) {
-        if (!animate) { index = 0; return@LaunchedEffect }
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                delay(STICKER_FRAME_DELAY_MS)
-                index = (index + 1) % frames.size
+    val images = remember(shown) { shown.frames.map { it.asImageBitmap() } }
+    // Смена кадра перерисовывает только этот слой, без рекомпозиции.
+    val painter = remember(images) {
+        object : Painter() {
+            override val intrinsicSize = Size(images[0].width.toFloat(), images[0].height.toFloat())
+            override fun DrawScope.onDraw() {
+                drawImage(
+                    images[index.intValue % images.size],
+                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                )
             }
         }
     }
     Image(
-        bitmap = frames[index % frames.size].asImageBitmap(),
+        painter = painter,
         contentDescription = contentDescription,
         contentScale = contentScale,
         modifier = modifier,
     )
 }
 
-/** Держим в кэше кадры нескольких последних стикеров, память не течёт. */
-private fun trimStickerFrameCache() {
-    while (stickerFrameCache.size > 6) {
-        val oldest = stickerFrameCache.keys.firstOrNull() ?: break
-        stickerFrameCache.remove(oldest)
-    }
-}
-
 /** Извлечь кадры видео-стикера: равномерно по длине, с прозрачным фоном. */
-private fun extractWebmFrames(src: File, animate: Boolean): List<Bitmap> {
+private suspend fun extractWebmFrames(src: File, animate: Boolean): StickerClip? {
     val retriever = MediaMetadataRetriever()
     return try {
         retriever.setDataSource(src.absolutePath)
         val durationMs = retriever
             .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-            ?.toLongOrNull() ?: return emptyList()
-        if (durationMs <= 0L) return emptyList()
-        val count = if (animate) (durationMs / STICKER_FRAME_DELAY_MS)
-            .coerceIn(4L, 12L).toInt() else 1
+            ?.toLongOrNull() ?: return null
+        if (durationMs <= 0L) return null
+        val count = if (animate) stickerFrameCount(durationMs) else 1
         val frames = ArrayList<Bitmap>(count)
         for (i in 0 until count) {
+            currentCoroutineContext().ensureActive() // ушли с экрана — не декодируем дальше
             val atUs = durationMs * 1000L * i / count
-            val frame = retriever.getFrameAtTime(
-                atUs,
-                MediaMetadataRetriever.OPTION_CLOSEST,
-            ) ?: continue
+            // API 27+: декодер сразу отдаёт уменьшенный кадр, без полноразмерной копии.
+            val frame = (if (Build.VERSION.SDK_INT >= 27) {
+                retriever.getScaledFrameAtTime(
+                    atUs, MediaMetadataRetriever.OPTION_CLOSEST, STICKER_FRAME_SIZE, STICKER_FRAME_SIZE,
+                )
+            } else {
+                retriever.getFrameAtTime(atUs, MediaMetadataRetriever.OPTION_CLOSEST)
+            }) ?: continue
             frames.add(prepareStickerFrame(frame))
         }
-        frames
+        if (frames.isEmpty()) null else StickerClip(frames, stickerFrameDelayMs(durationMs, frames.size))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (error: Exception) {
-        emptyList()
+        null
     } finally {
         runCatching { retriever.release() }
     }

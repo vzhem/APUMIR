@@ -2794,9 +2794,9 @@ The file is not on this phone</string>
     <string name="motion_wallpaper">Wallpaper shimmer</string>
     <string name="motion_wallpaper_hint">Brief shimmer when sending in a chat</string>
     <string name="motion_auto_saving">Automatic power saving</string>
-    <string name="motion_auto_saving_hint">Temporarily pause effects at low battery without changing your choices</string>
+    <string name="motion_auto_saving_hint">Temporarily pause effects at low battery, in Android Battery Saver or when overheating, without changing your choices</string>
     <string name="motion_battery_threshold">Save power below %1$d%% battery</string>
-    <string name="motion_saving_active">Power saving is active; your selected effects will return when the battery level rises.</string>
+    <string name="motion_saving_active">Power saving is active; your chosen effects return once the cause is gone.</string>
     <string name="motion_threshold_down">Decrease by 1%</string>
     <string name="motion_threshold_up">Increase by 1%</string>
     <string name="motion_stop_story_video">Stop story videos</string>

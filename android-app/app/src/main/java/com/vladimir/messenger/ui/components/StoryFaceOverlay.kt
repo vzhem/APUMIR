@@ -1,13 +1,18 @@
 package com.vladimir.messenger.ui.components
 
 
+import android.os.SystemClock
+import com.vladimir.messenger.ui.motion.DecorClock
+import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -69,10 +74,17 @@ private fun AnimatedStoryFaceOverlay(
 @Composable
 private fun rememberFaceClockMs(): androidx.compose.runtime.LongState {
     val time = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        val start = withFrameMillis { it }
-        while (true) {
-            withFrameMillis { time.longValue = it - start }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        // Decorative motion (fur, glints) does not need 90/120 Hz next to a live camera.
+        // New face positions still redraw immediately because `frame` is a parameter.
+        // Resume-bound like the old frame clock: no wakeups while the screen is in background.
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val start = SystemClock.uptimeMillis()
+            while (true) {
+                delay(DecorClock.delayToNextTick(SystemClock.uptimeMillis()))
+                time.longValue = SystemClock.uptimeMillis() - start
+            }
         }
     }
     return time
