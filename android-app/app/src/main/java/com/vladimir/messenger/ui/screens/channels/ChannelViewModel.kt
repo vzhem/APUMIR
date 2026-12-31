@@ -365,8 +365,11 @@ class ChannelViewModel @Inject constructor(
                 val dir = java.io.File(ctx.cacheDir, "shared").apply { mkdirs() }
                 val dst = java.io.File(dir, displayName.ifBlank { file.name })
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { file.copyTo(dst, overwrite = true) }
-                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", dst)
                 val caption = backTarget?.let { com.vladimir.messenger.data.link.ShortShare.shortened(ctx, it) }
+                // Задача 82: ссылка встраивается и в саму картинку - плашка
+                // «Переслано из APU» + ссылка сверху общей копии (оригинал цел).
+                val stamped = caption?.let { com.vladimir.messenger.data.link.ShareImageStamp.stamp(ctx, dst, mediaType, it) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", stamped ?: dst)
                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
                     .setType(mediaType.ifBlank { "application/octet-stream" })
                     .putExtra(android.content.Intent.EXTRA_STREAM, uri)

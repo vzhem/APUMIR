@@ -61,11 +61,7 @@ class GroupChatViewModel @Inject constructor(
 
     internal val groupId: String = savedStateHandle.get<String>("groupId").orEmpty()
 
-    /**
-     * Знак VIP и золотое кольцо у участников: подписка на поток узлов-элиты.
-     * Ранг приходит конвертом APURANK1 от самого участника — из базы его взять
-     * неоткуда, он растёт от ЕГО приглашённых.
-     */
+    /** Знак VIP/кольцо: ранг приходит конвертом APURANK1 от самого участника. */
     private fun observePeerVip() {
         viewModelScope.launch {
             peerRankStore.vipNodeIds.collect { ids ->
@@ -864,8 +860,10 @@ class GroupChatViewModel @Inject constructor(
                 val dir = java.io.File(ctx.cacheDir, "shared").apply { mkdirs() }
                 val dst = java.io.File(dir, displayName.ifBlank { file.name })
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { file.copyTo(dst, overwrite = true) }
-                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", dst)
                 val caption = backTarget?.let { com.vladimir.messenger.data.link.ShortShare.shortened(ctx, it) }
+                // Задача 82: плашка «Переслано из APU»+ссылка в самой картинке.
+                val stamped = caption?.let { com.vladimir.messenger.data.link.ShareImageStamp.stamp(ctx, dst, mediaType, it) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", stamped ?: dst)
                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
                     .setType(mediaType.ifBlank { "application/octet-stream" })
                     .putExtra(android.content.Intent.EXTRA_STREAM, uri)

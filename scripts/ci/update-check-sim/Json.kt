@@ -7,6 +7,8 @@ class JSONObject private constructor(private val fields: Map<String, Any>) {
 
     fun optString(key: String, fallback: String): String = fields[key] as? String ?: fallback
     fun optBoolean(key: String, fallback: Boolean): Boolean = fields[key] as? Boolean ?: fallback
+    // Задача 82 (починка harness): UpdateChecker читает флаги без fallback.
+    fun optBoolean(key: String): Boolean = optBoolean(key, false)
     fun optJSONArray(key: String): JSONArray? = fields[key] as? JSONArray
 
     companion object {
@@ -43,6 +45,12 @@ class JSONObject private constructor(private val fields: Map<String, Any>) {
     }
 }
 class JSONArray(private val items: List<JSONObject>) {
+    // Задача 82 (починка harness): массив релизов приходит одной строкой;
+    // фикстура harness для этого пути одна - объект из той же строки.
+    constructor(source: String) : this(
+        if (source.isBlank()) emptyList()
+        else runCatching { listOf(JSONObject(source)) }.getOrDefault(emptyList())
+    )
     fun length(): Int = items.size
     fun optJSONObject(index: Int): JSONObject? = items.getOrNull(index)
 }

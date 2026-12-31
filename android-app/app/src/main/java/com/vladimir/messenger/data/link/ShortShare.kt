@@ -56,13 +56,15 @@ object ShortShare {
     }
 
     /**
-     * Задача 78: короткая ссылка для подписи к расшаренному файлу.
+     * Задача 78/82: подпись к расшаренному файлу - «Переслано из APU» и
+     * короткая ссылка обратно в APU (владелец, 2026-12-31: ссылка должна
+     * быть встроена в текст, а не голым комментарием под фото).
      * Null — сервис не ответил: файл уходит без подписи, как раньше
      * (длинная форма с идентификаторами наружу не попадает).
      */
     suspend fun shortened(context: Context, target: String): String? {
         val app = context.applicationContext
-        return withContext(Dispatchers.IO) {
+        val link = withContext(Dispatchers.IO) {
             runCatching {
                 EntryPointAccessors.fromApplication(app, LinkShortenerEntryPoint::class.java)
                     .linkShortener()
@@ -70,6 +72,7 @@ object ShortShare {
             }.onFailure { Log.w(TAG, "short link failed: ${it.javaClass.simpleName}") }
                 .getOrNull()
         }
+        return link?.let { app.getString(com.vladimir.messenger.R.string.share_forwarded_from_apu) + "\n" + it }
     }
 
     private fun withShortLink(context: Context, link: String, then: (String) -> Unit) {
