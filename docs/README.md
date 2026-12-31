@@ -61,7 +61,9 @@
 | [`MESSAGE_PIN_LIMIT_NOTICE.md`](MESSAGE_PIN_LIMIT_NOTICE.md) | Предупреждение о лимите закрепов |
 | [`MIRROR_FULL.md`](MIRROR_FULL.md) | Полная синхронизация устройств |
 | [`MIRROR_SYNC.md`](MIRROR_SYNC.md) | Живое зеркало устройств одной личности |
+| [`MQTT_BRIDGE_AUTH_DESIGN.md`](MQTT_BRIDGE_AUTH_DESIGN.md) | Проект аутентификации и ACL MQTT-моста (TASK-6; код не менялся) |
 | [`MQTT_HIBERNATION.md`](MQTT_HIBERNATION.md) | Гибернация MQTT-моста |
+| [`MQTT_TLS_AND_BROKERS_DESIGN.md`](MQTT_TLS_AND_BROKERS_DESIGN.md) | Проект TLS для брокеров и единого списка брокеров (TASK-7; код не менялся) |
 | [`MQTT_MULTI_BROKER_DESIGN.md`](MQTT_MULTI_BROKER_DESIGN.md) | Multi-broker MQTT overlay |
 | [`SCALING_SHARDS_PLAN.md`](SCALING_SHARDS_PLAN.md) | Когда и как шардировать MQTT-мост: пороги, порядок, чего не делать |
 | [`MULTI_DEVICE_IDENTITY.md`](MULTI_DEVICE_IDENTITY.md) | Один аккаунт на нескольких устройствах |
