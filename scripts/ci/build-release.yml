@@ -175,6 +175,9 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;35.0.0" > /dev/null
 
       - name: Re-sign with the rotated release key
+        # Только тег (этот воркфлоу и так запускается лишь на тегах `v*`,
+        # но условие оставляем явным, как в .github/workflows/build-release.yml).
+        if: github.ref_type == 'tag'
         env:
           APU_KS_B64: ${{ secrets.APU_RELEASE_KEYSTORE_B64 }}
           APU_KS_PASS: ${{ secrets.APU_RELEASE_KEYSTORE_PASSWORD }}
