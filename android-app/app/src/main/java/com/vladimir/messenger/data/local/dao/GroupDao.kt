@@ -125,6 +125,8 @@ interface GroupDao {
                 updateMemberRole(groupId, row.nodeId, GroupOwnership.FORMER_OWNER_ROLE, GroupPermissions.Admin.ALL)
             }
         }
+        // Задача 85: ранг текущего владельца - всегда 5.
+        if (getMember(groupId, ownerId) != null) updateMemberRank(groupId, ownerId, 5)
     }
 
     @Transaction
@@ -173,8 +175,9 @@ interface GroupDao {
             if (mask != null && entry.role !in setOf(GroupRole.ADMIN, GroupRole.MEMBER)) continue
             if (mask != null && !owner && !GroupAuthority.mayAssign(group.ownerId, actor, row, mask)) continue
             updated = when {
-                entry.nodeId == group.ownerId && row.role == GroupRole.OWNER -> updated
-                entry.nodeId == group.ownerId -> updated.copy(role = GroupRole.OWNER, permissions = GroupPermissions.Admin.ALL)
+                // Задача 85: владелец всегда с рангом 5, даже если строка только что создана снимком (дефолт новичка - 1).
+                entry.nodeId == group.ownerId && row.role == GroupRole.OWNER -> updated.copy(rank = 5)
+                entry.nodeId == group.ownerId -> updated.copy(role = GroupRole.OWNER, permissions = GroupPermissions.Admin.ALL, rank = 5)
                 (owner || mask != null) && entry.role == GroupRole.ADMIN -> updated.copy(
                     role = GroupRole.ADMIN,
                     permissions = when {

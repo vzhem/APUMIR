@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
@@ -178,17 +180,34 @@ internal fun GroupMembersDialog(
                                         }
                                     }
                                     if (member.isMe) Text(stringResource(R.string.call_captions_you))
-                                    // Задача 84: ранг виден всем; владельцу/админу с правом — по тапу.
-                                    Text(
-                                        stringResource(R.string.group_rank_label, member.rank),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ApuBubbleMutedColor,
-                                        modifier = if (canAssignRanks && onRankClick != null && !member.isMe && member.nodeId != ownerId) {
-                                            Modifier.clickable { onRankClick(member) }
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
+                                    // Задача 84/85: ранг виден всем; владельцу/админу с правом он подсвечен карандашом и тапается.
+                                    val canChangeRank = canAssignRanks && onRankClick != null && !member.isMe && member.nodeId != ownerId
+                                    Row(
+                                        modifier = if (canChangeRank) Modifier.clickable { onRankClick?.invoke(member) } else Modifier,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.group_rank_label, member.rank),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (canChangeRank) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = ApuBubbleMutedColor,
+                                        )
+                                        if (canChangeRank) {
+                                            Spacer(Modifier.width(4.dp))
+                                            Icon(
+                                                Icons.Filled.Edit,
+                                                contentDescription = stringResource(R.string.group_rank_edit),
+                                                modifier = Modifier.size(12.dp),
+                                                tint = ApuBubbleMutedColor,
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(
+                                                stringResource(R.string.group_rank_edit),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = ApuBubbleMutedColor,
+                                            )
+                                        }
+                                    }
                                     when {
                                         // Владелец - только записанный в ownerId группы:
                                         // устаревшая OWNER-метка бывшего владельца не

@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -206,13 +210,33 @@ internal fun MemberRow(
             var rankDialog by remember { mutableStateOf(false) }
             val canSetRank = canAssignRanks && onSetRank != null && !member.isMe &&
                 allMembers.firstOrNull { it.nodeId == member.nodeId }?.let { it.role != GroupRole.OWNER } != false
-            Text(
-                stringResource(R.string.group_rank_label, member.rank),
-                style = MaterialTheme.typography.labelSmall,
-                color = ApuBubbleMutedColor,
+            Row(
                 modifier = Modifier.padding(top = 4.dp)
                     .then(if (canSetRank) Modifier.clickable { rankDialog = true } else Modifier),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.group_rank_label, member.rank),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (canSetRank) FontWeight.SemiBold else FontWeight.Normal,
+                    color = ApuBubbleMutedColor,
+                )
+                if (canSetRank) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = stringResource(R.string.group_rank_edit),
+                        modifier = Modifier.size(12.dp),
+                        tint = ApuBubbleMutedColor,
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        stringResource(R.string.group_rank_edit),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApuBubbleMutedColor,
+                    )
+                }
+            }
             if (rankDialog && onSetRank != null) {
                 MemberRankDialog(
                     memberName = member.displayName,

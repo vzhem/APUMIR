@@ -40,7 +40,7 @@ class GroupRankIngressTest {
     @Test
     fun memberRankRequiresAssignRightAndPinsOwner() = runBlocking {
         val members = mutableMapOf(
-            "owner" to member("owner", GroupRole.OWNER),
+            "owner" to member("owner", GroupRole.OWNER).copy(rank = 5), // задача 85: владелец - всегда 5
             "me" to member("me", GroupRole.MEMBER),
             "admin" to member("admin", GroupRole.ADMIN, GroupPermissions.Admin.ASSIGN_RANKS),
             "plain" to member("plain", GroupRole.ADMIN, GroupPermissions.Admin.MANAGE_TOPICS),
@@ -72,7 +72,7 @@ class GroupRankIngressTest {
     fun topicGateRequiresManageTopicsRight() = runBlocking {
         val topics = mutableMapOf("t1" to GroupTopicEntity("t1", "g1", "News"))
         val members = mutableMapOf(
-            "owner" to member("owner", GroupRole.OWNER),
+            "owner" to member("owner", GroupRole.OWNER).copy(rank = 5), // задача 85: владелец - всегда 5
             "me" to member("me", GroupRole.MEMBER),
             "admin" to member("admin", GroupRole.ADMIN, GroupPermissions.Admin.MANAGE_TOPICS),
             "plain" to member("plain", GroupRole.ADMIN, GroupPermissions.Admin.ASSIGN_RANKS),

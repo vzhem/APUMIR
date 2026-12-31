@@ -127,12 +127,7 @@ class GroupRepository(
     /** Короткие ссылки (LinkShortener); без них (тесты) ссылки длинные. */
     private val shortenLink: suspend (target: String) -> String? = { null },
     private val expandShortLink: suspend (code: String) -> String? = { null },
-    /**
-     * Место под пересылку (ползунок «Место под пересылку», байт), которое я
-     * объявляю контактам пакетом `cap`; 0 - не объявлять. Присланное чужое
-     * объявление уходит в [onPeerCapabilities] (рейтинг узлов). По умолчанию
-     * ничего не объявляется и не учитывается - так живут JVM-тесты.
-     */
+    /** Место под пересылку (`cap`); 0 - не объявлять. Без него живут JVM-тесты. */
     private val myOfferedStorageBytes: () -> Long = { 0L },
     private val onPeerCapabilities: (nodeId: String, offeredBytes: Long) -> Unit = { _, _ -> },
     /**
@@ -493,6 +488,7 @@ class GroupRepository(
                 role = GroupRole.OWNER,
                 joinedAtMs = now,
                 permissions = GroupPermissions.Admin.ALL,
+                rank = 5,
             )
         )
         groupDao.insertInvite(
@@ -3795,6 +3791,7 @@ class GroupRepository(
                             nodeId = me,
                             displayName = myDisplayName(),
                             role = if (me == packet.ownerId) GroupRole.OWNER else GroupRole.MEMBER,
+                            rank = if (me == packet.ownerId) 5 else 1,
                             joinedAtMs = clock(),
                         )
                     )
@@ -5168,6 +5165,7 @@ class GroupRepository(
                     nodeId = me,
                     displayName = myDisplayName(),
                     role = GroupRole.OWNER,
+                    rank = 5,
                     joinedAtMs = clock(),
                 )
             )

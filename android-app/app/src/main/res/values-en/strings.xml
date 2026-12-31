@@ -2950,4 +2950,5 @@ The file is not on this phone</string>
     <string name="group_topic_gate_rank_needed">You need rank %1$d</string>
     <string name="admin_member_rank">Member rank</string>
     <string name="admin_rank_right">Assign ranks</string>
+    <string name="group_rank_edit">Change rank</string>
 </resources>

@@ -885,7 +885,9 @@ class GroupChatViewModel @Inject constructor(
                     st.copy(group = summary, slowModeSeconds = summary?.slowModeSeconds ?: 0,
                         canPin = g?.let { groupActorCanPin(it.ownerId, st.me) } == true,
                         canManageTopics = g?.let { groupActorCanManageTopics(it.ownerId, st.me) } == true,
-                        canModerate = g?.let { groupActorCanModerateMessages(it.ownerId, st.me) } == true)
+                        canModerate = g?.let { groupActorCanModerateMessages(it.ownerId, st.me) } == true,
+                        myRank = st.me?.rank ?: 5,
+                        canAssignRanks = g?.let { groupActorCanAssignRanks(it.ownerId, st.me) } == true)
                 }
                 refreshAttachRights(_uiState.value.me, summary)
             }
