@@ -2540,7 +2540,7 @@
     <string name="settings_reset_details_notifications">Паузы уведомлений и вспышка фонарика для чатов, групп, каналов, тем и SOS.</string>
     <string name="settings_reset_details_appearance">Тема, размер текста, обои и оттенок, цвета текста и имени, фильтр чтения, язык, скорость голосовых и эффект голоса.</string>
     <string name="settings_reset_details_security">Кто может присылать приглашения в группы и каналы: значение по умолчанию — все.</string>
-    <string name="settings_reset_details_network">Туннель прокси.</string>
+    <string name="settings_reset_details_network">Туннель прокси, свой брокер, «только через relay», экономия трафика и настройка IPv6.</string>
     <string name="settings_reset_details_hearts">Показывать падающее сердечко: выключено по умолчанию. Счёт, ранги и referral-данные не изменяются.</string>
     <string name="settings_reset_details_files">Режим роя, помощь другим телефонам, режим хранения чужих данных и стандартная квота места под пересылку.</string>
     <string name="settings_reset_colors">Вернуть цвета и фильтр по умолчанию</string>
