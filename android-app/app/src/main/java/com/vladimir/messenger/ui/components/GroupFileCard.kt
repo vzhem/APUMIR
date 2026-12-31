@@ -188,6 +188,14 @@ fun GroupFileCard(
      * в точках должен быть весь функционал, как у текстовых пузырей.
      */
     messageActions: List<ApuAction> = emptyList(),
+    /**
+     * Задача 83: false - переданный список уже полный (включая файл,
+     * «Сохранить»/«Поделиться»): карточка не добавляет свои пункты сверху,
+     * чтобы меню точек было ровно тем же, что долгое нажатие на пузырь.
+     */
+    prependFileActions: Boolean = true,
+    /** Задача 83: тап по превью ведёт не в просмотр, а к источнику (null - просмотр). */
+    onPreviewClick: (() -> Unit)? = null,
 ) {
     val info = state.info
     val videoNote = remember(info.displayName) { com.vladimir.messenger.util.VideoNote.isVideoNote(info.displayName) }
@@ -289,7 +297,7 @@ fun GroupFileCard(
                     .photoBubbleSize(animAspect) // задача 77: по пропорциям кадра
                     .then(if (stickerFloating) Modifier else Modifier.clip(RoundedCornerShape(8.dp)))
                     .combinedClickable(
-                        onClick = { showFull = true },
+                        onClick = { if (onPreviewClick != null) onPreviewClick.invoke() else showFull = true },
                         onLongClick = onLongPress,
                     ),
             )
@@ -305,7 +313,7 @@ fun GroupFileCard(
                     .photoBubbleSize(bitmap) // задача 77: по пропорциям снимка
                     .clip(RoundedCornerShape(8.dp))
                     .combinedClickable(
-                        onClick = { showFull = true },
+                        onClick = { if (onPreviewClick != null) onPreviewClick.invoke() else showFull = true },
                         onLongClick = onLongPress,
                     ),
             )
@@ -419,21 +427,21 @@ fun GroupFileCard(
                         .widthIn(min = 210.dp, max = 320.dp),
                 ) {
                     val save = state.onSave
-                    if (save != null) {
+                    if (prependFileActions && save != null) {
                         ApuActionBubble(stringResource(R.string.ft_save_folder), Icons.Filled.Save) {
                             showActions = false
                             save()
                         }
                     }
                     val share = state.onShare
-                    if (share != null) {
+                    if (prependFileActions && share != null) {
                         ApuActionBubble(stringResource(R.string.admin_share), Icons.Filled.Share) {
                             showActions = false
                             share()
                         }
                     }
                     val favorite = state.onFavorite
-                    if (favorite != null) {
+                    if (prependFileActions && favorite != null) {
                         // Раунд 211: у карточки в сообществе теперь и действия
                         // сообщения; файловое различаем подписью, как в личке.
                         ApuActionBubble(stringResource(R.string.chat_file_to_saved), Icons.Filled.Star) {

@@ -686,6 +686,12 @@ fun ChatDetailScreen(
                                         null
                                     },
                                     onLongPress = row.message?.let { message -> { messageSelection.toggle(message.id) } },
+                                    // Задача 83: тап по фото с нашей ссылкой в подписи - к источнику в APU.
+                                    onOpenPhotoSource = { code ->
+                                        fwdScope.launch {
+                                            com.vladimir.messenger.data.link.ShortShare.openSourceByCode(toastContext, code)
+                                        }
+                                    },
                                     // Реакция на голосовое - из его собственного
                                     // меню (точки на проигрывателе).
                                     onReactClick = row.message?.let { message ->

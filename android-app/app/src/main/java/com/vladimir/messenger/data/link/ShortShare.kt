@@ -75,6 +75,30 @@ object ShortShare {
         return link?.let { app.getString(com.vladimir.messenger.R.string.share_forwarded_from_apu) + "\n" + it }
     }
 
+    /**
+     * Задача 83: тап по фото с нашей короткой ссылкой в подписи ведёт к
+     * источнику в APU, а не в просмотр на весь экран. Разворачиваем код,
+     * проверяем, что это наша форма «открыть место», и открываем её через
+     * обычный VIEW - MainActivity/NavGraph сами дойдут до чата/темы/поста
+     * и прыгнут к сообщению. Не наша ссылка или сервис молчит - false,
+     * вызывающий открывает фото как обычно.
+     */
+    suspend fun openSourceByCode(context: Context, code: String): Boolean = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val long = runCatching {
+            EntryPointAccessors.fromApplication(app, LinkShortenerEntryPoint::class.java)
+                .linkShortener()
+                .expand(code)
+        }.onFailure { Log.w(TAG, "expand failed: ${it.javaClass.simpleName}") }.getOrNull()
+            ?: return@withContext false
+        if (ApuOpenLinks.parse(long) == null) return@withContext false
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(long)).apply {
+            setPackage(app.packageName)
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { app.startActivity(intent) }.isSuccess
+    }
+
     private fun withShortLink(context: Context, link: String, then: (String) -> Unit) {
         val app = context.applicationContext
         scope.launch {

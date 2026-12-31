@@ -76,6 +76,11 @@ fun FileTransferBubble(
     onSwipeReply: (() -> Unit)? = null,
     /** Explicitly restart a non-delivered outgoing transfer from the system picker. */
     onRetry: (() -> Unit)? = null,
+    /**
+     * Задача 83: подпись с нашей короткой ссылкой - тап по фото ведёт к
+     * источнику в APU (код приходит из подписи в имени файла).
+     */
+    onOpenPhotoSource: ((String) -> Unit)? = null,
 ) {
     val messenger = com.vladimir.messenger.ui.theme.LocalMessengerColors.current
     val background = if (isFromMe) messenger.messageBubbleOwn else messenger.messageBubbleOther
@@ -198,6 +203,14 @@ fun FileTransferBubble(
             var showFullImage by androidx.compose.runtime.remember(previewPath) {
                 androidx.compose.runtime.mutableStateOf(false)
             }
+            // Задача 83: наша короткая ссылка в подписи - ведём к источнику.
+            val sourceCode = androidx.compose.runtime.remember(photoCaption) {
+                com.vladimir.messenger.data.link.ShortLinks.codeOf(photoCaption)
+            }
+            val photoClick: () -> Unit = {
+                if (sourceCode != null && onOpenPhotoSource != null) onOpenPhotoSource.invoke(sourceCode)
+                else showFullImage = true
+            }
             // Раунд 172: стикер увеличивается БЕЗ остановки анимации
             // (StickerViewer), обычные фото - через PhotoViewer.
             if (showFullImage && previewPath != null) {
@@ -228,7 +241,7 @@ fun FileTransferBubble(
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .combinedClickable(
-                            onClick = { showFullImage = true },
+                            onClick = photoClick,
                             onLongClick = {
                                 val messageMenu = onLongPress
                                 if (messageMenu != null) messageMenu()
@@ -261,7 +274,7 @@ fun FileTransferBubble(
                                 .aspectRatio(ratio.coerceIn(0.4f, 3f))
                                 .clip(RoundedCornerShape(12.dp))
                                 .combinedClickable(
-                                    onClick = { showFullImage = true },
+                                    onClick = photoClick,
                                     onLongClick = {
                                         val messageMenu = onLongPress
                                         if (messageMenu != null) messageMenu()
@@ -281,7 +294,7 @@ fun FileTransferBubble(
                             .aspectRatio(ratio.coerceIn(0.4f, 3f))
                             .clip(RoundedCornerShape(12.dp))
                             .combinedClickable(
-                                onClick = { showFullImage = true },
+                                onClick = photoClick,
                                 onLongClick = {
                                     val messageMenu = onLongPress
                                     if (messageMenu != null) messageMenu()

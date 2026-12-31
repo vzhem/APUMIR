@@ -2249,6 +2249,74 @@ private fun MessageBubble(
         val bubbleTextColor = if (isSosMessage) Color.White
             else TextColorPalette.colorOr(message.textColor, defaultBubbleTextColor)
         val senderLabelColor = TextColorPalette.colorOr(message.senderNameColor, bubbleTextColor)
+        // Задача 83: ОДИН список действий на все входы (точки на фото, долгое
+        // нажатие, точки пузыря) - владелец: «одинаковое и ничего не терялось».
+        // Раньше у карточки не было «Редактировать», а у пузыря - внешнего
+        // «Поделиться» и файлового избранного, и порядок отличался.
+        val bubbleActions = buildList {
+            add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
+            add(ApuAction(stringResource(R.string.group_reply), Icons.AutoMirrored.Filled.Reply) { onReply() })
+            fileCard?.onSave?.let { save ->
+                add(ApuAction(stringResource(R.string.ft_save_folder), Icons.Filled.Save) { save() })
+            }
+            fileCard?.onShare?.let { share ->
+                add(ApuAction(stringResource(R.string.admin_share), Icons.Filled.Share) { share() })
+            }
+            fileCard?.onFavorite?.let { fav ->
+                add(ApuAction(stringResource(R.string.chat_file_to_saved), Icons.Filled.Star) { fav() })
+            }
+            add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
+            add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
+            add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                clipboard.setPrimaryClip(
+                    android.content.ClipData.newPlainText(context.getString(R.string.group_message_placeholder), message.content)
+                )
+                Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
+            })
+            if (!message.isFromMe) {
+                add(ApuAction(stringResource(R.string.channel_profile_reputation), Icons.Filled.Person) { onOpenAuthorProfile() })
+            }
+            add(
+                ApuAction(
+                    if (isSelected) stringResource(R.string.channel_deselect) else stringResource(R.string.channel_select_many),
+                    Icons.Filled.CheckCircle,
+                ) { onToggleSelect() }
+            )
+            if (canPin) {
+                add(
+                    ApuAction(
+                        if (message.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin),
+                        Icons.Filled.PushPin,
+                    ) { onTogglePin() }
+                )
+            }
+            if (message.isFromMe && message.content.isNotBlank() &&
+                !message.content.startsWith("APU")
+            ) {
+                add(ApuAction(stringResource(R.string.chat_edit_message), Icons.Filled.Edit) { onEdit() })
+            }
+            if (canModerate || message.isFromMe) {
+                add(
+                    ApuAction(
+                        if (canModerate && !message.isFromMe) stringResource(R.string.channel_delete_moderate) else stringResource(R.string.channel_delete_ellipsis),
+                        Icons.Filled.Delete,
+                        destructive = true,
+                    ) { onDeleteForAll() }
+                )
+            }
+            add(ApuAction(stringResource(R.string.group_delete_for_me), Icons.Filled.Delete, destructive = true) { onDeleteForMe() })
+        }
+        // Задача 83: наша короткая ссылка в тексте - тап по фото ведёт к
+        // источнику в APU, а не в полноэкранный просмотр.
+        val photoSourceCode = remember(message.content) {
+            com.vladimir.messenger.data.link.ShortLinks.codeOf(message.content)
+        }
+        val jumpScope = rememberCoroutineScope()
+        val photoSourceClick: (() -> Unit)? = photoSourceCode?.let { code ->
+            { jumpScope.launch { com.vladimir.messenger.data.link.ShortShare.openSourceByCode(context, code) } }
+        }
         ApuBubbleCard(
             modifier = bubbleModifier
                 .widthIn(max = 340.dp)
@@ -2385,7 +2453,7 @@ private fun MessageBubble(
                                 .fillMaxWidth()
                                 .edgeToEdgeInBubble(8.dp)
                                 .photoBubbleSize(attachedBitmap) // задача 77: по пропорциям снимка
-                                .clickable { showFullImage = true },
+                                .clickable { if (photoSourceClick != null) photoSourceClick.invoke() else showFullImage = true },
                         )
                         if (bodyText.isNotBlank()) {
                             Text(bodyText, modifier = Modifier.padding(top = 6.dp))
@@ -2435,51 +2503,9 @@ private fun MessageBubble(
                         onLongPress = { showMenu = true },
                         // Раунд 211: в точках карточки - весь функционал
                         // сообщения, как у текстовых пузырей.
-                        messageActions = buildList {
-                            add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
-                            // р250: ответ - и в меню карточки файла (точки
-                            // на вложении ведут в то же меню, что и пузырь).
-                            add(ApuAction(stringResource(R.string.group_reply), Icons.AutoMirrored.Filled.Reply) { onReply() })
-                            add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
-                            add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
-                            // Раунд 212 (аудит: в личке «Копировать всё» есть,
-                            // тут не было) - текст сообщения в буфер обмена.
-                            add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) {
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                    as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(
-                                    android.content.ClipData.newPlainText(context.getString(R.string.group_message_placeholder), message.content)
-                                )
-                                Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-                            })
-                            if (!message.isFromMe) {
-                                add(ApuAction(stringResource(R.string.channel_profile_reputation), Icons.Filled.Person) { onOpenAuthorProfile() })
-                            }
-                            add(
-                                ApuAction(
-                                    if (isSelected) stringResource(R.string.channel_deselect) else stringResource(R.string.channel_select_many),
-                                    Icons.Filled.CheckCircle,
-                                ) { onToggleSelect() }
-                            )
-                            if (canPin) {
-                                add(
-                                    ApuAction(
-                                        if (message.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin),
-                                        Icons.Filled.PushPin,
-                                    ) { onTogglePin() }
-                                )
-                            }
-                            if (canModerate || message.isFromMe) {
-                                add(
-                                    ApuAction(
-                                        if (canModerate && !message.isFromMe) stringResource(R.string.channel_delete_moderate) else stringResource(R.string.channel_delete_ellipsis),
-                                        Icons.Filled.Delete,
-                                        destructive = true,
-                                    ) { onDeleteForAll() }
-                                )
-                            }
-                            add(ApuAction(stringResource(R.string.group_delete_for_me), Icons.Filled.Delete, destructive = true) { onDeleteForMe() })
-                        },
+                        messageActions = bubbleActions,
+                        prependFileActions = false,
+                        onPreviewClick = photoSourceClick,
                     )
                 }
                 // р250: опрос под текстом сообщения; вопрос уже стоит в тексте.
@@ -2511,61 +2537,7 @@ private fun MessageBubble(
         ApuActionsMenu(
             expanded = showMenu,
             onDismiss = { showMenu = false },
-            actions = buildList {
-                add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
-                // р250: ответ - первым пунктом, как в привычных мессенджерах.
-                add(ApuAction(stringResource(R.string.group_reply), Icons.AutoMirrored.Filled.Reply) { onReply() })
-                fileCard?.onSave?.let { save ->
-                    add(ApuAction(stringResource(R.string.ft_save_folder), Icons.Filled.Save) { save() })
-                }
-                add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
-                add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
-                // Раунд 212: копирование - как в личном чате («Копировать всё»).
-                add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) {
-                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                        as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(
-                        android.content.ClipData.newPlainText(context.getString(R.string.group_message_placeholder), message.content)
-                    )
-                    Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-                })
-                if (!message.isFromMe) {
-                    add(ApuAction(stringResource(R.string.channel_profile_reputation), Icons.Filled.Person) { onOpenAuthorProfile() })
-                }
-                add(
-                    ApuAction(
-                        if (isSelected) stringResource(R.string.channel_deselect) else stringResource(R.string.channel_select_many),
-                        Icons.Filled.CheckCircle,
-                    ) { onToggleSelect() }
-                )
-                // Закреп и из меню - на случай, если кнопка
-                // справа не поместилась или её не заметили.
-                if (canPin) {
-                    add(
-                        ApuAction(
-                            if (message.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin),
-                            Icons.Filled.PushPin,
-                        ) { onTogglePin() }
-                    )
-                }
-                // Правка своего сообщения - автору; текст увидят все.
-                if (message.isFromMe && message.content.isNotBlank() &&
-                    !message.content.startsWith("APU")
-                ) {
-                    add(ApuAction(stringResource(R.string.chat_edit_message), Icons.Filled.Edit) { onEdit() })
-                }
-                // Удаление и модерация: доступно автору, администраторам и владельцу.
-                if (canModerate || message.isFromMe) {
-                    add(
-                        ApuAction(
-                            if (canModerate && !message.isFromMe) stringResource(R.string.channel_delete_moderate) else stringResource(R.string.channel_delete_ellipsis),
-                            Icons.Filled.Delete,
-                            destructive = true,
-                        ) { onDeleteForAll() }
-                    )
-                }
-                add(ApuAction(stringResource(R.string.group_delete_for_me), Icons.Filled.Delete, destructive = true) { onDeleteForMe() })
-            },
+            actions = bubbleActions,
         )
         if (showReactions) {
             val mine = reactions.filter { it.mine }.map { it.emoji }.toSet()
