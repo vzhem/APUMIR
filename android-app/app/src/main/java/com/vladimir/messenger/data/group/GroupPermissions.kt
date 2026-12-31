@@ -200,11 +200,13 @@ object GroupPermissions {
      */
     const val ADMIN_EXPLICIT_ZERO_MASK_FLAG = 1L shl 29
 
-    /** Accept known admin bits, legacy zero, or the exact explicit-zero marker. */
-    /** Задача 84: маска админа валидна, если не ставит биты выше ASSIGN_RANKS. */
+    /**
+     * Accept known admin bits, legacy zero, or the exact explicit-zero marker.
+     * Задача 84: маска админа валидна, если не ставит биты выше ASSIGN_RANKS.
+     */
     fun validatedAdminAuthorityMask(mask: Long): Long? = when {
         mask == ADMIN_EXPLICIT_ZERO_MASK_FLAG -> mask
-        (mask and ~Admin.ALL) == 0L -> mask
+        (mask and Admin.ALL.inv()) == 0L -> mask
         else -> null
     }
 
