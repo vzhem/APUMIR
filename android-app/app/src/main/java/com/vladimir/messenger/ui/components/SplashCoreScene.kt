@@ -92,6 +92,18 @@ internal fun SplashCoreScene(modifier: Modifier = Modifier) {
                         }
                     }
                 }
+                // Brushes and gradients depend only on the viewport, not on the frame:
+                // build them once per cache pass instead of on every animation frame.
+                val placeholderBrush = Brush.radialGradient(
+                    listOf(Color(0xFFFFE8AD), OrbitGold, Color(0xFF443014)),
+                    center = center - Offset(size.width * 0.045f, size.width * 0.045f),
+                    radius = size.width * 0.20f,
+                )
+                val feather = size.width * 0.05f
+                val featherLeft = Brush.horizontalGradient(listOf(SplashNavy, Color.Transparent), startX = 0f, endX = feather)
+                val featherRight = Brush.horizontalGradient(listOf(Color.Transparent, SplashNavy), startX = size.width - feather, endX = size.width)
+                val featherTop = Brush.verticalGradient(listOf(SplashNavy, Color.Transparent), startY = 0f, endY = feather)
+                val featherBottom = Brush.verticalGradient(listOf(Color.Transparent, SplashNavy), startY = size.height - feather, endY = size.height)
                 onDrawWithContent {
                     drawContent()
                     if (art != null) {
@@ -105,11 +117,7 @@ internal fun SplashCoreScene(modifier: Modifier = Modifier) {
                     } else {
                         // A crisp local placeholder while the bitmap decodes; never a spinner.
                         drawCircle(
-                            brush = Brush.radialGradient(
-                                listOf(Color(0xFFFFE8AD), OrbitGold, Color(0xFF443014)),
-                                center = center - Offset(size.width * 0.045f, size.width * 0.045f),
-                                radius = size.width * 0.20f,
-                            ),
+                            brush = placeholderBrush,
                             radius = size.width * 0.13f,
                             center = center,
                         )
@@ -148,11 +156,10 @@ internal fun SplashCoreScene(modifier: Modifier = Modifier) {
                         }
                     }
                     // Blend the square art into the full-screen navy; no icon frame or hard edge.
-                    val feather = size.width * 0.05f
-                    drawRect(Brush.horizontalGradient(listOf(SplashNavy, Color.Transparent), startX = 0f, endX = feather))
-                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, SplashNavy), startX = size.width - feather, endX = size.width))
-                    drawRect(Brush.verticalGradient(listOf(SplashNavy, Color.Transparent), startY = 0f, endY = feather))
-                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, SplashNavy), startY = size.height - feather, endY = size.height))
+                    drawRect(featherLeft)
+                    drawRect(featherRight)
+                    drawRect(featherTop)
+                    drawRect(featherBottom)
                 }
             },
     ) {
