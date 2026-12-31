@@ -109,6 +109,7 @@ class GroupRepository(
     /** Фоновые рассылки каталога/@имени/аватара: живёт свой scope, экран не ждёт раздачи каталога (десятки секунд на слабой сети). */
     private val backgroundScope: CoroutineScope =
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val manifestDao: PostManifestDao? = null,
     private val signerDao: PostSignerDao? = null,
     /** Подписать манифест моим ключом личности; null - подпись недоступна. */
     private val signManifest: (PostManifest) -> PostManifest? = { null },

@@ -12,7 +12,8 @@ import com.vladimir.messenger.data.local.dao.GroupDao
  * ASSIGN_RANKS для рангов и MANAGE_TOPICS для доступа тем). Ранг владельца
  * неизменен: кадр про владельца игнорируется.
  */
-internal class GroupRankIngress(
+// Public because GroupRouter's constructor (also public, used by DI) carries it.
+class GroupRankIngress(
     private val groupDao: GroupDao,
     private val meProvider: suspend () -> String?,
 ) {
