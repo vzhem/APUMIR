@@ -71,6 +71,7 @@ object AppModule {
                 AppDatabase.MIGRATION_40_41,
                 AppDatabase.MIGRATION_41_42,
                 AppDatabase.MIGRATION_42_43,
+                AppDatabase.MIGRATION_43_44,
             )
             // Никакого fallbackToDestructiveMigration(): он молча удаляет все
             // таблицы, если миграции не нашлось, — для мессенджера это тихая

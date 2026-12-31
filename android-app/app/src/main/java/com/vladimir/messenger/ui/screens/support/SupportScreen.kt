@@ -338,6 +338,10 @@ private fun SectionTitle(text: String) {
         text = text,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
+        // Заголовок лежит прямо на обоях, подложки нет: цвет обязан следовать
+        // теме. Без него прозрачный Scaffold даёт чёрный LocalContentColor,
+        // и на тёмной теме заголовок не виден (задача 70).
+        color = MaterialTheme.colorScheme.onSurface,
     )
 }
 

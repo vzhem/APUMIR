@@ -178,7 +178,9 @@ fun GroupsScreen(
     // и при возврате из созданного канала диалог всплывал снова, будто
     // предлагая создать ещё один.
     var createHandled by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(create) {
+    // Ключ — ещё и canCreate: он приходит из IO позже первого кадра, и с одним
+    // ключом эффект срабатывал на false один раз и диалог не открывался (задача 71).
+    LaunchedEffect(create, uiState.canCreate) {
         if (!createHandled && !create.isNullOrBlank() && uiState.canCreate) {
             createHandled = true
             createAsChannel = create == "channel"

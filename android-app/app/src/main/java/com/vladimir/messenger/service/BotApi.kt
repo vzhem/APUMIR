@@ -35,6 +35,8 @@ class BotApi @Inject constructor(
         private const val HTTP_TIMEOUT = 15000
         /** Короткие ссылки ждут человека у кнопки «Поделиться»: ждём меньше. */
         private const val SHORT_LINK_TIMEOUT = 5000
+        /** Задача 81: явный шаринг пользователем - ждём сервис дольше обычного. */
+        private const val SHARE_LINK_TIMEOUT = 12000
         const val BOT_USERNAME = "p2p_messenger_relay_bot"
     }
 
@@ -321,11 +323,19 @@ class BotApi @Inject constructor(
      * @return код (обычно 10 знаков) либо null, если сервис недоступен или
      *         отказал (ссылка не того вида).
      */
-    suspend fun shortenLink(target: String): String? = withContext(Dispatchers.IO) {
+    suspend fun shortenLink(target: String, forceExternal: Boolean = false): String? = withContext(Dispatchers.IO) {
         try {
             val body = JSONObject().apply { put("target", target) }
-            val response = postJson("$REGISTRY_URL/short", body.toString(), SHORT_LINK_TIMEOUT)
-                ?: return@withContext null
+            // Задача 81: явный шаринг идёт мимо гейта транспорта ядра - иначе
+            // postJson сам завернёт запрос (двойная проверка: в LinkShortener
+            // форсировали, а здесь запрос умирал). Плюс запас по таймауту и
+            // одна повторная попытка при сетевом сбое.
+            val timeout = if (forceExternal) SHARE_LINK_TIMEOUT else SHORT_LINK_TIMEOUT
+            var response = postJson("$REGISTRY_URL/short", body.toString(), timeout, forceExternal)
+            if (response == null && forceExternal) {
+                response = postJson("$REGISTRY_URL/short", body.toString(), timeout, forceExternal)
+            }
+            response ?: return@withContext null
             JSONObject(response).optString("code", "").takeIf { it.isNotBlank() }
         } catch (e: Exception) {
             Log.e(TAG, "Shorten failed", e)
@@ -350,8 +360,10 @@ class BotApi @Inject constructor(
         }
     }
 
-    private fun postJson(url: String, body: String, timeoutMs: Int = HTTP_TIMEOUT): String? {
-        if (!RustBridge.externalTransportAllowed()) return null
+    private fun postJson(url: String, body: String, timeoutMs: Int = HTTP_TIMEOUT, forceExternal: Boolean = false): String? {
+        // forceExternal - только явное действие пользователя (поделиться):
+        // сам HTTPS-запрос ядру не нужен, а гейт мог молча завернуть шаринг.
+        if (!forceExternal && !RustBridge.externalTransportAllowed()) return null
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             setRequestProperty("Content-Type", "application/json")

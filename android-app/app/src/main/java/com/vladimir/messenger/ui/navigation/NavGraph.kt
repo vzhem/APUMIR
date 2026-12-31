@@ -68,6 +68,7 @@ import com.vladimir.messenger.data.group.GroupInviteLinks
 import com.vladimir.messenger.util.InviteLinkParser
 import com.vladimir.messenger.data.link.LinkShortenerEntryPoint
 import com.vladimir.messenger.data.link.ShortLinks
+import com.vladimir.messenger.data.link.ApuOpenLinks
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -98,15 +99,14 @@ sealed class Screen(val route: String) {
 
     // Р”РµС‚Р°Р»СЊРЅС‹Р№ СЌРєСЂР°РЅ С‡Р°С‚Р°
     // {chatId} Рё {contactName} вЂ” РїР°СЂР°РјРµС‚СЂС‹ РјР°СЂС€СЂСѓС‚Р°
-    data object ChatDetail : Screen("chat/{chatId}?contactName={contactName}&contactId={contactId}") {
+    data object ChatDetail : Screen("chat/{chatId}?contactName={contactName}&contactId={contactId}&targetMsg={targetMsg}") {
         // Кодируем ВСЕ три части, а не только имя. Контакт, добавленный из
         // вставленного целиком сообщения, получал в идентификатор перенос
         // строки и «?» - маршрут разваливался, и приложение падало при
         // открытии такого чата.
-        fun createRoute(chatId: String, contactName: String, contactId: String) =
-            "chat/${java.net.URLEncoder.encode(chatId, "UTF-8")}" +
-                "?contactName=${java.net.URLEncoder.encode(contactName, "UTF-8")}" +
-                "&contactId=${java.net.URLEncoder.encode(contactId, "UTF-8")}"
+        fun createRoute(chatId: String, contactName: String, contactId: String, targetMsg: String? = null): String =
+            "chat/${java.net.URLEncoder.encode(chatId, "UTF-8")}?contactName=${java.net.URLEncoder.encode(contactName, "UTF-8")}&contactId=${java.net.URLEncoder.encode(contactId, "UTF-8")}" +
+                if (targetMsg.isNullOrBlank()) "" else "&targetMsg=${java.net.URLEncoder.encode(targetMsg, "UTF-8")}"
     }
 
     // Р”РѕР±Р°РІР»РµРЅРёРµ РєРѕРЅС‚Р°РєС‚Р°
@@ -202,7 +202,7 @@ sealed class Screen(val route: String) {
             "groups?create=" + java.net.URLEncoder.encode(create, "UTF-8")
     }
 
-    data object GroupChat : Screen("group_chat/{groupId}?topicId={topicId}") {
+    data object GroupChat : Screen("group_chat/{groupId}?topicId={topicId}&msgId={msgId}") {
         fun createRoute(groupId: String): String =
             "group_chat/" + java.net.URLEncoder.encode(groupId, "UTF-8")
 
@@ -213,12 +213,18 @@ sealed class Screen(val route: String) {
         fun createTopicRoute(groupId: String, topicId: String): String =
             "group_chat/" + java.net.URLEncoder.encode(groupId, "UTF-8") +
                 "?topicId=" + java.net.URLEncoder.encode(topicId, "UTF-8")
+
+        fun createOpenRoute(groupId: String, topicId: String?, msgId: String?): String =
+            "group_chat/" + java.net.URLEncoder.encode(groupId, "UTF-8") + listOfNotNull(topicId?.takeIf { it.isNotBlank() }?.let { "topicId=" + java.net.URLEncoder.encode(it, "UTF-8") }, msgId?.takeIf { it.isNotBlank() }?.let { "msgId=" + java.net.URLEncoder.encode(it, "UTF-8") }).joinToString("&", prefix = if (topicId.isNullOrBlank() && msgId.isNullOrBlank()) "" else "?")
     }
 
     // Лента канала: посты и комментарии под ними
-    data object Channel : Screen("channel/{channelId}") {
+    data object Channel : Screen("channel/{channelId}?postId={postId}") {
         fun createRoute(channelId: String): String =
             "channel/" + java.net.URLEncoder.encode(channelId, "UTF-8")
+
+        fun createPostRoute(channelId: String, postId: String?): String =
+            "channel/" + java.net.URLEncoder.encode(channelId, "UTF-8") + if (postId.isNullOrBlank()) "" else "?postId=" + java.net.URLEncoder.encode(postId, "UTF-8")
     }
 
     data object GroupAdmin : Screen("group_admin/{groupId}") {
@@ -279,6 +285,7 @@ fun MessengerNavGraph(
      */
     pendingChatLink: Pair<String, String?>? = null,
     onChatLinkConsumed: () -> Unit = {},
+    pendingOpenLink: ApuOpenLinks.Target? = null, onOpenLinkConsumed: () -> Unit = {}, // задача 78
     /** Тап по напоминанию «Поддержать APU»: открыть экран поддержки. */
     pendingOpenSupport: Boolean = false,
     onSupportLinkConsumed: () -> Unit = {},
@@ -367,11 +374,21 @@ fun MessengerNavGraph(
         }
     }
 
+    // Задача 78: ссылка «открыть место в APU» ведёт точно в место, откуда её расшарили наружу.
+    LaunchedEffect(pendingOpenLink) {
+        val target = pendingOpenLink ?: return@LaunchedEffect
+        val route = when (target.kind) { "chat" -> Screen.ChatDetail.createRoute(target.id, "", target.id, target.messageId); "group" -> Screen.GroupChat.createOpenRoute(target.id, target.topicId, target.messageId); else -> Screen.Channel.createPostRoute(target.id, target.messageId) }
+        navController.navigate(route) { launchSingleTop = true }
+        onOpenLinkConsumed()
+    }
+
     // Раунд 202 (владелец: «при переходе мелькает белая полоса»): под
     // переходами экранов просвечивал ДЕФОЛТНЫЙ белый фон окна. Обои APU
     // под NavHost - постоянная подложка: на каком бы кадре слайда ни
     // остановилась анимация, снизу всегда свой фон, а не белый.
     val cameoRoute = currentBackStack?.destination?.route
+    // Второе объявление обновления после скачивания (задача 69): окно «можно обновить» над NavHost.
+    UpdateReadyPrompt()
     PetCompanionOverlay(
         // The dedicated Pet screen already hosts its own walk-and-return showcase.
         visible = cameoRoute != null && cameoRoute != Screen.Pet.route,
@@ -537,7 +554,8 @@ fun MessengerNavGraph(
                     type = NavType.StringType
                     nullable = true
                     defaultValue = ""
-                }
+                },
+                navArgument("targetMsg") { type = NavType.StringType; nullable = true; defaultValue = null }
             )
         ) { backStackEntry ->
             val chatId = backStackEntry.arguments?.getString("chatId") ?: return@composable
@@ -550,6 +568,7 @@ fun MessengerNavGraph(
                 chatId      = chatId,
                 contactId   = contactId,
                 contactName = contactName,
+                targetMsgId = backStackEntry.arguments?.getString("targetMsg"),
                 onBackClick = { navController.popBackStack() },
                 onRenameClick = { cId, cName ->
                     navController.navigate(Screen.RenameContact.createRoute(cId, cName))
@@ -781,6 +800,13 @@ fun MessengerNavGraph(
             RankBenefitsScreen(
                 onBackClick = { navController.popBackStack() },
                 onOpenPet = { navController.navigate(Screen.Pet.route) },
+                // Полная карточка приглашённого друга (задача 67): чат и добавление в контакты.
+                onOpenPeerChat = { chatId, contactName, contactId ->
+                    navController.navigate(Screen.ChatDetail.createRoute(chatId, contactName, contactId))
+                },
+                onAddPeerContact = { peerId, peerName ->
+                    navController.navigate(Screen.AddContact.createPeerRoute(peerId, peerName))
+                },
             )
         }
         composable(route = Screen.Pet.route) {
@@ -988,9 +1014,11 @@ fun MessengerNavGraph(
                     nullable = true
                     defaultValue = null
                 },
+                navArgument("msgId") { type = NavType.StringType; nullable = true; defaultValue = null },
             ),
-        ) {
+        ) { backStackEntry ->
             GroupChatScreen(
+                msgId = backStackEntry.arguments?.getString("msgId"),
                 onOpenAdmin = { groupId ->
                     navController.navigate(Screen.GroupAdmin.createRoute(groupId))
                 },
@@ -1030,9 +1058,11 @@ fun MessengerNavGraph(
             route = Screen.Channel.route,
             arguments = listOf(
                 navArgument("channelId") { type = NavType.StringType },
+                navArgument("postId") { type = NavType.StringType; nullable = true; defaultValue = null },
             ),
-        ) {
+        ) { backStackEntry ->
             ChannelScreen(
+                postId = backStackEntry.arguments?.getString("postId"),
                 onOpenComments = { channelId, topicId ->
                     navController.navigate(Screen.GroupChat.createTopicRoute(channelId, topicId))
                 },

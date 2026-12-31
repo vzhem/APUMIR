@@ -936,16 +936,19 @@ class GroupFileSwarm @Inject constructor(
         val keepForever = com.vladimir.messenger.data.file.FileRetentionSettings.keepCompletedForever(appContext)
         val savedIds = runCatching { transferDao.getSavedLinkedTransferIds().toHashSet() }.getOrDefault(emptySet())
         var removed = 0
+        val authoredKeys = HashSet<String>()
         for (entry in store.entries()) {
             if (entry.groupId !in known) continue
             val rows = transferDao.getForFile(entry.groupId, entry.sha256)
-            val alive = if (keepForever) rows.isNotEmpty() else rows.any { it.expiresAtMs > now || it.transferId in savedIds }
-            if (!alive && store.delete(entry.groupId, entry.sha256)) removed++
+            val rowsAlive = if (keepForever) rows.isNotEmpty() else rows.any { it.expiresAtMs > now || it.transferId in savedIds }
+            val authored = !rowsAlive && (myId()?.let { messageDao.countAuthoredWithSha(entry.groupId, it, "%${entry.sha256}%") } ?: 0) > 0 // задача 79: авторская копия живёт, пока живо её сообщение
+            if (authored) authoredKeys += entry.groupId + "/" + entry.sha256
+            if (!rowsAlive && !authored && store.delete(entry.groupId, entry.sha256)) removed++
         }
         // Возрастная страховка (неделя, как было): уходят копии групп, которых
         // на телефоне уже нет, и копии без строки передачи. В вечном режиме
         // возраст не аргумент — убираем только группы, которых больше нет.
-        val byAge = if (keepForever) store.sweepUnknownGroups(known) else store.sweep(now)
+        val byAge = if (keepForever) store.sweepUnknownGroups(known) else store.sweep(now, keepKeys = authoredKeys)
         if (removed > 0 || byAge > 0) {
             Log.i(TAG, "group copies swept: expired=$removed byAge=$byAge")
         }

@@ -76,7 +76,8 @@ jobs:
 
   ios-project-open:
     runs-on: macos-15-intel
-    timeout-minutes: 10
+    # Редкий раннер: на чистой очереди checkout не укладывался в 10 минут и джоб падал по таймауту.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Open project and list targets/schemes

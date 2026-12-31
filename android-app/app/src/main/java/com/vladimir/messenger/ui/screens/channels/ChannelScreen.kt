@@ -1,7 +1,10 @@
 package com.vladimir.messenger.ui.screens.channels
 
 import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
+import com.vladimir.messenger.ui.motion.JumpToItemOnce
 import com.vladimir.messenger.ui.components.ApuBackButton
+import com.vladimir.messenger.ui.components.photoBubbleSize
+import com.vladimir.messenger.data.link.ApuOpenLinks
 import com.vladimir.messenger.ui.components.ApuPremiumSpinner
 import androidx.compose.ui.res.stringResource
 import com.vladimir.messenger.R
@@ -12,9 +15,7 @@ import com.vladimir.messenger.data.textcolor.TextColorSettingsStore
 // =============================================================================
 // CHANNELSCREEN.KT - лента канала
 // =============================================================================
-// Посты пишут владелец и администраторы, под каждым постом - комментарии.
-// Канал живёт на тех же таблицах и той же доставке, что и группа: пост это
-// тема, первое сообщение темы это текст поста, остальные - комментарии.
+// Посты: владелец/админы + комментарии; канал живёт на таблицах и доставке группы (пост=тема).
 // =============================================================================
 
 import androidx.compose.ui.text.style.TextOverflow
@@ -144,6 +145,7 @@ fun ChannelScreen(
     onBackClick: () -> Unit,
     onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
     onAddContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
+    postId: String? = null,
     viewModel: ChannelViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -313,8 +315,7 @@ fun ChannelScreen(
                 },
                 navigationIcon = { ApuBackButton(onClick = onBackClick) },
                 actions = {
-                    // Админ-кабинет канала - тот же, что у группы: участники,
-                    // ссылки, заявки, статистика и разрешения.
+                    // Админ-кабинет канала - тот же, что у группы.
                     ApuHeaderButton(
                         icon = Icons.Default.Search,
                         contentDescription = stringResource(R.string.action_search),
@@ -432,6 +433,8 @@ fun ChannelScreen(
                         listState.scrollToItem(uiState.posts.lastIndex)
                     }
                 }
+                // Задача 78: глубокая ссылка сразу к посту.
+                JumpToItemOnce(postId, { uiState.posts.indexOfFirst { it.messageId == postId } }) { listState.scrollToItemWithMotion(it) }
                 // Раунд 246: закреп и лента - в Column. Раньше лента в
                 // fillMaxSize-Box рисовалась поверх плашки закрепов
                 // (владелец: «закреп провалился под ленту»).
@@ -693,7 +696,7 @@ fun ChannelScreen(
                                         authorCopyFor = { viewModel.authorCopyFor(it) },
                                         onDownload = { viewModel.requestFile(post) },
                                         onSave = { name, file -> viewModel.requestSaveFile(name, file) },
-                                        onShare = { f -> viewModel.shareFile(f, info.displayName, info.mediaType) },
+                                        onShare = { f -> viewModel.shareFile(f, info.displayName, info.mediaType, ApuOpenLinks.channel(uiState.channelId, post.messageId)) },
                                         servedCount = uiState.servedFiles[GroupFileMarker.key(uiState.channelId, info.sha256)] ?: 0,
                                         onFavorite = { viewModel.saveFileToFavorites(it) },
                                     )
@@ -902,6 +905,56 @@ private fun PostCard(
     // Копирование текста поста: удержание открывает меню действий (с пунктами
     // «Копировать текст», «Удалить и модерация…» и др.).
     var selectPostText by remember { mutableStateOf(false) }
+    // Задача 83: ОДИН список для меню поста и точек карточки файла.
+    val postActions = buildList {
+        add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
+        fileCard?.onSave?.let { save ->
+            add(ApuAction(stringResource(R.string.ft_save_folder), Icons.Filled.Save) { save() })
+        }
+        fileCard?.onShare?.let { share ->
+            add(ApuAction(stringResource(R.string.admin_share), Icons.Filled.Share) { share() })
+        }
+        fileCard?.onFavorite?.let { fav ->
+            add(ApuAction(stringResource(R.string.chat_file_to_saved), Icons.Filled.Star) { fav() })
+        }
+        add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
+        add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
+        add(ApuAction(stringResource(R.string.channel_share_ellipsis), Icons.Filled.Share) { onSharePost() })
+        add(ApuAction(if (post.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin), Icons.Filled.PushPin) { onTogglePin() })
+        if (post.title.isNotBlank() || post.text.isNotBlank()) {
+            add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) { selectPostText = true })
+        }
+        if (!isAuthorMe && post.authorId.isNotBlank()) {
+            add(ApuAction(stringResource(R.string.channel_profile_reputation), Icons.Filled.Person) { onOpenAuthorProfile() })
+        }
+        add(
+            ApuAction(
+                if (isSelected) stringResource(R.string.channel_deselect) else stringResource(R.string.channel_select_many),
+                Icons.Filled.CheckCircle,
+            ) { onToggleSelect() }
+        )
+        if (canEdit) {
+            add(ApuAction(stringResource(R.string.channel_edit_post), Icons.Filled.Edit) { onEdit() })
+        }
+        if (canModerate || canEdit) {
+            add(
+                ApuAction(
+                    if (canModerate && !isAuthorMe) stringResource(R.string.channel_delete_moderate) else stringResource(R.string.channel_delete_ellipsis),
+                    Icons.Filled.Delete,
+                    destructive = true,
+                ) { onDeletePost() }
+            )
+        }
+    }
+    // Задача 83: наша ссылка в тексте поста - тап по фото к источнику.
+    val postSourceCode = remember(post.text, post.title) {
+        com.vladimir.messenger.data.link.ShortLinks.codeOf(post.text + "\n" + post.title)
+    }
+    val postJumpScope = androidx.compose.runtime.rememberCoroutineScope()
+    val postContext = androidx.compose.ui.platform.LocalContext.current
+    val postPhotoClick: (() -> Unit)? = postSourceCode?.let { code ->
+        { postJumpScope.launch { com.vladimir.messenger.data.link.ShortShare.openSourceByCode(postContext, code) } }
+    }
     val time = remember(post.timeMs) {
         SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(post.timeMs))
     }
@@ -1010,42 +1063,7 @@ private fun PostCard(
                     ApuActionsMenu(
                         expanded = showPostMenu,
                         onDismiss = { showPostMenu = false },
-                        actions = buildList {
-                            // Раунд 212: пересылка поста внутрь APU - раньше
-                            // был только системный «Поделиться» наружу.
-                            add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
-                            fileCard?.onSave?.let { save ->
-                                add(ApuAction(stringResource(R.string.ft_save_folder), Icons.Filled.Save) { save() })
-                            }
-                            add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
-                            add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
-                            add(ApuAction(stringResource(R.string.channel_share_ellipsis), Icons.Filled.Share) { onSharePost() })
-                            add(ApuAction(if (post.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin), Icons.Filled.PushPin) { onTogglePin() })
-                            if (post.title.isNotBlank() || post.text.isNotBlank()) {
-                                add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) { selectPostText = true })
-                            }
-                            if (!isAuthorMe && post.authorId.isNotBlank()) {
-                                add(ApuAction(stringResource(R.string.channel_profile_reputation), Icons.Filled.Person) { onOpenAuthorProfile() })
-                            }
-                            add(
-                                ApuAction(
-                                    if (isSelected) stringResource(R.string.channel_deselect) else stringResource(R.string.channel_select_many),
-                                    Icons.Filled.CheckCircle,
-                                ) { onToggleSelect() }
-                            )
-                            if (canEdit) {
-                                add(ApuAction(stringResource(R.string.channel_edit_post), Icons.Filled.Edit) { onEdit() })
-                            }
-                            if (canModerate || canEdit) {
-                                add(
-                                    ApuAction(
-                                        if (canModerate && !isAuthorMe) stringResource(R.string.channel_delete_moderate) else stringResource(R.string.channel_delete_ellipsis),
-                                        Icons.Filled.Delete,
-                                        destructive = true,
-                                    ) { onDeletePost() }
-                                )
-                            }
-                        },
+                        actions = postActions,
                     )
                 }
             }
@@ -1089,19 +1107,9 @@ private fun PostCard(
                     state = fileCard,
                     isFromMe = fileCard.isFromMe,
                     edgeToEdgeInset = 12.dp,
-                    messageActions = buildList {
-                        add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
-                        add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
-                        add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
-                        add(ApuAction(stringResource(R.string.channel_share), Icons.Filled.Send) { onSharePost() })
-                        add(ApuAction(if (post.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin), Icons.Filled.PushPin) { onTogglePin() })
-                        if (post.title.isNotBlank() || post.text.isNotBlank()) {
-                            add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) { selectPostText = true })
-                        }
-                        if (canEdit) {
-                            add(ApuAction(stringResource(R.string.channel_edit_post), Icons.Filled.Edit) { onEdit() })
-                        }
-                    },
+                    messageActions = postActions,
+                    prependFileActions = false,
+                    onPreviewClick = postPhotoClick,
                 )
             }
             // р250: опрос под постом - там же, где карточка файла. Голосуют
@@ -1249,15 +1257,13 @@ private fun PostGallery(images: List<String>, pending: Int) {
             androidx.compose.foundation.Image(
                 bitmap = single.asImageBitmap(),
                 contentDescription = stringResource(R.string.channel_post_photo),
-                // Без contentScale картинка рисовалась в своих пикселях и
-                // висела крошечной посреди карточки: сжатие ужимает её до
-                // нескольких сотен точек по стороне. FillWidth растягивает
-                // на всю ширину поста, высота подстраивается сама.
-                contentScale = ContentScale.FillWidth,
+                // Задачи 76-77: Fit и ящик по пропорциям снимка — фото
+                // большое и видно целиком, как в Telegram.
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
                     .edgeToEdgeInBubble(12.dp)
-                    .heightIn(max = 320.dp)
+                    .photoBubbleSize(single) // задача 77: по пропорциям снимка
                     .padding(top = 8.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { viewerIndex = 0 },
@@ -1489,11 +1495,7 @@ private fun PostEditorDialog(
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                com.vladimir.messenger.ui.components.fileIconFor(stagedFile.mediaType),
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp),
-                            )
+                            com.vladimir.messenger.ui.components.StagedFileLeading(stagedFile)
                             Spacer(Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -138,6 +137,7 @@ data class FileCardState(
             } else {
                 null
             }
+            val shareableFile = localFile ?: thumb // задача 79: полный файл мог уйти по сроку — делиться/сохранять можно превью
             return FileCardState(
                 info = info,
                 transfer = transfer,
@@ -152,10 +152,10 @@ data class FileCardState(
                         GroupFileMarker.isSticker(info)
                 } ?: thumb,
                 onDownload = onDownload,
-                onSave = localFile?.let { file ->
+                onSave = shareableFile?.let { file ->
                     { onSave(info.displayName, file) }
                 },
-                onShare = localFile?.let { f -> { onShare(f) } },
+                onShare = shareableFile?.let { f -> { onShare(f) } },
                 onFavorite = if (complete && onFavorite != null) {
                     { onFavorite(transfer!!) }
                 } else {
@@ -188,6 +188,14 @@ fun GroupFileCard(
      * в точках должен быть весь функционал, как у текстовых пузырей.
      */
     messageActions: List<ApuAction> = emptyList(),
+    /**
+     * Задача 83: false - переданный список уже полный (включая файл,
+     * «Сохранить»/«Поделиться»): карточка не добавляет свои пункты сверху,
+     * чтобы меню точек было ровно тем же, что долгое нажатие на пузырь.
+     */
+    prependFileActions: Boolean = true,
+    /** Задача 83: тап по превью ведёт не в просмотр, а к источнику (null - просмотр). */
+    onPreviewClick: (() -> Unit)? = null,
 ) {
     val info = state.info
     val videoNote = remember(info.displayName) { com.vladimir.messenger.util.VideoNote.isVideoNote(info.displayName) }
@@ -277,17 +285,19 @@ fun GroupFileCard(
             previewPath != null
         ) {
             // Раунд 170: гифки/webp крутит Coil, webm-стикеры - покадрово.
+            // Задача 77: ящик по пропорциям кадра — большое и целиком.
+            val animAspect = remember(previewPath) { fileAspectRatio(java.io.File(previewPath)) }
             StickerAnimated(
                 file = java.io.File(previewPath),
                 contentDescription = info.displayName,
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.Fit, // задача 76: фото целиком в пузыре, без обрезки
                 modifier = Modifier
                     .fillMaxWidth()
                     .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
-                    .heightIn(max = 240.dp)
+                    .photoBubbleSize(animAspect) // задача 77: по пропорциям кадра
                     .then(if (stickerFloating) Modifier else Modifier.clip(RoundedCornerShape(8.dp)))
                     .combinedClickable(
-                        onClick = { showFull = true },
+                        onClick = { if (onPreviewClick != null) onPreviewClick.invoke() else showFull = true },
                         onLongClick = onLongPress,
                     ),
             )
@@ -296,14 +306,14 @@ fun GroupFileCard(
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = info.displayName,
-                contentScale = ContentScale.FillWidth,
+                contentScale = ContentScale.Fit, // задача 76: фото целиком в пузыре, без обрезки
                 modifier = Modifier
                     .fillMaxWidth()
                     .edgeToEdgeInBubble(edgeToEdgeInset + if (stickerFloating || mediaEdgeToEdge) 0.dp else 8.dp)
-                    .heightIn(max = 240.dp)
+                    .photoBubbleSize(bitmap) // задача 77: по пропорциям снимка
                     .clip(RoundedCornerShape(8.dp))
                     .combinedClickable(
-                        onClick = { showFull = true },
+                        onClick = { if (onPreviewClick != null) onPreviewClick.invoke() else showFull = true },
                         onLongClick = onLongPress,
                     ),
             )
@@ -417,21 +427,21 @@ fun GroupFileCard(
                         .widthIn(min = 210.dp, max = 320.dp),
                 ) {
                     val save = state.onSave
-                    if (save != null) {
+                    if (prependFileActions && save != null) {
                         ApuActionBubble(stringResource(R.string.ft_save_folder), Icons.Filled.Save) {
                             showActions = false
                             save()
                         }
                     }
                     val share = state.onShare
-                    if (share != null) {
+                    if (prependFileActions && share != null) {
                         ApuActionBubble(stringResource(R.string.admin_share), Icons.Filled.Share) {
                             showActions = false
                             share()
                         }
                     }
                     val favorite = state.onFavorite
-                    if (favorite != null) {
+                    if (prependFileActions && favorite != null) {
                         // Раунд 211: у карточки в сообществе теперь и действия
                         // сообщения; файловое различаем подписью, как в личке.
                         ApuActionBubble(stringResource(R.string.chat_file_to_saved), Icons.Filled.Star) {

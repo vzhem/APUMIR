@@ -125,6 +125,8 @@ interface GroupDao {
                 updateMemberRole(groupId, row.nodeId, GroupOwnership.FORMER_OWNER_ROLE, GroupPermissions.Admin.ALL)
             }
         }
+        // Задача 85: ранг текущего владельца - всегда 5.
+        if (getMember(groupId, ownerId) != null) updateMemberRank(groupId, ownerId, 5)
     }
 
     @Transaction
@@ -173,8 +175,9 @@ interface GroupDao {
             if (mask != null && entry.role !in setOf(GroupRole.ADMIN, GroupRole.MEMBER)) continue
             if (mask != null && !owner && !GroupAuthority.mayAssign(group.ownerId, actor, row, mask)) continue
             updated = when {
-                entry.nodeId == group.ownerId && row.role == GroupRole.OWNER -> updated
-                entry.nodeId == group.ownerId -> updated.copy(role = GroupRole.OWNER, permissions = GroupPermissions.Admin.ALL)
+                // Задача 85: владелец всегда с рангом 5, даже если строка только что создана снимком (дефолт новичка - 1).
+                entry.nodeId == group.ownerId && row.role == GroupRole.OWNER -> updated.copy(rank = 5)
+                entry.nodeId == group.ownerId -> updated.copy(role = GroupRole.OWNER, permissions = GroupPermissions.Admin.ALL, rank = 5)
                 (owner || mask != null) && entry.role == GroupRole.ADMIN -> updated.copy(
                     role = GroupRole.ADMIN,
                     permissions = when {
@@ -699,6 +702,10 @@ interface GroupDao {
     @Query("UPDATE group_members SET isBanned = :banned WHERE groupId = :groupId AND nodeId = :nodeId")
     suspend fun updateMemberBanned(groupId: String, nodeId: String, banned: Boolean)
 
+    // Задача 84: ранг участника 1..5.
+    @Query("UPDATE group_members SET `rank` = :rank WHERE groupId = :groupId AND nodeId = :nodeId")
+    suspend fun updateMemberRank(groupId: String, nodeId: String, rank: Int)
+
     // ── Темы ──────────────────────────────────────────────────────────────────
     @Query("SELECT * FROM group_topics WHERE groupId = :groupId ORDER BY lastMessageAtMs DESC, createdAtMs ASC")
     fun observeTopics(groupId: String): Flow<List<GroupTopicEntity>>
@@ -722,6 +729,10 @@ interface GroupDao {
     @Query("UPDATE group_topics SET iconEmoji = :emoji WHERE id = :topicId")
     suspend fun updateTopicIcon(topicId: String, emoji: String)
 
+    // Задача 84: минимум ранга и режим доступа темы.
+    @Query("UPDATE group_topics SET minRank = :minRank, accessMode = :accessMode WHERE id = :topicId")
+    suspend fun updateTopicGate(topicId: String, minRank: Int, accessMode: Int)
+
     @Query("UPDATE group_topics SET isClosed = :closed WHERE id = :topicId")
     suspend fun updateTopicClosed(topicId: String, closed: Boolean)
 
@@ -735,6 +746,23 @@ interface GroupDao {
         "unreadCount = MIN(unreadCount, MAX(0, messageCount - 1)), " +
         "lastMessagePreview = :preview, lastMessageAtMs = :atMs WHERE id = :topicId")
     suspend fun refreshDeferredTopicAfterDelete(topicId: String, preview: String, atMs: Long)
+
+    /** Задача 79: пересчёт счётчика темы по видимым строкам (после удалений). */
+    @Query(
+        "UPDATE group_topics SET messageCount = :count, " +
+            "unreadCount = MIN(unreadCount, :count), lastMessagePreview = :preview, lastMessageAtMs = :atMs " +
+            "WHERE id = :topicId"
+    )
+    suspend fun updateTopicCounter(topicId: String, count: Int, preview: String, atMs: Long)
+
+    /** Задача 79: разовый ремонт счётчиков тем (старые удаления их не уменьшали). Только число. */
+    @Query(
+        "UPDATE group_topics SET messageCount = (SELECT COUNT(*) FROM messages m " +
+            "WHERE m.chatId = group_topics.groupId AND m.topicId = group_topics.id AND m.content NOT LIKE :partPattern) " +
+            "WHERE messageCount <> (SELECT COUNT(*) FROM messages m " +
+            "WHERE m.chatId = group_topics.groupId AND m.topicId = group_topics.id AND m.content NOT LIKE :partPattern)"
+    )
+    suspend fun repairTopicMessageCounts(partPattern: String)
 
     @Query("UPDATE group_topics SET unreadCount = unreadCount + 1 WHERE id = :topicId")
     suspend fun incrementTopicUnread(topicId: String)

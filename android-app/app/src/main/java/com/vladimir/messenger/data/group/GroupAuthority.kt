@@ -42,6 +42,13 @@ object GroupAuthority {
         groupOwnerId, actorId, actorRole, adminMask, capability, isBanned,
     )
 
+    /** Задача 84: выдача рангов — владелец всегда, админ только с ASSIGN_RANKS. */
+    fun canAssignRanks(
+        groupOwnerId: String, actorId: String?, actorRole: String?, adminMask: Long, isBanned: Boolean,
+    ): Boolean = hasAdminCapability(
+        groupOwnerId, actorId, actorRole, adminMask, GroupPermissions.Admin.ASSIGN_RANKS, isBanned,
+    )
+
     fun canManageTopics(
         groupOwnerId: String, actorId: String?, actorRole: String?, adminMask: Long, isBanned: Boolean,
     ): Boolean = hasAdminCapability(

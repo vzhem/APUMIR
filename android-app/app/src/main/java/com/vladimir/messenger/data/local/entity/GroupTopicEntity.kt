@@ -38,4 +38,8 @@ data class GroupTopicEntity(
     val isClosed: Boolean = false,
     /** Служебная тема «General», создаётся вместе с группой. */
     val isGeneral: Boolean = false,
+    /** Задача 84: минимальный ранг для входа в тему (1 - все). */
+    val minRank: Int = 1,
+    /** Задача 84: что видит участник ниже minRank: TopicAccess.HIDDEN/LOCKED/READONLY. */
+    val accessMode: Int = 1,
 )

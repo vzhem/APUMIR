@@ -493,6 +493,8 @@ internal fun ChatListHeaderMenu(
                 contentDescription = stringResource(R.string.chat_more),
                 size = 38.dp,
                 corner = 12.dp,
+                // Глянец приглушён, как у QR рядом (задача 62).
+                gloss = 0.35f,
             )
         }
         ApuActionsMenu(

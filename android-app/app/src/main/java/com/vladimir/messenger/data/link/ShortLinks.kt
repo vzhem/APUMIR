@@ -30,6 +30,8 @@ object ShortLinks {
     private const val GROUP_PREFIX = "p2pmessenger://group?"
     private const val CONTACT_PREFIX = "p2pmessenger://add?"
     private const val APU_CONTACT_PREFIX = "apu://a/"
+    // Задача 78: «открыть место в APU» (чат/тема/пост из расшаренного сообщения).
+    private const val OPEN_PREFIX = "p2pmessenger://open?"
 
     private val CODE = Regex("^[A-Za-z0-9]{6,32}$")
 
@@ -95,7 +97,8 @@ object ShortLinks {
         val lower = text.lowercase()
         return lower.startsWith(GROUP_PREFIX) ||
             lower.startsWith(CONTACT_PREFIX) ||
-            lower.startsWith(APU_CONTACT_PREFIX)
+            lower.startsWith(APU_CONTACT_PREFIX) ||
+            lower.startsWith(OPEN_PREFIX)
     }
 
     private const val MAX_TARGET_CHARS = 1024

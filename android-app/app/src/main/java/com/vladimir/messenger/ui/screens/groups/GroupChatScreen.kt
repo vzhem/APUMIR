@@ -1,6 +1,7 @@
 package com.vladimir.messenger.ui.screens.groups
 import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
 import com.vladimir.messenger.ui.components.ApuBackButton
+import com.vladimir.messenger.ui.components.photoBubbleSize
 
 // Группа: горизонтальные темы под шапкой, переписка на всю ширину.
 
@@ -156,6 +157,7 @@ import com.vladimir.messenger.ui.components.edgeToEdgeInBubble
 import com.vladimir.messenger.ui.components.GroupQrInviteDialog
 import com.vladimir.messenger.ui.components.GroupInviteRecipientsDialog
 import com.vladimir.messenger.ui.components.InviteAttachDialog
+import com.vladimir.messenger.ui.components.StagedFileLeading
 import com.vladimir.messenger.ui.components.fileIconFor
 import com.vladimir.messenger.ui.components.ImagePreview
 import com.vladimir.messenger.ui.components.TopicEmojiCatalog
@@ -165,6 +167,7 @@ import com.vladimir.messenger.ui.components.topicIconName
 import com.vladimir.messenger.ui.components.TopicIconView
 import com.vladimir.messenger.util.ImageLinkDetector
 import com.vladimir.messenger.util.AppShare
+import com.vladimir.messenger.data.link.ApuOpenLinks
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -195,6 +198,7 @@ fun GroupChatScreen(
     onJoinByLink: (link: String) -> Unit = {},
     /** Добавить собеседника из состава группы в контакты. */
     onAddContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
+    msgId: String? = null,
     viewModel: GroupChatViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle(); var wallpaperPulse by remember(uiState.groupId) { mutableStateOf(0) }
@@ -226,7 +230,10 @@ fun GroupChatScreen(
     var showCreatePoll by remember { mutableStateOf(false) }
     // Раунд 260: тап по значку темы в шапке открывает её редактирование.
     var showMembers by remember { mutableStateOf(false) }
-    var showEditTopic by remember { mutableStateOf(false) }
+    var topicToEdit by remember { mutableStateOf<TopicSummary?>(null) } // задача 73: тема из меню списка/шапки
+    var topicToDelete by remember { mutableStateOf<TopicSummary?>(null) }
+    var topicGateTarget by remember { mutableStateOf<TopicSummary?>(null) } // задача 84: доступ по рангу
+    var rankTarget by remember { mutableStateOf<com.vladimir.messenger.data.group.MemberSummary?>(null) }
     // «Три точки» шапки: уведомления и все способы пригласить в группу/канал.
     var showTopMenu by remember { mutableStateOf(false) }
     var showNotificationMuteDialog by remember { mutableStateOf(false) }
@@ -560,12 +567,7 @@ fun GroupChatScreen(
             },
         )
     }
-    // В КАНАЛЕ список тем не показываем. Пост и комментарии к нему устроены
-    // как тема внутри, но человеку это знать незачем: он открыл комментарии к
-    // конкретному посту и должен видеть обычную переписку, а «Назад» обязано
-    // вернуть его к ленте постов. Раньше здесь всплывал список «тем» -
-    // одинаковые пузыри-оболочки постов, и выйти к ленте можно было только
-    // вторым нажатием.
+    // В КАНАЛЕ список тем не показываем: комментарии к посту — как тема внутри.
     val hasTopics = !isChannel &&
         uiState.group?.topicsEnabled == true &&
         uiState.topics.isNotEmpty()
@@ -575,6 +577,10 @@ fun GroupChatScreen(
     )
     TopicFeedVisibilityReporter(viewModel, showTopicsList, uiState.selectedTopicId)
     val selectedTopic = uiState.topics.firstOrNull { it.id == uiState.selectedTopicId }
+    val topicReadOnly = selectedTopic != null && selectedTopic.minRank > uiState.myRank &&
+        selectedTopic.accessMode == com.vladimir.messenger.data.group.TopicAccess.READONLY
+    val topicLockedNotice = selectedTopic != null && selectedTopic.minRank > uiState.myRank &&
+        selectedTopic.accessMode == com.vladimir.messenger.data.group.TopicAccess.LOCKED
     val selectedTopicName = selectedTopic?.name
     // Внутри темы группы наверху крупно - сама тема (значок и имя), а
     // название группы уходит в подзаголовок: раньше имя темы шло мелким
@@ -596,12 +602,7 @@ fun GroupChatScreen(
         else -> uiState.group?.title ?: stringResource(R.string.contacts_group)
     }
     val notificationsMuted = muteUntilMs > System.currentTimeMillis()
-    // Системный жест «Назад» (смахивание от края экрана, в т.ч. справа
-    // налево) и кнопка «Назад» телефона. Без этого перехватчика Android
-    // закрывал весь экран группы, и из темы человек попадал сразу в список
-    // групп, минуя список тем (владелец, 2026-09-15). Внутри темы - к списку
-    // тем; в списке тем и в группе без тем перехватчик выключен, и жест, как
-    // и прежде, закрывает экран.
+    // Жест/кнопка «Назад»: внутри темы - к списку тем; без перехватчика Android закрывал весь экран группы (2026-09-15).
     BackHandler(enabled = hasTopics && showFeed) { showFeed = false }
     // Подложка на весь экран, в том числе под верхней панелью.
             val shownMessages = remember(uiState.messages, searchQuery, textColorRevision) {
@@ -672,6 +673,9 @@ fun GroupChatScreen(
                 }
                 feedScope.launch { feedListState.scrollToItemWithMotion(index) }
             }
+            // Задача 78: глубокая ссылка сразу к сообщению (тема уже выбрана).
+            var deepJumpDone by remember(msgId) { mutableStateOf(false) }
+            LaunchedEffect(msgId, shownMessages.size) { val t = msgId; if (t != null && !deepJumpDone && shownMessages.isNotEmpty()) { scrollToMessage(t); deepJumpDone = true } }
     // Владелец 2026-11-18: низ экрана выглядел срезанным - поле ввода и
     // золотая «Отправить» уходили под системную панель, а лента держала
     // мёртвые 200dp запаса «на глаз». Теперь оверлей ввода сам сообщает свою
@@ -744,7 +748,7 @@ fun GroupChatScreen(
                     // Название группы всегда открывает список; доступ проверяется в окне.
                     // Шестерёнка по-прежнему открывает настройки.
                     val openHeader: (() -> Unit)? = when {
-                        topicHeader && selectedTopic != null && uiState.canManageTopics -> ({ showEditTopic = true })
+                        topicHeader && selectedTopic != null && uiState.canManageTopics -> ({ topicToEdit = selectedTopic })
                         !topicHeader -> ({ showMembers = true })
                         else -> null
                     }
@@ -852,8 +856,13 @@ fun GroupChatScreen(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (hasTopics) {
+                    // Задача 84: скрытые темы (HIDDEN ниже ранга) в ленту не попадают; закрытые - с замком.
+                    val tabTopics = uiState.topics.filter { topic ->
+                        topic.minRank <= 1 || topic.minRank <= uiState.myRank ||
+                            topic.accessMode != com.vladimir.messenger.data.group.TopicAccess.HIDDEN
+                    }
                     TopicTabs(
-                        topics = uiState.topics,
+                        topics = tabTopics,
                         currentTopicId = if (showTopicsList) null else uiState.selectedTopicId,
                         onTopicClick = {
                             viewModel.selectTopic(it)
@@ -905,10 +914,25 @@ fun GroupChatScreen(
                             )
                         }
                     }
-                    items(uiState.topics, key = { it.id }) { topic ->
-                        TopicBubble(topic = topic) {
-                            viewModel.selectTopic(topic.id)
-                            showFeed = true
+                    val myRank = uiState.myRank
+                    val visibleTopics = uiState.topics.filter { topic ->
+                        topic.minRank <= 1 || topic.minRank <= myRank ||
+                            topic.accessMode != com.vladimir.messenger.data.group.TopicAccess.HIDDEN
+                    }
+                    items(visibleTopics, key = { it.id }) { topic ->
+                        val rankLocked = topic.minRank > myRank && topic.accessMode == com.vladimir.messenger.data.group.TopicAccess.LOCKED
+                        TopicBubble(
+                            topic = topic,
+                            onEdit = if (uiState.canManageTopics) ({ topicToEdit = topic }) else null,
+                            onToggleClosed = if (uiState.canManageTopics) ({ viewModel.setTopicClosed(topic.id, !topic.isClosed) }) else null,
+                            onOpenGate = if (uiState.canManageTopics) ({ topicGateTarget = topic }) else null,
+                            onDelete = if (uiState.canManageTopics) ({ topicToDelete = topic }) else null,
+                            rankLocked = rankLocked,
+                        ) {
+                            if (!rankLocked) {
+                                viewModel.selectTopic(topic.id)
+                                showFeed = true
+                            }
                         }
                     }
                     if (uiState.canManageTopics) {
@@ -1040,14 +1064,7 @@ fun GroupChatScreen(
             }
             com.vladimir.messenger.ui.components.ChatFeedWithStickyDate(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp), feedListState, remember(shownMessages) { shownMessages.map { com.vladimir.messenger.ui.components.ChatDateEntry(it.id, it.timestamp) } }, dateRevision) { LazyColumn(
                 state = feedListState,
-                // Раунд 151: лента сжимается над клавиатурой. Подъём делает
-                // imePadding САМОГО Scaffold (он стоит на своём modifier выше),
-                // и этот отступ уже уменьшил доступную высоту ленты. Второй
-                // imePadding здесь вычитал клавиатуру ещё раз: при открытой
-                // клавиатуре лента сжималась вдвое сильнее нужного и
-                // превращалась в узкую полоску (владелец 2026-11-18: «чат
-                // залазит не красиво»). Пузыри ввода больше не перекрывают
-                // переписку - запас под них задаёт contentPadding ниже.
+                // Раунд 151: подъём делает imePadding самого Scaffold; второй здесь сжимал ленту вдвое.
                 modifier = Modifier
                     .fillMaxSize()
                     // Лёгкая подложка под пузырями: рисунок обоев мягко проступает
@@ -1056,12 +1073,7 @@ fun GroupChatScreen(
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.22f),
                         shape = RoundedCornerShape(22.dp),
                     ),
-                // Раунд 147: снизу запас под оверлей поля ввода. Владелец
-                // 2026-11-18: 200dp были догадкой «на глаз» и отнимали треть
-                // ленты даже на высоком экране, а на низком оставляли
-                // последнее сообщение под кнопкой. Теперь считаем по
-                // фактической высоте оверлея (замер ниже): запас ровно под
-                // поле, «Отправить» и ряд действий.
+                // Раунд 147: запас под оверлей поля считаем по фактической высоте, а не «200dp на глаз».
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = if (composerHeight > 0.dp) composerHeight + 8.dp else 172.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -1114,7 +1126,7 @@ fun GroupChatScreen(
                             authorCopyFor = { viewModel.authorCopyFor(it) },
                             onDownload = { viewModel.requestFile(message, card) },
                             onSave = { name, file -> viewModel.requestSaveFile(name, file) },
-                            onShare = { f -> viewModel.shareFile(f, card.displayName, card.mediaType) },
+                            onShare = { f -> viewModel.shareFile(f, card.displayName, card.mediaType, ApuOpenLinks.group(uiState.groupId, uiState.selectedTopicId, message.id)) },
                             onFavorite = { viewModel.saveFileToFavorites(it) },
                             servedCount = uiState.servedFiles[GroupFileMarker.key(uiState.groupId, card.sha256)] ?: 0,
                             previewThumbFor = { sha, tr -> viewModel.previewThumbFor(sha, tr) },
@@ -1222,21 +1234,7 @@ fun GroupChatScreen(
     // Показ - только ВНУТРИ темы (или в группе без тем): на списке
     // тем поля ввода и «Отправить» нет (владелец, раунд 148).
     if (!showTopicsList) {
-    // Раунд 147: поле ввода - оверлей НА ВЕСЬ экран, включая область
-    // пузырей тем слева (просьба владельца).
-    //
-    // Владелец 2026-11-18 (скрин): панель ввода уезжала под системную
-    // навигацию — поле и золотая «Отправить» наполовину срезаны краем
-    // экрана, «Ещё» под ними. Причина: этот оверлей лежит ВНЕ Scaffold
-    // (Scaffold уже закрыт выше), поэтому padding из Scaffold до него не
-    // доходит, а системную панель он не учитывал вовсе.
-    //
-    // imePadding ЗДЕСЬ НУЖЕН И НЕ ДУБЛИРУЕТСЯ: Scaffold — сосед в Box, а не
-    // родитель, его imePadding поднимает только содержимое Scaffold.
-    // Поэтому клавиатуру компенсируем здесь, а системную панель добавляем
-    // сверху: imePadding() при открытой клавиатуре сам по себе её не
-    // покрывает. Если убрать navigationBarsPadding, при закрытой клавиатуре
-    // поле снова уедет под жестовую панель — ровно то, что на скрине.
+    // Раунд 147: оверлей ввода на весь экран ВНЕ Scaffold — тут нужен свой imePadding + navigationBarsPadding, иначе поле уезжает под клавиатуру/жестовую панель.
     Column(
         modifier = Modifier
             .align(Alignment.BottomCenter)
@@ -1291,7 +1289,7 @@ fun GroupChatScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(fileIconFor(staged.mediaType), contentDescription = null, modifier = Modifier.size(22.dp), tint = ApuBubbleAccentColor)
+                    StagedFileLeading(staged, tint = ApuBubbleAccentColor)
                     Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(staged.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -1513,9 +1511,25 @@ fun GroupChatScreen(
                             onDismiss = { showVoiceEffectPicker = false },
                         )
                     }
+                    if (topicReadOnly) {
+                        Text(
+                            stringResource(R.string.group_topic_readonly_notice, selectedTopic.minRank),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApuBubbleMutedColor,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        )
+                    } else if (topicLockedNotice) {
+                        Text(
+                            stringResource(R.string.group_topic_locked_notice, selectedTopic.minRank),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApuBubbleMutedColor,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        )
+                    }
                     ApuBubbleField(
                         value = uiState.draft,
-                        onValueChange = { viewModel.onDraftChanged(it) },
+                        readOnly = topicReadOnly,
+                        onValueChange = if (topicReadOnly) ({}) else ({ viewModel.onDraftChanged(it) }),
                         modifier = Modifier.fillMaxWidth().onFocusChanged { inputFocused = it.isFocused },
                         placeholder = { Text(stringResource(R.string.group_message_placeholder)) },
                         minLines = 1, maxLines = 6,
@@ -1532,7 +1546,7 @@ fun GroupChatScreen(
                 Spacer(Modifier.height(6.dp))
                 val canSend = (uiState.draft.isNotBlank() || uiState.stagedFile != null) &&
                     !uiState.sending && !uiState.isPreparingFile && !voice.processing &&
-                    slowWaitSeconds <= 0L && !quietBlocked
+                    slowWaitSeconds <= 0L && !quietBlocked && !topicReadOnly
                 ApuPremiumButton(
                     label = if (slowWaitSeconds > 0L) stringResource(R.string.slow_wait_seconds, slowWaitSeconds)
                         else stringResource(R.string.action_send),
@@ -1550,9 +1564,7 @@ fun GroupChatScreen(
                 // Раунд 152: активная «Отправить» - золотая заливка и белый
                 // текст: сразу видно, что сообщение можно отправить (раньше
                 // менялся только оттенок текста - владелец не замечал).
-                // р250: пока идёт пауза медленного режима, кнопка показывает
-                // остаток и не отправляет - репозиторий бы всё равно отказал,
-                // но человеку понятнее видеть счётчик, а не сообщение об ошибке.
+                // р250: на паузе медленного режима кнопка показывает остаток и не отправляет.
                 if (quietSchedule != null && !iAmGroupAdmin && localScheduleNotice.isNotBlank()) {
                     Text(localScheduleNotice, style = MaterialTheme.typography.labelSmall,
                         color = ApuBubbleMutedColor, modifier = Modifier.padding(6.dp))
@@ -1668,6 +1680,9 @@ fun GroupChatScreen(
                 showMembers = false
                 viewModel.openPeerProfile(member.nodeId, member.displayName)
             },
+            // Задача 84: смена ранга из списка участников (владелец/админ с правом).
+            onRankClick = if (uiState.canAssignRanks) ({ member -> rankTarget = member }) else null,
+            canAssignRanks = uiState.canAssignRanks,
             onInvite = {
                 showMembers = false
                 inviteMethodGroup = uiState.group
@@ -1675,18 +1690,47 @@ fun GroupChatScreen(
         )
     }
 
-    if (showEditTopic && selectedTopic != null) {
-        val topic = selectedTopic
+    // Задача 84: диалог выбора ранга участнику.
+    rankTarget?.let { target ->
+        MemberRankDialog(
+            memberName = target.displayName,
+            currentRank = target.rank,
+            onPick = { rank ->
+                viewModel.setMemberRank(target.nodeId, rank)
+                rankTarget = null
+            },
+            onDismiss = { rankTarget = null },
+        )
+    }
+
+    topicToEdit?.let { topic ->
         NewTopicDialog(
             title = stringResource(R.string.group_edit_topic),
             confirmLabel = stringResource(R.string.admin_save),
             initialName = topic.name,
             initialIcon = topic.iconEmoji.ifBlank { TopicIconCatalog.DEFAULT },
-            onDismiss = { showEditTopic = false },
+            onDismiss = { topicToEdit = null },
             onCreate = { name, icon ->
                 viewModel.updateTopic(topic.id, name, icon)
-                showEditTopic = false
+                topicToEdit = null
             },
+        )
+    }
+
+    // Задача 73: подтверждение удаления темы из её меню в списке тем.
+    TopicDeleteDialog(topicToDelete, onDismiss = { topicToDelete = null }, onConfirm = { viewModel.deleteTopic(it); topicToDelete = null })
+
+    // Задача 84: доступ темы по рангу (минимум + режим для младших).
+    topicGateTarget?.let { topic ->
+        TopicGateDialog(
+            topicName = topic.name,
+            currentMinRank = topic.minRank,
+            currentMode = topic.accessMode,
+            onPick = { minRank, mode ->
+                viewModel.setTopicGate(topic.id, minRank, mode)
+                topicGateTarget = null
+            },
+            onDismiss = { topicGateTarget = null },
         )
     }
 
@@ -2033,7 +2077,7 @@ private fun messagesLabel(count: Int): String = when {
 }
 
 @Composable
-private fun TopicBubble(topic: TopicSummary, onClick: () -> Unit) {
+private fun TopicBubble(topic: TopicSummary, onEdit: (() -> Unit)? = null, onToggleClosed: (() -> Unit)? = null, onOpenGate: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, rankLocked: Boolean = false, onClick: () -> Unit) {
     ApuBubbleCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -2067,7 +2111,7 @@ private fun TopicBubble(topic: TopicSummary, onClick: () -> Unit) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (topic.isClosed) {
+                    if (topic.isClosed || rankLocked) {
                         Spacer(Modifier.width(4.dp))
                         Icon(
                             Icons.Filled.Lock,
@@ -2114,6 +2158,8 @@ private fun TopicBubble(topic: TopicSummary, onClick: () -> Unit) {
                     ApuNotificationBadge(topic.unreadCount)
                 }
             }
+            // Задача 73: меню управления темой (есть только у управляющих).
+            if (onEdit != null) TopicManageButton(topic, onOpen = onClick, onEdit = onEdit, onToggleClosed = { onToggleClosed?.invoke() }, onOpenGate = onOpenGate, onDelete = { onDelete?.invoke() })
         }
     }
 }
@@ -2232,6 +2278,74 @@ private fun MessageBubble(
         val bubbleTextColor = if (isSosMessage) Color.White
             else TextColorPalette.colorOr(message.textColor, defaultBubbleTextColor)
         val senderLabelColor = TextColorPalette.colorOr(message.senderNameColor, bubbleTextColor)
+        // Задача 83: ОДИН список действий на все входы (точки на фото, долгое
+        // нажатие, точки пузыря) - владелец: «одинаковое и ничего не терялось».
+        // Раньше у карточки не было «Редактировать», а у пузыря - внешнего
+        // «Поделиться» и файлового избранного, и порядок отличался.
+        val bubbleActions = buildList {
+            add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
+            add(ApuAction(stringResource(R.string.group_reply), Icons.AutoMirrored.Filled.Reply) { onReply() })
+            fileCard?.onSave?.let { save ->
+                add(ApuAction(stringResource(R.string.ft_save_folder), Icons.Filled.Save) { save() })
+            }
+            fileCard?.onShare?.let { share ->
+                add(ApuAction(stringResource(R.string.admin_share), Icons.Filled.Share) { share() })
+            }
+            fileCard?.onFavorite?.let { fav ->
+                add(ApuAction(stringResource(R.string.chat_file_to_saved), Icons.Filled.Star) { fav() })
+            }
+            add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
+            add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
+            add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                clipboard.setPrimaryClip(
+                    android.content.ClipData.newPlainText(context.getString(R.string.group_message_placeholder), message.content)
+                )
+                Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
+            })
+            if (!message.isFromMe) {
+                add(ApuAction(stringResource(R.string.channel_profile_reputation), Icons.Filled.Person) { onOpenAuthorProfile() })
+            }
+            add(
+                ApuAction(
+                    if (isSelected) stringResource(R.string.channel_deselect) else stringResource(R.string.channel_select_many),
+                    Icons.Filled.CheckCircle,
+                ) { onToggleSelect() }
+            )
+            if (canPin) {
+                add(
+                    ApuAction(
+                        if (message.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin),
+                        Icons.Filled.PushPin,
+                    ) { onTogglePin() }
+                )
+            }
+            if (message.isFromMe && message.content.isNotBlank() &&
+                !message.content.startsWith("APU")
+            ) {
+                add(ApuAction(stringResource(R.string.chat_edit_message), Icons.Filled.Edit) { onEdit() })
+            }
+            if (canModerate || message.isFromMe) {
+                add(
+                    ApuAction(
+                        if (canModerate && !message.isFromMe) stringResource(R.string.channel_delete_moderate) else stringResource(R.string.channel_delete_ellipsis),
+                        Icons.Filled.Delete,
+                        destructive = true,
+                    ) { onDeleteForAll() }
+                )
+            }
+            add(ApuAction(stringResource(R.string.group_delete_for_me), Icons.Filled.Delete, destructive = true) { onDeleteForMe() })
+        }
+        // Задача 83: наша короткая ссылка в тексте - тап по фото ведёт к
+        // источнику в APU, а не в полноэкранный просмотр.
+        val photoSourceCode = remember(message.content) {
+            com.vladimir.messenger.data.link.ShortLinks.codeOf(message.content)
+        }
+        val jumpScope = rememberCoroutineScope()
+        val photoSourceClick: (() -> Unit)? = photoSourceCode?.let { code ->
+            { jumpScope.launch { com.vladimir.messenger.data.link.ShortShare.openSourceByCode(context, code) } }
+        }
         ApuBubbleCard(
             modifier = bubbleModifier
                 .widthIn(max = 340.dp)
@@ -2363,12 +2477,12 @@ private fun MessageBubble(
                         androidx.compose.foundation.Image(
                             bitmap = attachedBitmap.asImageBitmap(),
                             contentDescription = stringResource(R.string.group_message_image),
-                            contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit, // задача 76: целиком, без обрезки
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .edgeToEdgeInBubble(8.dp)
-                                .heightIn(max = 240.dp)
-                                .clickable { showFullImage = true },
+                                .photoBubbleSize(attachedBitmap) // задача 77: по пропорциям снимка
+                                .clickable { if (photoSourceClick != null) photoSourceClick.invoke() else showFullImage = true },
                         )
                         if (bodyText.isNotBlank()) {
                             Text(bodyText, modifier = Modifier.padding(top = 6.dp))
@@ -2377,7 +2491,7 @@ private fun MessageBubble(
                     imageUrl != null -> ImagePreview(
                         model = imageUrl,
                         contentDescription = stringResource(R.string.group_message_image),
-                        modifier = Modifier.fillMaxWidth().edgeToEdgeInBubble(8.dp).heightIn(max = 240.dp),
+                        modifier = Modifier.fillMaxWidth().edgeToEdgeInBubble(8.dp).heightIn(max = 320.dp),
                     )
                     // Пост из одних фотографий: сами фото - в ленте канала, а
                     // здесь, над комментариями, пузырь не должен быть пустым.
@@ -2418,51 +2532,9 @@ private fun MessageBubble(
                         onLongPress = { showMenu = true },
                         // Раунд 211: в точках карточки - весь функционал
                         // сообщения, как у текстовых пузырей.
-                        messageActions = buildList {
-                            add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
-                            // р250: ответ - и в меню карточки файла (точки
-                            // на вложении ведут в то же меню, что и пузырь).
-                            add(ApuAction(stringResource(R.string.group_reply), Icons.AutoMirrored.Filled.Reply) { onReply() })
-                            add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
-                            add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
-                            // Раунд 212 (аудит: в личке «Копировать всё» есть,
-                            // тут не было) - текст сообщения в буфер обмена.
-                            add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) {
-                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                    as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(
-                                    android.content.ClipData.newPlainText(context.getString(R.string.group_message_placeholder), message.content)
-                                )
-                                Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-                            })
-                            if (!message.isFromMe) {
-                                add(ApuAction(stringResource(R.string.channel_profile_reputation), Icons.Filled.Person) { onOpenAuthorProfile() })
-                            }
-                            add(
-                                ApuAction(
-                                    if (isSelected) stringResource(R.string.channel_deselect) else stringResource(R.string.channel_select_many),
-                                    Icons.Filled.CheckCircle,
-                                ) { onToggleSelect() }
-                            )
-                            if (canPin) {
-                                add(
-                                    ApuAction(
-                                        if (message.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin),
-                                        Icons.Filled.PushPin,
-                                    ) { onTogglePin() }
-                                )
-                            }
-                            if (canModerate || message.isFromMe) {
-                                add(
-                                    ApuAction(
-                                        if (canModerate && !message.isFromMe) stringResource(R.string.channel_delete_moderate) else stringResource(R.string.channel_delete_ellipsis),
-                                        Icons.Filled.Delete,
-                                        destructive = true,
-                                    ) { onDeleteForAll() }
-                                )
-                            }
-                            add(ApuAction(stringResource(R.string.group_delete_for_me), Icons.Filled.Delete, destructive = true) { onDeleteForMe() })
-                        },
+                        messageActions = bubbleActions,
+                        prependFileActions = false,
+                        onPreviewClick = photoSourceClick,
                     )
                 }
                 // р250: опрос под текстом сообщения; вопрос уже стоит в тексте.
@@ -2494,61 +2566,7 @@ private fun MessageBubble(
         ApuActionsMenu(
             expanded = showMenu,
             onDismiss = { showMenu = false },
-            actions = buildList {
-                add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
-                // р250: ответ - первым пунктом, как в привычных мессенджерах.
-                add(ApuAction(stringResource(R.string.group_reply), Icons.AutoMirrored.Filled.Reply) { onReply() })
-                fileCard?.onSave?.let { save ->
-                    add(ApuAction(stringResource(R.string.ft_save_folder), Icons.Filled.Save) { save() })
-                }
-                add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
-                add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
-                // Раунд 212: копирование - как в личном чате («Копировать всё»).
-                add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) {
-                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                        as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(
-                        android.content.ClipData.newPlainText(context.getString(R.string.group_message_placeholder), message.content)
-                    )
-                    Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-                })
-                if (!message.isFromMe) {
-                    add(ApuAction(stringResource(R.string.channel_profile_reputation), Icons.Filled.Person) { onOpenAuthorProfile() })
-                }
-                add(
-                    ApuAction(
-                        if (isSelected) stringResource(R.string.channel_deselect) else stringResource(R.string.channel_select_many),
-                        Icons.Filled.CheckCircle,
-                    ) { onToggleSelect() }
-                )
-                // Закреп и из меню - на случай, если кнопка
-                // справа не поместилась или её не заметили.
-                if (canPin) {
-                    add(
-                        ApuAction(
-                            if (message.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin),
-                            Icons.Filled.PushPin,
-                        ) { onTogglePin() }
-                    )
-                }
-                // Правка своего сообщения - автору; текст увидят все.
-                if (message.isFromMe && message.content.isNotBlank() &&
-                    !message.content.startsWith("APU")
-                ) {
-                    add(ApuAction(stringResource(R.string.chat_edit_message), Icons.Filled.Edit) { onEdit() })
-                }
-                // Удаление и модерация: доступно автору, администраторам и владельцу.
-                if (canModerate || message.isFromMe) {
-                    add(
-                        ApuAction(
-                            if (canModerate && !message.isFromMe) stringResource(R.string.channel_delete_moderate) else stringResource(R.string.channel_delete_ellipsis),
-                            Icons.Filled.Delete,
-                            destructive = true,
-                        ) { onDeleteForAll() }
-                    )
-                }
-                add(ApuAction(stringResource(R.string.group_delete_for_me), Icons.Filled.Delete, destructive = true) { onDeleteForMe() })
-            },
+            actions = bubbleActions,
         )
         if (showReactions) {
             val mine = reactions.filter { it.mine }.map { it.emoji }.toSet()

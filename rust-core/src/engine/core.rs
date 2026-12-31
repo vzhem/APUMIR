@@ -475,6 +475,42 @@ fn remember_bounded_id(
     order.push_back(owned);
 }
 
+/// Задача 86: минимальный интервал повтора подсказки адреса (`ppres`)
+/// одному и тому же получателю с тем же адресом. Раньше подсказка уходила
+/// на КАЖДУЮ исходящую отправку и на каждый повтор уже удержанного
+/// сообщения: получатель по 21 разу за две минуты писал «fresh personal
+/// presence» и перекладывал неизменный адрес (сервер7, 2026-12-31).
+/// Свежий адрес важнее интервала: при смене адреса подсказка уходит сразу.
+const PPRES_REPEAT_MIN_INTERVAL_MS: i64 = 300_000;
+const PPRES_LAST_SENT_CAPACITY: usize = 1024;
+
+fn ppres_hint_due(
+    last: &Mutex<HashMap<String, (String, i64)>>,
+    recipient: &str,
+    addr: &str,
+    now_ms: i64,
+) -> bool {
+    let map = last.lock().unwrap();
+    map.get(recipient)
+        .map(|(prev_addr, prev_at)| {
+            prev_addr != addr || now_ms.saturating_sub(*prev_at) >= PPRES_REPEAT_MIN_INTERVAL_MS
+        })
+        .unwrap_or(true)
+}
+
+fn note_ppres_hint_sent(
+    last: &Mutex<HashMap<String, (String, i64)>>,
+    recipient: &str,
+    addr: &str,
+    now_ms: i64,
+) {
+    let mut map = last.lock().unwrap();
+    if map.len() >= PPRES_LAST_SENT_CAPACITY && !map.contains_key(recipient) {
+        map.clear();
+    }
+    map.insert(recipient.to_string(), (addr.to_string(), now_ms));
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineState {
     Uninitialized,
@@ -744,6 +780,10 @@ pub struct P2PCore {
     relay_custody: Option<Arc<RelayCustody>>,
     mqtt_outbound_tx: Option<tokio::sync::mpsc::Sender<MqttOutboundCommand>>,
     adaptive_polling: Arc<Mutex<AdaptivePolling>>,
+    /// Задача 86: последняя подсказка адреса (`ppres`) по получателю —
+    /// (адрес, когда ушла). Без этого журнала подсказка с неизменным
+    /// адресом уходила на каждый повтор сообщения.
+    ppres_last_sent: Mutex<HashMap<String, (String, i64)>>,
     node_id_str: Option<String>,
 }
 
@@ -808,6 +848,7 @@ impl P2PCore {
             relay_custody: None,
             mqtt_outbound_tx: None,
             adaptive_polling: Arc::new(Mutex::new(AdaptivePolling::with_defaults())),
+            ppres_last_sent: Mutex::new(HashMap::new()),
             node_id_str: None,
         }
     }
@@ -6954,31 +6995,47 @@ static FOREIGN_TRANSIT_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic
         // сигналы не удваивали публикацию дополнительным `ppres-` кадром.
         if is_user_correspondence {
             let my_addr = *self.public_addr.lock().unwrap();
-            let ppres = crate::network::presence_scope::direct_presence_payload(
-                &sender_id,
-                &self.config.display_name,
-                my_addr.map(|a| a.to_string()).as_deref(),
-                my_addr.is_some(),
-                crate::storage::models::now_ms(),
-            );
-            if let Some(outbound) = self
-                .mqtt_outbound_tx
-                .as_ref()
-                .filter(|_| self.external_transport_allowed())
-            {
-                let queued = outbound
-                    .try_send(MqttOutboundCommand::MeshRelay {
-                        recipient: recipient_id.clone(),
-                        envelope: ppres,
-                        message_id: format!("ppres-{}", message_id),
-                        legacy_redelivery: false,
-                    })
-                    .is_ok();
-                tracing::info!(
-                    "MESH origin: address-in-envelope ppres to {} queued={}",
-                    recipient_id,
-                    queued
+            let addr_text = my_addr.map(|a| a.to_string()).unwrap_or_default();
+            let now_ms = crate::storage::models::now_ms();
+            // Задача 86: тот же адрес тому же получателю повторялся на
+            // каждый повтор сообщения — получатель видел поток «свежих»
+            // подсказок про уже известное и нестарое. Порог: сменился
+            // адрес или прошло 5 минут — подсказка уходит снова.
+            if ppres_hint_due(&self.ppres_last_sent, &recipient_id, &addr_text, now_ms) {
+                let ppres = crate::network::presence_scope::direct_presence_payload(
+                    &sender_id,
+                    &self.config.display_name,
+                    my_addr.map(|a| a.to_string()).as_deref(),
+                    my_addr.is_some(),
+                    now_ms,
                 );
+                if let Some(outbound) = self
+                    .mqtt_outbound_tx
+                    .as_ref()
+                    .filter(|_| self.external_transport_allowed())
+                {
+                    let queued = outbound
+                        .try_send(MqttOutboundCommand::MeshRelay {
+                            recipient: recipient_id.clone(),
+                            envelope: ppres,
+                            message_id: format!("ppres-{}", message_id),
+                            legacy_redelivery: false,
+                        })
+                        .is_ok();
+                    if queued {
+                        note_ppres_hint_sent(
+                            &self.ppres_last_sent,
+                            &recipient_id,
+                            &addr_text,
+                            now_ms,
+                        );
+                    }
+                    tracing::info!(
+                        "MESH origin: address-in-envelope ppres to {} queued={}",
+                        recipient_id,
+                        queued
+                    );
+                }
             }
         }
 
@@ -7874,6 +7931,24 @@ mod tests {
         assert!(entries.contains("m2"));
         assert!(entries.contains("m3"));
         assert_eq!(order.len(), 2);
+    }
+
+    #[test]
+    fn ppres_hint_repeats_only_after_interval_or_address_change() {
+        let last: Mutex<HashMap<String, (String, i64)>> = Mutex::new(HashMap::new());
+        let t0 = 1_730_000_000_000;
+        // Первый раз подсказка нужна всегда.
+        assert!(ppres_hint_due(&last, "pk_peer", "1.2.3.4:7777", t0));
+        note_ppres_hint_sent(&last, "pk_peer", "1.2.3.4:7777", t0);
+        // Тот же адрес через 5 секунд (повтор сообщения) — уже есть у получателя.
+        assert!(!ppres_hint_due(&last, "pk_peer", "1.2.3.4:7777", t0 + 5_000));
+        // Час спустя подсказка снова уместна.
+        assert!(ppres_hint_due(&last, "pk_peer", "1.2.3.4:7777", t0 + 3_600_000));
+        // Новый адрес — сразу, интервал не ждём.
+        note_ppres_hint_sent(&last, "pk_peer", "1.2.3.4:7777", t0 + 3_600_000);
+        assert!(ppres_hint_due(&last, "pk_peer", "5.6.7.8:7777", t0 + 3_605_000));
+        // Другому получателю подсказка положена независимо.
+        assert!(ppres_hint_due(&last, "pk_other", "1.2.3.4:7777", t0 + 3_605_000));
     }
 
     #[test]

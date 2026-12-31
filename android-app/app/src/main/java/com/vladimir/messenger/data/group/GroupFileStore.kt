@@ -89,7 +89,7 @@ class GroupFileStore(private val root: File) {
     }
 
     /** Убрать копии старше [ttlMs]; возвращает, сколько файлов удалено. */
-    fun sweep(nowMs: Long, ttlMs: Long = DEFAULT_TTL_MS): Int {
+    fun sweep(nowMs: Long, ttlMs: Long = DEFAULT_TTL_MS, keepKeys: Set<String> = emptySet()): Int {
         val groups = root.listFiles() ?: return 0
         var removed = 0
         for (group in groups) {
@@ -98,7 +98,7 @@ class GroupFileStore(private val root: File) {
             for (entry in files) {
                 if (!entry.isDirectory) continue
                 val newest = entry.listFiles()?.maxOfOrNull { it.lastModified() } ?: 0L
-                if (nowMs - newest >= ttlMs) {
+                if (nowMs - newest >= ttlMs && (group.name + "/" + entry.name) !in keepKeys) {
                     if (entry.deleteRecursively()) removed++
                 }
             }

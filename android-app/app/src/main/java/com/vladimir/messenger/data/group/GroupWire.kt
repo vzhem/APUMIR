@@ -34,10 +34,6 @@ object GroupWire {
     const val MAX_PEERS = 30
 
     const val KIND_MESSAGE = "msg"
-    const val KIND_TOPIC = "topic"
-    // Раунд 260: переименование/смена значка темы. Старые версии молча
-    // пропускают неизвестный вид - обновление дойдёт после автоапдейта.
-    const val KIND_TOPIC_UPDATED = "topicup"
     const val KIND_JOIN_REQUEST = "req"
     const val KIND_JOIN_DECISION = "reqd"
     /** Карточка группы владельца абоненту, подавшему заявку: название, число участников, дата. */
@@ -726,6 +722,12 @@ object GroupWire {
             val iconEmoji: String,
         ) : Packet()
 
+        /** Задача 73: тема удалена автором с правом управления темами. */
+        data class TopicDeleted(
+            val groupId: String,
+            val topicId: String,
+        ) : Packet()
+
         data class JoinRequest(
             val groupId: String,
             val displayName: String,
@@ -1084,7 +1086,8 @@ object GroupWire {
         val forwards: Int = 0,
     )
 
-    data class TopicEntry(val topicId: String, val name: String, val iconEmoji: String = "")
+    data class TopicEntry(val topicId: String, val name: String, val iconEmoji: String = "",
+        val minRank: Int = 1, val accessMode: Int = 1)
 
     fun isGroupPacket(text: String?): Boolean =
         text != null && text.length <= MAX_ENVELOPE_BYTES && text.startsWith("$PREFIX|")
@@ -1513,24 +1516,6 @@ object GroupWire {
     fun buildCapabilities(nodeId: String, offeredBytes: Long, atMs: Long): String =
         "$PREFIX|$KIND_CAPABILITIES|$nodeId|${offeredBytes.coerceAtLeast(0L)}|${atMs.coerceAtLeast(0L)}"
 
-    fun buildTopicCreated(
-        groupId: String,
-        topicId: String,
-        name: String,
-        iconEmoji: String = "",
-    ): String =
-        "$PREFIX|$KIND_TOPIC|$groupId|$topicId|${encode(name)}" +
-            if (iconEmoji.isNotEmpty()) "|${encode(iconEmoji)}" else ""
-
-    /** Раунд 260: тема переименована и/или сменила значок. */
-    fun buildTopicUpdated(
-        groupId: String,
-        topicId: String,
-        name: String,
-        iconEmoji: String,
-    ): String =
-        "$PREFIX|$KIND_TOPIC_UPDATED|$groupId|$topicId|${encode(name)}|${encode(iconEmoji)}"
-
     fun buildJoinRequest(
         groupId: String,
         displayName: String,
@@ -1612,11 +1597,12 @@ object GroupWire {
         return "$PREFIX|$KIND_ROSTER|$groupId|$csv$countCell"
     }
 
-    /** Список тем: строки "topicId,name[,iconEmoji]" через ';'. */
+    /** Список тем: строки "topicId,name[,iconEmoji[,gate]]" через ';'. gate = minRank*10+accessMode (задача 84). */
     fun buildTopics(groupId: String, entries: List<TopicEntry>): String {
         val csv = entries.joinToString(";") {
             "${encode(it.topicId)},${encode(it.name)}" +
-                if (it.iconEmoji.isNotEmpty()) ",${encode(it.iconEmoji)}" else ""
+                (if (it.iconEmoji.isNotEmpty() || it.minRank != 1 || it.accessMode != 1) ",${encode(it.iconEmoji)}" else "") +
+                (if (it.minRank != 1 || it.accessMode != 1) ",${it.minRank * 10 + it.accessMode}" else "")
         }
         return "$PREFIX|$KIND_TOPICS|$groupId|$csv"
     }
@@ -2036,6 +2022,13 @@ object GroupWire {
                 val name = decode(parts[4]) ?: return null
                 val icon = decode(parts[5]).orEmpty()
                 if (name.isBlank()) null else Packet.TopicUpdated(groupId, parts[3], name, icon)
+            } else {
+                null
+            }
+
+            // Задача 73: удаление темы.
+            KIND_TOPIC_DELETED -> if (parts.size == 4) {
+                Packet.TopicDeleted(groupId, parts[3])
             } else {
                 null
             }
@@ -2680,12 +2673,15 @@ object GroupWire {
             if (row.isBlank()) continue
             val cells = row.split(',')
             // Строки старого образца - две ячейки, без значка темы.
-            if (cells.size != 2 && cells.size != 3) return null
+            if (cells.size !in 2..4) return null
             val topicId = decode(cells[0]) ?: return null
             val name = decode(cells[1]) ?: return null
             if (topicId.isBlank()) return null
-            val icon = if (cells.size == 3) decode(cells[2]).orEmpty() else ""
-            out.add(TopicEntry(topicId, name, icon))
+            val icon = if (cells.size >= 3) decode(cells[2]).orEmpty() else ""
+            val gate = if (cells.size == 4) cells[3].toIntOrNull() ?: return null else 11
+            val gateRank = gate / 10; val gateMode = gate % 10
+            if (gateRank !in 1..5 || gateMode !in 0..2) return null
+            out.add(TopicEntry(topicId, name, icon, gateRank, gateMode))
         }
         return out
     }
@@ -2713,7 +2709,7 @@ object GroupWire {
         return out
     }
 
-    private fun encode(value: String): String =
+    internal fun encode(value: String): String =
         Base64.getUrlEncoder().withoutPadding()
             .encodeToString(value.toByteArray(StandardCharsets.UTF_8))
 

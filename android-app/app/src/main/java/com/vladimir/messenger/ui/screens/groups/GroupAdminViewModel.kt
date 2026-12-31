@@ -49,6 +49,8 @@ data class GroupAdminUiState(
     val memberPermissions: Long = GroupPermissions.Member.DEFAULT,
     val isAdmin: Boolean = false,
     val isOwner: Boolean = false,
+    /** Задача 84: могу ли я выдавать ранги (владелец всегда, админ — с правом). */
+    val canAssignRanks: Boolean = false,
     /** Менять название и описание: владелец, админ с CHANGE_INFO или участник с таким правом группы. */
     val canChangeInfo: Boolean = false,
     /** Создавать, отзывать и удалять ссылки-приглашения: только владелец и админы с правом приглашать. */
@@ -145,6 +147,9 @@ class GroupAdminViewModel @Inject constructor(
                             summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, memberMask, me?.isBanned == true,
                         ),
                         canManageInvites = activeActor && GroupAuthority.canManageInvites(
+                            summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
+                        ),
+                        canAssignRanks = activeActor && GroupAuthority.canAssignRanks(
                             summary?.ownerId.orEmpty(), me?.nodeId, role, myMask, me?.isBanned == true,
                         ),
                         ownership = ownership,
@@ -294,6 +299,13 @@ class GroupAdminViewModel @Inject constructor(
     fun toggleAdmin(nodeId: String, admin: Boolean) {
         viewModelScope.launch {
             groupRepository.setAdminRole(groupId, nodeId, admin)
+                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        }
+    }
+
+    fun setMemberRank(nodeId: String, rank: Int) {
+        viewModelScope.launch {
+            groupRepository.setMemberRank(groupId, nodeId, rank)
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
         }
     }

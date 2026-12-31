@@ -439,7 +439,7 @@ internal class GroupInfoResync(
         if (topics.isEmpty()) return null
         return GroupWire.buildTopics(
             groupId,
-            topics.map { GroupWire.TopicEntry(it.id, it.name, it.iconEmoji) },
+            topics.map { GroupWire.TopicEntry(it.id, it.name, it.iconEmoji, it.minRank, it.accessMode) },
         )
     }
 

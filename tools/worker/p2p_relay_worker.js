@@ -591,6 +591,8 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{1,96}$/;
 /** Ссылка на контакт: apu://a/<узел base64url>[/<никнейм>] (util/ApuLink.kt). */
 const CONTACT_LINK_PATTERN = /^apu:\/\/a\/[A-Za-z0-9_-]{16,64}(\/[A-Za-z0-9_]{1,32})?$/;
 const GROUP_LINK_PREFIX = "p2pmessenger://group?";
+/** Задача 78: «открыть место в APU» из расшаренного сообщения. */
+const OPEN_LINK_PREFIX = "p2pmessenger://open?";
 
 // ---- приборка расхода (раунд 214) ------------------------------------------
 
@@ -1124,6 +1126,11 @@ function describeTarget(deepLink) {
     }
     return { title: "Группа в APU", hint: "Чтобы войти, нужен мессенджер APU." };
   }
+  if (deepLink.startsWith(OPEN_LINK_PREFIX)) {
+    const kind = new URLSearchParams(deepLink.slice(OPEN_LINK_PREFIX.length)).get("k");
+    const titles = { chat: "Чат в APU", group: "Группа в APU", channel: "Канал в APU" };
+    return { title: titles[kind] || "Открыть в APU", hint: "Чтобы открыть это место, нужен мессенджер APU." };
+  }
   return { title: "Контакт в APU", hint: "Чтобы добавить контакт, нужен мессенджер APU." };
 }
 
@@ -1217,6 +1224,31 @@ function normalizeShortTarget(raw) {
 
   if (CONTACT_LINK_PATTERN.test(target)) return target;
 
+  // Задача 78: «открыть место в APU» — личный чат, тема группы или пост
+  // канала из расшаренного наружу сообщения. Только свои ключи, только
+  // идентификаторы в формате приложения.
+  if (target.startsWith(OPEN_LINK_PREFIX)) {
+    const query = target.slice(OPEN_LINK_PREFIX.length);
+    if (!/^[A-Za-z0-9_=&%.-]+$/.test(query)) return null;
+    const seen = new Set();
+    let hasKind = false;
+    let hasId = false;
+    for (const [key, value] of new URLSearchParams(query)) {
+      if (seen.has(key)) return null;
+      seen.add(key);
+      if (key === "k") {
+        if (value !== "chat" && value !== "group" && value !== "channel") return null;
+        hasKind = true;
+      } else if (key === "id" || key === "t" || key === "m") {
+        if (!ID_PATTERN.test(value)) return null;
+        if (key === "id") hasId = true;
+      } else {
+        return null;
+      }
+    }
+    return hasKind && hasId ? target : null;
+  }
+
   if (target.startsWith("p2pmessenger://add?")) {
     const query = target.slice("p2pmessenger://add?".length);
     let hasNode = false;
@@ -1248,8 +1280,9 @@ async function shortCodeFor(target, length) {
 /**
  * POST /short  {"target": "<длинная ссылка>"}  ->  {"code": "...", "url": "..."}
  *
- * Одна и та же ссылка всегда получает один и тот же код. Пишем сразу, без
- * предварительного чтения (см. шапку файла про кэш «ключа нет»).
+ * Одна и та же ссылка всегда получает один и тот же код. Сначала читаем:
+ * та же ссылка уже записана - код отдаём без повторной записи в KV
+ * (задача 81: суточный лимит KV-записей на бесплатном тарифе - общий).
  */
 async function handleShortCreate(request, env) {
   let body;
@@ -1264,6 +1297,16 @@ async function handleShortCreate(request, env) {
   }
   const code = await shortCodeFor(target, SHORT_CODE_LENGTH);
   const key = "short:" + code;
+  // Задача 81: повторное создание той же ссылки не должно жечь суточные
+  // KV-записи. Читаем сначала: запись уже на месте - отдаём код сразу.
+  // KV в итоге согласован: редкий промах чтения по только что записанной
+  // другим телефоном ссылке просто приведёт к обычной записи ниже.
+  try {
+    if ((await env.REGISTRY.get(key)) === target) {
+      const host = new URL(request.url).host;
+      return json({ code, url: "https://" + host + "/s/" + code });
+    }
+  } catch (_) { /* чтение не получилось - пишем как раньше */ }
   try {
     await env.REGISTRY.put(key, target);
   } catch (e) {
@@ -1352,10 +1395,21 @@ async function handleRegister(request, env) {
     return json({ error: "node_id and public_key required" }, 400);
   }
   const key = "registry:" + node_id;
+  const name = display_name || "Unknown";
+  // Задача 81: неизменённая запись реестра не жжёт суточные KV-записи:
+  // те же ключ и имя и запись свежая (TTL 30 дней) - запись пропускаем,
+  // обновляем только раз в 25 дней, чтобы срок не истёк между заходами.
+  try {
+    const existing = JSON.parse((await env.REGISTRY.get(key)) || "null");
+    if (existing && existing.public_key === public_key && existing.display_name === name &&
+        Date.now() - (existing.registered_at || 0) < 25 * 24 * 60 * 60 * 1000) {
+      return json({ success: true, node_id });
+    }
+  } catch (_) { /* записи нет или битая - пишем ниже */ }
   const value = JSON.stringify({
     node_id,
     public_key,
-    display_name: display_name || "Unknown",
+    display_name: name,
     registered_at: Date.now(),
   });
   await env.REGISTRY.put(key, value, { expirationTtl: 2592000 });

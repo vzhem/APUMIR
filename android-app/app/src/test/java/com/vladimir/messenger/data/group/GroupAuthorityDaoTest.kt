@@ -18,7 +18,7 @@ class GroupAuthorityDaoTest {
     private var group = GroupEntity("g", "Test", ownerId = "o")
     private val blockMutations = mutableMapOf<String, GroupBlockMutationEntity>()
     private val rows = listOf(
-        GroupMemberEntity("g", "o", role = GroupRole.OWNER),
+        GroupMemberEntity("g", "o", role = GroupRole.OWNER, rank = 5), // задача 85: владелец - всегда 5
         GroupMemberEntity("g", "a", displayName = "Анна", role = GroupRole.ADMIN, permissions = GroupPermissions.Admin.DEFAULT),
         GroupMemberEntity("g", "m"),
     ).associateBy { it.nodeId }.toMutableMap()
@@ -57,6 +57,11 @@ class GroupAuthorityDaoTest {
             "updateMemberBanned" -> {
                 val id = args[1] as String
                 rows[id] = rows.getValue(id).copy(isBanned = args[2] as Boolean)
+                Unit
+            }
+            "updateMemberRank" -> {
+                val id = args[1] as String
+                rows[id] = rows.getValue(id).copy(rank = args[2] as Int)
                 Unit
             }
             "updateGroupMemberPermissions" -> {

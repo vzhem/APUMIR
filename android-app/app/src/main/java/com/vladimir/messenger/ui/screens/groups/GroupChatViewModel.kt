@@ -61,11 +61,7 @@ class GroupChatViewModel @Inject constructor(
 
     internal val groupId: String = savedStateHandle.get<String>("groupId").orEmpty()
 
-    /**
-     * Знак VIP и золотое кольцо у участников: подписка на поток узлов-элиты.
-     * Ранг приходит конвертом APURANK1 от самого участника — из базы его взять
-     * неоткуда, он растёт от ЕГО приглашённых.
-     */
+    /** Знак VIP/кольцо: ранг приходит конвертом APURANK1 от самого участника. */
     private fun observePeerVip() {
         viewModelScope.launch {
             peerRankStore.vipNodeIds.collect { ids ->
@@ -857,18 +853,22 @@ class GroupChatViewModel @Inject constructor(
     }
 
     /** «Поделиться» принятым файлом (или своей копией) через системное окно. */
-    fun shareFile(file: java.io.File, displayName: String, mediaType: String) {
+    fun shareFile(file: java.io.File, displayName: String, mediaType: String, backTarget: String? = null) {
         val ctx = appContext
         viewModelScope.launch {
             runCatching {
                 val dir = java.io.File(ctx.cacheDir, "shared").apply { mkdirs() }
                 val dst = java.io.File(dir, displayName.ifBlank { file.name })
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { file.copyTo(dst, overwrite = true) }
-                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", dst)
+                val caption = backTarget?.let { com.vladimir.messenger.data.link.ShortShare.shortened(ctx, it) }
+                // Задача 82: плашка «Переслано из APU»+ссылка в самой картинке.
+                val stamped = caption?.let { com.vladimir.messenger.data.link.ShareImageStamp.stamp(ctx, dst, mediaType, it) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", stamped ?: dst)
                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
                     .setType(mediaType.ifBlank { "application/octet-stream" })
                     .putExtra(android.content.Intent.EXTRA_STREAM, uri)
                     .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (caption != null) intent.putExtra(android.content.Intent.EXTRA_TEXT, caption) else if (backTarget != null) _uiState.update { it.copy(error = appContext.getString(R.string.share_backlink_no_link)) }
                 val chooser = android.content.Intent.createChooser(intent, appContext.getString(R.string.admin_share))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(chooser)
@@ -879,12 +879,15 @@ class GroupChatViewModel @Inject constructor(
     private fun observeGroup() {
         viewModelScope.launch {
             groupRepository.observeGroup(groupId).collect { summary ->
-                _uiState.update {
-                    it.copy(
-                        group = summary,
-                        // р250: медленный режим - из настроек группы.
-                        slowModeSeconds = summary?.slowModeSeconds ?: 0,
-                    )
+                _uiState.update { st ->
+                    // Задача 73: права пересчитываем и здесь (участники могли прийти раньше группы).
+                    val g = summary?.takeUnless { it.isLeft }
+                    st.copy(group = summary, slowModeSeconds = summary?.slowModeSeconds ?: 0,
+                        canPin = g?.let { groupActorCanPin(it.ownerId, st.me) } == true,
+                        canManageTopics = g?.let { groupActorCanManageTopics(it.ownerId, st.me) } == true,
+                        canModerate = g?.let { groupActorCanModerateMessages(it.ownerId, st.me) } == true,
+                        myRank = st.me?.rank ?: 5,
+                        canAssignRanks = g?.let { groupActorCanAssignRanks(it.ownerId, st.me) } == true)
                 }
                 refreshAttachRights(_uiState.value.me, summary)
             }
@@ -1108,6 +1111,8 @@ class GroupChatViewModel @Inject constructor(
                             ?.let { groupActorCanManageTopics(it.ownerId, me) } == true,
                         canModerate = state.group?.takeUnless { it.isLeft }
                             ?.let { groupActorCanModerateMessages(it.ownerId, me) } == true,
+                        myRank = me?.rank ?: 5,
+                        canAssignRanks = state.group?.takeUnless { it.isLeft }?.let { groupActorCanAssignRanks(it.ownerId, me) } == true,
                     )
                 }
                 refreshAttachRights(me, _uiState.value.group)
@@ -1154,14 +1159,7 @@ class GroupChatViewModel @Inject constructor(
     /** Просьбы о комментариях к сборщику, пока ветка канала открыта (рой, этап 4). */
     private var commentsJob: kotlinx.coroutines.Job? = null
 
-    /**
-     * Ветка открыта: на большом канале комментарии ходят через владельца и
-     * администраторов, и здесь могут быть не все. Просим последние и опись у
-     * сборщика сразу и повторяем раз в минуту, пока экран открыт: повтор
-     * добирает пропущенное и продлевает у сборщика «этот человек читает
-     * ветку» - живые комментарии идут ему сразу. На маленьком канале, в
-     * группе и у сборщика репозиторий ничего не шлёт.
-     */
+    /** Открытая ветка: просим последние у сборщика сразу и раз в минуту, пока экран открыт. */
     private fun followComments(topicId: String) {
         commentsJob?.cancel()
         commentsJob = viewModelScope.launch {
@@ -1401,9 +1399,16 @@ class GroupChatViewModel @Inject constructor(
     fun updateTopic(topicId: String, name: String, iconEmoji: String) {
         viewModelScope.launch {
             groupRepository.updateTopic(topicId, name, iconEmoji)
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+                .reportTopicError()
         }
     }
+
+    fun deleteTopic(topicId: String) { viewModelScope.launch { groupRepository.deleteTopic(topicId).reportTopicError() } }
+    /** Задача 84: доступ темы по рангу и ранг участнику. */
+    fun setTopicGate(topicId: String, minRank: Int, accessMode: Int) { viewModelScope.launch { groupRepository.setTopicGate(topicId, minRank, accessMode).reportTopicError() } }
+    fun setMemberRank(targetId: String, rank: Int) { viewModelScope.launch { groupRepository.setMemberRank(groupId, targetId, rank).reportTopicError() } }
+    fun setTopicClosed(topicId: String, closed: Boolean) { viewModelScope.launch { groupRepository.setTopicClosed(topicId, closed).reportTopicError() } }
+    private fun Result<Unit>.reportTopicError() = onFailure { e -> _uiState.update { it.copy(error = e.message) } }
 
     // ── р237: черновик темы ────────────────────────────────────────────────
 

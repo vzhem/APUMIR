@@ -358,18 +358,23 @@ class ChannelViewModel @Inject constructor(
     }
 
     /** «Поделиться» принятым файлом (или своей копией) через системное окно. */
-    fun shareFile(file: java.io.File, displayName: String, mediaType: String) {
+    fun shareFile(file: java.io.File, displayName: String, mediaType: String, backTarget: String? = null) {
         val ctx = appContext
         viewModelScope.launch {
             runCatching {
                 val dir = java.io.File(ctx.cacheDir, "shared").apply { mkdirs() }
                 val dst = java.io.File(dir, displayName.ifBlank { file.name })
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { file.copyTo(dst, overwrite = true) }
-                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", dst)
+                val caption = backTarget?.let { com.vladimir.messenger.data.link.ShortShare.shortened(ctx, it) }
+                // Задача 82: ссылка встраивается и в саму картинку - плашка
+                // «Переслано из APU» + ссылка сверху общей копии (оригинал цел).
+                val stamped = caption?.let { com.vladimir.messenger.data.link.ShareImageStamp.stamp(ctx, dst, mediaType, it) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", stamped ?: dst)
                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
                     .setType(mediaType.ifBlank { "application/octet-stream" })
                     .putExtra(android.content.Intent.EXTRA_STREAM, uri)
                     .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (caption != null) intent.putExtra(android.content.Intent.EXTRA_TEXT, caption) else if (backTarget != null) _uiState.update { it.copy(error = appContext.getString(R.string.share_backlink_no_link)) }
                 val chooser = android.content.Intent.createChooser(intent, appContext.getString(R.string.ch_share_chooser))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 ctx.startActivity(chooser)

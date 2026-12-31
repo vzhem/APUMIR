@@ -51,9 +51,11 @@ object GroupPermissions {
         const val MANAGE_TOPICS = 1L shl 5
         const val ADD_ADMINS = 1L shl 6
         const val REMAIN_ANONYMOUS = 1L shl 7
+        /** Задача 84: выдача/изменение рангов участников (отдельное право). */
+        const val ASSIGN_RANKS = 1L shl 8
 
         val ALL: Long = CHANGE_INFO or DELETE_MESSAGES or BAN_USERS or INVITE_USERS or
-            PIN_MESSAGES or MANAGE_TOPICS or ADD_ADMINS or REMAIN_ANONYMOUS
+            PIN_MESSAGES or MANAGE_TOPICS or ADD_ADMINS or REMAIN_ANONYMOUS or ASSIGN_RANKS
 
         /**
          * Набор по умолчанию при назначении администратора: как в Telegram —
@@ -73,6 +75,7 @@ object GroupPermissions {
             Entry(MANAGE_TOPICS, "Управлять темами", "Создание, переименование и закрытие тем"),
             Entry(ADD_ADMINS, "Добавлять администраторов", "Назначать и снимать администраторов"),
             Entry(REMAIN_ANONYMOUS, "Оставаться анонимным", "Писать от имени группы"),
+            Entry(ASSIGN_RANKS, "Выдавать ранги", "Ставить участникам ранг от 1 до 5"),
         )
     }
 
@@ -197,10 +200,13 @@ object GroupPermissions {
      */
     const val ADMIN_EXPLICIT_ZERO_MASK_FLAG = 1L shl 29
 
-    /** Accept known admin bits, legacy zero, or the exact explicit-zero marker. */
+    /**
+     * Accept known admin bits, legacy zero, or the exact explicit-zero marker.
+     * Задача 84: маска админа валидна, если не ставит биты выше ASSIGN_RANKS.
+     */
     fun validatedAdminAuthorityMask(mask: Long): Long? = when {
         mask == ADMIN_EXPLICIT_ZERO_MASK_FLAG -> mask
-        Admin.visibleMask(mask) == mask -> mask
+        (mask and Admin.ALL.inv()) == 0L -> mask
         else -> null
     }
 

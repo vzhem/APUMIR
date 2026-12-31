@@ -110,11 +110,14 @@ fun HeartGameHeaderStatus(modifier: Modifier = Modifier, onClick: (() -> Unit)? 
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(Icons.Default.Favorite, null, tint = Color(0xFFE0245E), modifier = Modifier.size(13.dp))
+        // Шапка теперь всегда на светлом пузыре (задача 61), поэтому статус
+        // красится пузырными чернилами, а не обоями (задача 62): обоинный
+        // почти-белый цвет в тёмной теме замывал счёт и место.
         Text(score.toString(), style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold, color = heartWallpaperTextColor())
-        Text("·", style = MaterialTheme.typography.labelSmall, color = heartWallpaperMutedColor())
+            fontWeight = FontWeight.Bold, color = ApuBubbleTextColor)
+        Text("·", style = MaterialTheme.typography.labelSmall, color = ApuBubbleMutedColor)
         Text(stringResource(R.string.heart_game_header_place, place?.toString() ?: "—"),
-            style = MaterialTheme.typography.labelSmall, color = heartWallpaperMutedColor(), maxLines = 1)
+            style = MaterialTheme.typography.labelSmall, color = ApuBubbleMutedColor, maxLines = 1)
     }
 }
 

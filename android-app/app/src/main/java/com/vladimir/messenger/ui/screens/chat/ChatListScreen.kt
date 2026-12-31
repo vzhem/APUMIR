@@ -226,6 +226,9 @@ fun ChatListScreen(
 
                 TopAppBar(
                     modifier = Modifier.chatListTopBubble(),
+                    // Инсеты статус-бара применяет сам пузырь (задача 63), иначе
+                    // его поверхность заходит под часы/батарею, а контент — нет.
+                    windowInsets = WindowInsets(0, 0, 0, 0),
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         // Прокрутка НЕ должна красить панель: под ней обои APU.
@@ -268,8 +271,9 @@ fun ChatListScreen(
                                                 uiState.rankVip,
                                             ),
                                             fontWeight = FontWeight.Bold,
+                                            // Не-VIP: пузырные чернила, не onSurface (задача 62).
                                             color = if (uiState.rankVip) Color(0xFF8A5F00)
-                                            else MaterialTheme.colorScheme.onSurface,
+                                            else ApuBubbleTextColor,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -301,6 +305,7 @@ fun ChatListScreen(
                                     contentDescription = stringResource(R.string.chat_scan_qr),
                                     size = 38.dp,
                                     corner = 12.dp,
+                                    gloss = 0.35f, // глянец приглушён (задача 62)
                                 )
                             }
                             ChatListHeaderMenu(
@@ -1149,8 +1154,8 @@ private fun SectionPage(
                 ) {
                     // Истории: полоса сверху ленты.
                     if (showStories) item(key = "stories") {
-                        // Истории — в отдельном пузыре во всю ширину ленты (задача 61).
-                        com.vladimir.messenger.ui.components.ApuBubble(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        // Истории — в отдельном пузыре, обхватывающем полосу (задача 63): во всю ширину он выглядел пустой широкой карточкой при одной-двух историях.
+                        com.vladimir.messenger.ui.components.ApuBubble(modifier = Modifier.wrapContentWidth(align = Alignment.Start).padding(horizontal = 12.dp, vertical = 4.dp)) {
                             com.vladimir.messenger.ui.components.StoriesStrip(
                                 stories = storiesNow,
                                 onAddClick = onAddStory,

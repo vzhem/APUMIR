@@ -2,11 +2,13 @@ package com.vladimir.messenger.data.group
 
 import android.util.Log
 import com.vladimir.messenger.data.local.dao.GroupDao
+import com.vladimir.messenger.data.local.dao.MessageDao
 import com.vladimir.messenger.data.local.entity.GroupTopicEntity
 
 /** Applies only topic-management packets after re-reading both local and authenticated actors. */
 internal class GroupTopicIngress(
     private val groupDao: GroupDao,
+    private val messageDao: MessageDao,
     private val clock: () -> Long,
 ) {
     suspend fun create(me: String, senderId: String, packet: GroupWire.Packet.TopicCreated) {
@@ -43,6 +45,25 @@ internal class GroupTopicIngress(
         groupDao.updateTopicIcon(packet.topicId, packet.iconEmoji.take(16))
     }
 
+    /**
+     * Задача 73: удаление темы тем же действием, что у автора: тема и её
+     * сообщения уходят локально. Служебная General удалению не подлежит,
+     * даже если пакет пришёл (защита от подделки/ошибки старой версии).
+     */
+    suspend fun delete(me: String, senderId: String, packet: GroupWire.Packet.TopicDeleted) {
+        val group = groupDao.getGroupById(packet.groupId) ?: return
+        if (group.isLeft) return
+        val local = groupDao.getMember(packet.groupId, me) ?: return
+        val topic = groupDao.getTopicById(packet.topicId) ?: return
+        if (topic.isGeneral || topic.groupId != packet.groupId) return
+        if (!GroupAuthority.isActiveParticipant(group.ownerId, me, local.role, local.isBanned) ||
+            !canManageGroupTopics(groupDao, packet.groupId, senderId)
+        ) return
+        messageDao.deleteTopicMessages(packet.groupId, packet.topicId)
+        groupDao.deleteTopic(packet.topicId)
+        Log.i(TAG, "topic deleted group=${packet.groupId} topic=${packet.topicId}")
+    }
+
     suspend fun apply(me: String, senderId: String, packet: GroupWire.Packet.Topics) {
         val group = groupDao.getGroupById(packet.groupId) ?: return
         if (group.isLeft) return
@@ -63,8 +84,13 @@ internal class GroupTopicIngress(
                         ownerName = senderName,
                         iconEmoji = entry.iconEmoji,
                         createdAtMs = now,
+                        minRank = entry.minRank,
+                        accessMode = entry.accessMode,
                     ),
                 )
+            } else {
+                // Задача 84: снимок несёт доступ темы по рангу.
+                groupDao.updateTopicGate(entry.topicId, entry.minRank, entry.accessMode)
             }
         }
         Log.i(TAG, "topics applied group=${packet.groupId} count=${packet.entries.size}")

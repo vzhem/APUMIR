@@ -45,6 +45,7 @@ fun ApuBubbleField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    readOnly: Boolean = false,
     label: (@Composable () -> Unit)? = null,
     placeholder: (@Composable () -> Unit)? = null,
     leadingIcon: (@Composable () -> Unit)? = null,
@@ -85,7 +86,9 @@ fun ApuBubbleField(
     ) {
         OutlinedTextField(
             value = value,
-            onValueChange = onValueChange,
+            onValueChange = if (readOnly) ({ _: String -> }) else onValueChange,
+            readOnly = readOnly,
+            enabled = !readOnly,
             modifier = Modifier.fillMaxWidth(),
             label = label,
             placeholder = placeholder,

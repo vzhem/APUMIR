@@ -501,6 +501,7 @@ private fun FileLibraryList(
                         Icon(
                             imageVector = Icons.Filled.PlayCircle,
                             contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(28.dp),
                         )
                     }
@@ -515,6 +516,9 @@ private fun FileLibraryList(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium,
+                        // Строка списка лежит прямо на обоях страницы группы:
+                        // тема обязательна, иначе на тёмной — чёрный текст (72).
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = "${StoragePolicy.format(item.sizeBytes)} • ${formatLibraryDate(item.atMs)}",
@@ -548,6 +552,9 @@ private fun LibraryEmpty(@androidx.annotation.StringRes titleRes: Int) {
         Text(
             text = stringResource(titleRes),
             style = MaterialTheme.typography.titleMedium,
+            // Тело живёт и на странице группы (обои): без явного цвета
+            // заголовок пустоты на тёмной теме — чёрный на тёмном (задача 72).
+            color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
             text = stringResource(R.string.library_empty_hint),

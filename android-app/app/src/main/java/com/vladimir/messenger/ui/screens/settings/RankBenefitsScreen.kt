@@ -84,7 +84,12 @@ import com.vladimir.messenger.ui.components.DiagnosticsActionStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RankBenefitsScreen(onBackClick: () -> Unit, onOpenPet: () -> Unit = {}) {
+fun RankBenefitsScreen(
+    onBackClick: () -> Unit,
+    onOpenPet: () -> Unit = {},
+    onOpenPeerChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
+    onAddPeerContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
+) {
     val context = LocalContext.current
     // Счётчик обновляется после промокода: увеличиваем метку - и ранг с
     // числом друзей перечитываются из хранилища.
@@ -208,11 +213,8 @@ fun RankBenefitsScreen(onBackClick: () -> Unit, onOpenPet: () -> Unit = {}) {
                                             ApuVipBadge()
                                         }
                                     }
-                                    Text(
-                                        stringResource(R.string.rank_confirmed_friends, earned),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = HintBubbleMutedColor,
-                                    )
+                                    // Тап открывает список приглашённых друзей (задача 65).
+                                    ConfirmedFriendsCountText(earned, onOpenPeerChat, onAddPeerContact)
                                 }
                                 ApuSettingsChip(stringResource(R.string.rank_your_rank))
                             }

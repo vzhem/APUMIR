@@ -44,6 +44,8 @@ class GroupRouter(
     private val contactReset: ContactResetCoordinator,
     private val avatarVideos: AvatarVideoCoordinator,
     private val deviceIdentities: DeviceIdentityCoordinator? = null,
+    /** Задача 84: кадры рангов; null - старые вызовы без фабрки (тесты). */
+    private val rankIngress: GroupRankIngress? = null,
 ) {
 
     suspend fun routeIncoming(
@@ -90,6 +92,15 @@ class GroupRouter(
             return ingressStage("grp_profile_apply") {
                 deviceIdentities?.receive(senderId, text, senderAuthenticated = verifiedIdentity) ?: true
             }
+        }
+        // Задача 84: ранги и доступ тем по рангу своим видом, до общего
+        // разбора (как видеоаватары). Своя проверка прав — в самом ингрессе.
+        if (ingressStage("grp_rank") { GroupRankWire.isPacket(text) }) {
+            if (!hasVerifiedGroupSenderIdentity(senderAuthenticated, pairedMirrorSourceAuthenticated)) {
+                Log.w(TAG, "rank control without verified sender identity dropped sender=$senderId")
+                return true
+            }
+            return ingressStage("grp_rank_apply") { rankIngress?.receive(senderId, text) ?: true }
         }
         if (!ingressStage("grp_kind") { GroupWire.isGroupPacket(text) }) return false
 

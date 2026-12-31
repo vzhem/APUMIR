@@ -24,6 +24,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCREEN = ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/screens/saved/SavedScreen.kt"
+# Панель ввода вынесена в отдельный файл (задача 55: тулбар чата в Избранном).
+BAR = ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/screens/saved/SavedInputBar.kt"
 VIEW_MODEL = ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/screens/saved/SavedViewModel.kt"
 
 
@@ -31,25 +33,28 @@ class SavedInputContractTest(unittest.TestCase):
 
     def test_screen_writes_notes_like_a_chat(self):
         text = SCREEN.read_text()
+        bar = BAR.read_text()
         # Панель ввода - в нижней панели экрана, рядом с панелью разделов.
         self.assertIn("SavedInputBar(", text)
         self.assertIn("bottomBar = {", text)
         self.assertIn("onSend = {", text)
+        # Внутренности панели живут в SavedInputBar.kt (вынесена в задаче 55).
         # Кнопка подписана «Отправить» - как в чате.
-        self.assertIn("label = stringResource(R.string.action_send)", text)
+        self.assertIn("label = stringResource(R.string.action_send)", bar)
         # Владелец 2026-10-07: кнопка отправки — фирменная ApuTextAction.
-        self.assertIn("ApuTextAction(", text)
+        self.assertIn("ApuTextAction(", bar)
         # Поле с подсказкой и пузырём APU, а не серый прямоугольник поверх обоев.
-        self.assertIn("stringResource(R.string.sv_note_hint)", text)
-        self.assertIn("apuBubbleSurface(color = Color.White)", text)
+        self.assertIn("stringResource(R.string.sv_note_hint)", bar)
+        self.assertIn("apuBubbleSurface(color = Color.White)", bar)
 
     def test_keyboard_does_not_cover_the_input_bar(self):
         text = SCREEN.read_text()
+        bar = BAR.read_text()
         # Оба уровня, как в чате: экран сжимается над клавиатурой и панель тоже.
         self.assertIn("modifier = Modifier.imePadding()", text)
-        self.assertGreaterEqual(text.count(".imePadding()"), 2)
+        self.assertGreaterEqual(text.count(".imePadding()") + bar.count(".imePadding()"), 2)
         # Активность кнопки читается из состояния поля: загорается сразу.
-        self.assertIn("inputState.text.isNotBlank()", text)
+        self.assertIn("inputState.text.isNotBlank()", bar)
 
     def test_note_goes_through_the_existing_save_path(self):
         text = SCREEN.read_text()

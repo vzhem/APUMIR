@@ -1,6 +1,7 @@
 package com.vladimir.messenger.ui.screens.chat
 
 import com.vladimir.messenger.ui.motion.scrollToItemWithMotion
+import com.vladimir.messenger.ui.motion.JumpToItemOnce
 import com.vladimir.messenger.ui.components.messageAppearance
 import com.vladimir.messenger.ui.components.ApuAction
 import com.vladimir.messenger.ui.components.ConversationHeader
@@ -78,6 +79,7 @@ fun ChatDetailScreen(
     onOpenGroup: (groupId: String, topicId: String?) -> Unit = { _, _ -> },
     /** Раунд 203: источника нет на телефоне - карточка «Вступить»/«Подписаться». */
     onJoinByLink: (link: String) -> Unit = {},
+    targetMsgId: String? = null,
     viewModel: ChatDetailViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -618,6 +620,8 @@ fun ChatDetailScreen(
                         if (filteredRows.current && rowsSnapshot?.messages === uiState.messages && rowsSnapshot?.transfers === uiState.transfers) shownRows.size else 0,
                         viewModel::onScrolledToBottom,
                     )
+                    // Задача 78: глубокая ссылка сразу к сообщению.
+                    JumpToItemOnce(targetMsgId, { shownRows.indexOfFirst { it.message?.id == targetMsgId } }) { listState.scrollToItemWithMotion(it) }
                     if (searchOpen) {
                         com.vladimir.messenger.ui.components.ChatSearchField(
                             value = searchQuery,
@@ -682,6 +686,12 @@ fun ChatDetailScreen(
                                         null
                                     },
                                     onLongPress = row.message?.let { message -> { messageSelection.toggle(message.id) } },
+                                    // Задача 83: тап по фото с нашей ссылкой в подписи - к источнику в APU.
+                                    onOpenPhotoSource = { code ->
+                                        fwdScope.launch {
+                                            com.vladimir.messenger.data.link.ShortShare.openSourceByCode(toastContext, code)
+                                        }
+                                    },
                                     // Реакция на голосовое - из его собственного
                                     // меню (точки на проигрывателе).
                                     onReactClick = row.message?.let { message ->

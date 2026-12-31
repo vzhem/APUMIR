@@ -93,11 +93,28 @@ fn duplicate_key(topic: &str, payload: &[u8]) -> DuplicateKey {
     hasher.update(topic.as_bytes());
     // MQTT topic names cannot contain U+0000, so this separator is unambiguous.
     hasher.update([0_u8]);
-    hasher.update(payload);
+    hasher.update(semantic_payload(payload));
     let digest = hasher.finalize();
     let mut key = [0_u8; 32];
     key.copy_from_slice(&digest);
     key
+}
+
+/// Подсказка адреса в конверте (`ppres|…`) несёт метку времени последним
+/// полем, и отправитель ставит свежую на КАЖДУЮ отправку/повтор сообщения.
+/// Точное совпадение тела такие повторы дублями не видит: получатель снова
+/// пишет адрес в азбуку, снова будит шину событий и снова пишет «fresh
+/// presence» в журнал (сервер7, 2026-12-31: 21 кадр за ~2 мин при неизменном
+/// адресе). Для ключа дубля последнее поле (метку) отбрасываем: тот же узел,
+/// имя и адрес внутри окна — тот же факт, второй раз он уже есть. Кадры
+/// с другим адресом ключ не делят и проходят как раньше.
+fn semantic_payload(payload: &[u8]) -> &[u8] {
+    if payload.starts_with(b"ppres|") {
+        if let Some(sep) = payload.iter().rposition(|b| *b == b'|') {
+            return &payload[..sep];
+        }
+    }
+    payload
 }
 
 #[cfg(test)]
@@ -123,6 +140,19 @@ mod tests {
         assert!(filter.should_accept("p2pm2/msg/pk_b", b"relay|m1", now));
         assert!(filter.should_accept("p2pm2/msg/pk_a", b"relay|m2", now));
         assert_eq!(filter.len(), 3);
+    }
+
+    #[test]
+    fn ppres_repeat_with_new_timestamp_is_a_duplicate() {
+        let now = Instant::now();
+        let mut filter = MqttDuplicateFilter::new();
+        let first = b"ppres|pk_a|Alice|1.2.3.4:7777|relay|3|1730000000000";
+        let repeat = b"ppres|pk_a|Alice|1.2.3.4:7777|relay|3|1730000005000";
+        let moved = b"ppres|pk_a|Alice|5.6.7.8:7777|relay|3|1730000005000";
+        assert!(filter.should_accept("p2pm2/msg/pk_b", first, now));
+        assert!(!filter.should_accept("p2pm2/msg/pk_b", repeat, now + Duration::from_secs(5)));
+        // Другой адрес — уже не повтор: подсказка обязана дойти.
+        assert!(filter.should_accept("p2pm2/msg/pk_b", moved, now + Duration::from_secs(5)));
     }
 
     #[test]

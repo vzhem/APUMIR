@@ -278,6 +278,10 @@
     <string name="settings_connection_status">Статус соединения</string>
     <string name="settings_public_ip">Публичный IP</string>
     <string name="settings_public_ip_unknown">Не удалось определить (нет сети?)</string>
+    <string name="settings_public_ip_history_title">История публичных IP</string>
+    <string name="settings_public_ip_history_empty">История пуста: адрес ещё ни разу не определялся при включённой сети.</string>
+    <string name="settings_public_ip_seen">с %1$s · последний раз %2$s</string>
+    <string name="settings_public_ip_current">сейчас</string>
     <string name="settings_restart_engine">Перезапустить сетевой движок</string>
     <string name="settings_restart_engine_hint">Пересоединиться со всеми пирами</string>
     <string name="settings_collect_peers">Собрать данные об абонентах</string>
@@ -809,6 +813,13 @@
     <string name="group_delete_for_me">Удалить только у себя</string>
     <string name="group_pinned">Закреплено</string>
     <string name="group_topic_name">Название темы</string>
+    <string name="group_topic_open">Перейти к теме</string>
+    <string name="group_topic_edit">Редактировать тему</string>
+    <string name="group_topic_close">Закрыть тему</string>
+    <string name="group_topic_reopen">Снова открыть тему</string>
+    <string name="group_topic_delete">Удалить тему</string>
+    <string name="group_topic_delete_q">Удалить тему?</string>
+    <string name="group_topic_delete_body">Тема %1$s и все её сообщения будут удалены у всех участников. Это действие нельзя отменить.</string>
     <string name="group_cancel_reply">Отменить ответ</string>
     <!-- Защита личности -->
     <string name="identity_title">Защита личности</string>
@@ -1436,6 +1447,8 @@
     <string name="gc_saved_as">Сохранено: %1$s</string>
     <string name="gc_save_failed">Не удалось сохранить файл</string>
     <string name="gc_share_error">Не удалось поделиться: %1$s</string>
+    <string name="share_backlink_no_link">Файл отправлен без ссылки в APU: сервис коротких ссылок не ответил</string>
+    <string name="share_forwarded_from_apu">Переслано из APU</string>
     <string name="gc_choose_topic">Выберите тему</string>
     <string name="gc_poll_needs">Нужны вопрос и хотя бы два варианта ответа</string>
     <string name="gc_saved_fav">Добавлено в избранное</string>
@@ -1630,6 +1643,9 @@
     <string name="upd_whats_new">Что нового:</string>
     <string name="upd_downloading">Скачивание обновления…</string>
     <string name="upd_later">Позже</string>
+    <string name="upd_ready_title">Обновление скачано</string>
+    <string name="upd_ready_body_tpl">Версия %1$s скачана и готова к установке. Приложение обновится сейчас — переписка и файлы сохранятся.</string>
+    <string name="upd_ready_install">Обновить</string>
     <string name="upd_download_unknown_error">неизвестная причина</string>
     <string name="upd_patch_installed">Патч собран — открылся установщик.</string>
     <string name="upd_download_started">Скачивание началось. Дождитесь окончания — второе нажатие не нужно. Готовый файл появится в «Настройки → Обновления».</string>
@@ -1964,6 +1980,10 @@
     <string name="ch_photo_index">Фото %1$d</string>
     <string name="ch_more_photos">Ещё фото (%1$d/%2$d)</string>
     <string name="rank_confirmed_friends">Подтверждённых друзей: %1$d</string>
+    <string name="rank_confirmed_friends_title">Приглашённые друзья</string>
+    <string name="rank_confirmed_friends_empty">Пока нет подтверждённых приглашений: друг перейдёт по вашей ссылке, установит APU — и приглашение появится здесь.</string>
+    <string name="rank_confirmed_at">подтверждён %1$s</string>
+    <string name="rank_confirmed_dates_note">Даты начали вести с этой версии — у ранних приглашений их нет.</string>
     <string name="rank_to_vip">До VIP осталось ранговых единиц: %1$d</string>
     <string name="rank_promo_chip">промокод +%1$d</string>
     <string name="rank_total_qualified">Всего к рангу: %1$d</string>
@@ -2288,6 +2308,14 @@
     <string name="mb_join_unknown">Условия вступления не указаны в приглашении</string>
     <string name="mb_send_join_request">Отправить заявку</string>
     <string name="st_official_download">Скачать с официального сайта</string>
+    <string name="st_prerelease_title">Предрелизная версия</string>
+    <string name="st_prerelease_hint">Проверить свежую сборку с GitHub (ещё не проверена)</string>
+    <string name="st_prerelease_checking">Проверяю предрелиз…</string>
+    <string name="st_prerelease_found_tpl">Предрелиз %1$s найден — нажмите, чтобы скачать</string>
+    <string name="st_prerelease_none">Новых предрелизов нет</string>
+    <string name="st_prerelease_warning_title">Непроверенная версия!</string>
+    <string name="st_prerelease_warning_body">Предрелиз %1$s ещё не проверен и не выпущен всем пользователям. Это может быть сборка с ошибками — возможны сбои и потеря чатов или файлов. Скачивайте только если понимаете риск.</string>
+    <string name="st_prerelease_download">Скачать предрелиз</string>
     <string name="st_official_download_version">Скачать с официального сайта — v%1$s</string>
     <string name="st_official_checking">Проверяем версию на официальном сайте…</string>
     <string name="st_official_check_download_hint">Проверить свежую версию и скачать, если она новее установленной</string>
@@ -2919,4 +2947,24 @@
     <string name="library_empty_media">Медиа пока нет</string>
     <string name="chat_media_picker_camera">Камера</string>
     <string name="library_download_started">Просим файл у участников — он появится здесь, когда скачается.</string>
+    <!-- Задача 84: ранги участников и доступ тем по рангу -->
+    <string name="group_rank_label">Ранг %1$d</string>
+    <string name="group_rank_set">Ранг</string>
+    <string name="group_rank_pick_hint">Выберите ранг участнику</string>
+    <string name="group_topic_gate">Доступ темы</string>
+    <string name="group_topic_gate_pick">Мин. ранг и доступ</string>
+    <string name="group_topic_gate_hint">От какого ранга открыта тема и что видят участники младшего ранга</string>
+    <string name="group_topic_gate_min">Тема с ранга</string>
+    <string name="group_topic_mode_hidden">Скрывать тему</string>
+    <string name="group_topic_mode_hidden_hint">Не видна вовсе участникам младшего ранга</string>
+    <string name="group_topic_mode_locked">Видна, но закрыта</string>
+    <string name="group_topic_mode_locked_hint">Видна с замком, войти нельзя</string>
+    <string name="group_topic_mode_readonly">Только чтение</string>
+    <string name="group_topic_mode_readonly_hint">Можно читать, писать нельзя</string>
+    <string name="group_topic_locked_notice">Тема доступна с ранга %1$d</string>
+    <string name="group_topic_readonly_notice">Тема только для чтения — писать можно с ранга %1$d</string>
+    <string name="group_topic_gate_rank_needed">Вам нужен ранг %1$d</string>
+    <string name="admin_member_rank">Ранг участника</string>
+    <string name="admin_rank_right">Выдача рангов</string>
+    <string name="group_rank_edit">Изменить ранг</string>
 </resources>

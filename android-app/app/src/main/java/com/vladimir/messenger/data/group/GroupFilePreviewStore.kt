@@ -1,5 +1,6 @@
 package com.vladimir.messenger.data.group
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
@@ -133,12 +134,25 @@ class GroupFilePreviewStore(private val root: File) {
         files.sortedBy { it.lastModified() }.take(excess).forEach { it.delete() }
     }
 
-    private fun isSha256(value: String): Boolean =
-        value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' }
-
-    private companion object {
+    companion object {
         const val TAG = "GroupPreviewStore"
         const val MAX_SIDE_PX = 640
         const val MAX_THUMBNAILS = 2048
+
+        fun isSha256(value: String): Boolean =
+            value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' }
+
+        /**
+         * Задача 75: готовая миниатюра по хэшу без доступа к живому стору —
+         * чип staged-вложения в UI показывает фото до отправки. Корень тот
+         * же, что у GroupFileSwarm.previewStore.
+         */
+        fun previewFile(context: Context, sha256: String): File? =
+            if (isSha256(sha256)) {
+                File(File(context.noBackupFilesDir, "group_file_preview/v1"), "$sha256.jpg")
+                    .takeIf { it.isFile }
+            } else {
+                null
+            }
     }
 }

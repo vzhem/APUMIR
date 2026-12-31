@@ -25,6 +25,7 @@ import com.vladimir.messenger.data.group.GroupInviteLinks
 import com.vladimir.messenger.data.group.invitePromptFor
 import com.vladimir.messenger.data.link.LinkShortener
 import com.vladimir.messenger.data.link.ShortLinks
+import com.vladimir.messenger.data.link.ApuOpenLinks
 import com.vladimir.messenger.data.call.CallIncoming
 import com.vladimir.messenger.data.call.CallManager
 import com.vladimir.messenger.data.call.CallStateMachine
@@ -150,6 +151,8 @@ class MainActivity : ComponentActivity() {
 
     /** Ссылка-приглашение в группу: сначала спрашиваем разрешение, потом ведём в «Группы». */
     private var pendingGroupInviteLink by mutableStateOf<String?>(null)
+    // Задача 78: «открыть место в APU» из расшаренного сообщения.
+    private var pendingOpenTarget by mutableStateOf<ApuOpenLinks.Target?>(null)
 
     /**
      * Тап по уведомлению: (chatId, topicId) - куда вести. topicId null -
@@ -386,6 +389,15 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        // Задача 78: «открыть место в APU» - прямой переход в чат/тему/пост
+        // без окна приглашения (ссылку прислали из чужого мессенджера).
+        val openTarget = ApuOpenLinks.parse(rawUri)
+        if (openTarget != null) {
+            lastHandledInviteUri = rawUri
+            pendingOpenTarget = openTarget
+            return
+        }
+
         // Короткая ссылка https://<хост>/s/<код>: что за ней - знает только
         // наш сервис. Спрашиваем его и дальше идём как с обычной ссылкой:
         // на канал, пост, группу или контакт.
@@ -468,6 +480,11 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             Log.i("MainActivity", "Short link expanded")
+            val openTarget = ApuOpenLinks.parse(full)
+            if (openTarget != null) {
+                pendingOpenTarget = openTarget
+                return@launch
+            }
             if (GroupInviteLinks.parseTarget(full) != null) {
                 // Дальше как обычная ссылка на группу: сначала спрашиваем, потом
                 // ведём в «Сообщества». Внутрь отдаём полную ссылку, чтобы
@@ -797,6 +814,8 @@ class MainActivity : ComponentActivity() {
                         initialGroupInvite = pendingGroupInvite,
                         pendingChatLink = pendingChatLink,
                         onChatLinkConsumed = { pendingChatLink = null },
+                        pendingOpenLink = pendingOpenTarget,
+                        onOpenLinkConsumed = { pendingOpenTarget = null },
                         pendingOpenSupport = pendingOpenSupport,
                         onSupportLinkConsumed = { pendingOpenSupport = false },
                     )

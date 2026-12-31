@@ -832,13 +832,19 @@ class ChatDetailViewModel @Inject constructor(
                 val dir = java.io.File(ctx.cacheDir, "shared").apply { mkdirs() }
                 val dst = java.io.File(dir, transfer.displayName)
                 src.copyTo(dst, overwrite = true)
+                // Задача 78: подпись со ссылкой обратно в этот чат и сообщение.
+                val backTarget = com.vladimir.messenger.data.link.ApuOpenLinks.chat(chatId, transfer.messageId)
+                val caption = com.vladimir.messenger.data.link.ShortShare.shortened(ctx, backTarget)
+                // Задача 82: ссылка встраивается и в саму картинку (плашка сверху копии).
+                val stamped = caption?.let { com.vladimir.messenger.data.link.ShareImageStamp.stamp(ctx, dst, transfer.mediaType, it) }
                 val uri = androidx.core.content.FileProvider.getUriForFile(
-                    ctx, ctx.packageName + ".fileprovider", dst,
+                    ctx, ctx.packageName + ".fileprovider", stamped ?: dst,
                 )
                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
                     .setType(transfer.mediaType)
                     .putExtra(android.content.Intent.EXTRA_STREAM, uri)
                     .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (caption != null) intent.putExtra(android.content.Intent.EXTRA_TEXT, caption) else if (backTarget != null) _uiState.update { it.copy(error = appContext.getString(R.string.share_backlink_no_link)) }
                 ctx.startActivity(
                     android.content.Intent.createChooser(intent, appContext.getString(R.string.cd_share_chooser))
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)

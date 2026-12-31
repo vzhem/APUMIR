@@ -593,6 +593,17 @@ interface MessageDao {
     )
     suspend fun countTopicTexts(chatId: String, topicId: String, partPattern: String): Int
 
+    /** Задача 79: самое свежее видимое сообщение темы (пересчёт подписи после удалений). */
+    @Query(
+        "SELECT * FROM messages WHERE chatId = :chatId AND topicId = :topicId " +
+            "AND content NOT LIKE :partPattern ORDER BY timestamp DESC, id DESC LIMIT 1"
+    )
+    suspend fun latestVisibleInTopic(chatId: String, topicId: String, partPattern: String): MessageEntity?
+
+    /** Задача 79: мои сообщения с файлом по хэшу — авторскую копию уборка не сносит. */
+    @Query("SELECT COUNT(*) FROM messages WHERE chatId = :chatId AND senderId = :senderId AND content LIKE :pattern")
+    suspend fun countAuthoredWithSha(chatId: String, senderId: String, pattern: String): Int
+
     /** Текстовые сообщения темы между [afterMs] и [beforeMs] (не включая), от новых к старым, не больше [limit]. */
     @Query(
         "SELECT * FROM messages WHERE chatId = :chatId AND topicId = :topicId " +

@@ -220,6 +220,10 @@
     <string name="settings_connection_status">Connection status</string>
     <string name="settings_public_ip">Public IP</string>
     <string name="settings_public_ip_unknown">Could not detect (no network?)</string>
+    <string name="settings_public_ip_history_title">Public IP history</string>
+    <string name="settings_public_ip_history_empty">No history yet: the address has not been detected with the network on.</string>
+    <string name="settings_public_ip_seen">since %1$s · last seen %2$s</string>
+    <string name="settings_public_ip_current">now</string>
     <string name="settings_restart_engine">Restart network engine</string>
     <string name="settings_restart_engine_hint">Reconnect to all peers</string>
     <string name="settings_collect_peers">Collect peer data</string>
@@ -705,6 +709,13 @@
     <string name="group_delete_for_me">Delete for me only</string>
     <string name="group_pinned">Pinned</string>
     <string name="group_topic_name">Topic name</string>
+    <string name="group_topic_open">Open topic</string>
+    <string name="group_topic_edit">Edit topic</string>
+    <string name="group_topic_close">Close topic</string>
+    <string name="group_topic_reopen">Reopen topic</string>
+    <string name="group_topic_delete">Delete topic</string>
+    <string name="group_topic_delete_q">Delete topic?</string>
+    <string name="group_topic_delete_body">The topic %1$s and all its messages will be deleted for every participant. This cannot be undone.</string>
     <string name="group_cancel_reply">Cancel reply</string>
     <!-- Identity protection -->
     <string name="identity_title">Identity protection</string>
@@ -1332,6 +1343,8 @@
     <string name="gc_saved_as">Saved: %1$s</string>
     <string name="gc_save_failed">Couldn’t save the file</string>
     <string name="gc_share_error">Couldn’t share: %1$s</string>
+    <string name="share_backlink_no_link">File sent without an APU link: short-link service did not respond</string>
+    <string name="share_forwarded_from_apu">Forwarded from APU</string>
     <string name="gc_choose_topic">Choose a topic</string>
     <string name="gc_poll_needs">A question and at least two answer options are needed</string>
     <string name="gc_saved_fav">Added to Favorites</string>
@@ -1508,6 +1521,9 @@
     <string name="upd_whats_new">What’s new:</string>
     <string name="upd_downloading">Downloading the update…</string>
     <string name="upd_later">Later</string>
+    <string name="upd_ready_title">Update downloaded</string>
+    <string name="upd_ready_body_tpl">Version %1$s is downloaded and ready to install. The app will update now — chats and files stay intact.</string>
+    <string name="upd_ready_install">Update</string>
     <string name="upd_download_unknown_error">unknown reason</string>
     <string name="upd_patch_installed">The patch is built — the installer is opening.</string>
     <string name="upd_download_started">Download started. Please wait for it to finish — no second tap is needed. The finished file will appear under “Settings → Updates”.</string>
@@ -1836,6 +1852,10 @@
     <string name="ch_photo_index">Photo %1$d</string>
     <string name="ch_more_photos">More photos (%1$d/%2$d)</string>
     <string name="rank_confirmed_friends">Confirmed friends: %1$d</string>
+    <string name="rank_confirmed_friends_title">Invited friends</string>
+    <string name="rank_confirmed_friends_empty">No confirmed invites yet: a friend follows your link, installs APU — and the invite appears here.</string>
+    <string name="rank_confirmed_at">confirmed %1$s</string>
+    <string name="rank_confirmed_dates_note">Dates are recorded from this version on — early invites have none.</string>
     <string name="rank_to_vip">Rank units left to VIP: %1$d</string>
     <string name="rank_promo_chip">promo code +%1$d</string>
     <string name="rank_total_qualified">Total toward rank: %1$d</string>
@@ -2614,6 +2634,14 @@ The file is not on this phone</string>
     <string name="mb_join_unknown">The invitation doesn’t state the joining terms</string>
     <string name="mb_send_join_request">Send a request</string>
     <string name="st_official_download">Download from the official site</string>
+    <string name="st_prerelease_title">Prerelease version</string>
+    <string name="st_prerelease_hint">Check the newest GitHub build (unverified)</string>
+    <string name="st_prerelease_checking">Checking prerelease…</string>
+    <string name="st_prerelease_found_tpl">Prerelease %1$s found — tap to download</string>
+    <string name="st_prerelease_none">No new prereleases</string>
+    <string name="st_prerelease_warning_title">Unverified version!</string>
+    <string name="st_prerelease_warning_body">Prerelease %1$s has not been verified and is not released to all users yet. It may contain bugs — crashes and loss of chats or files are possible. Download only if you understand the risk.</string>
+    <string name="st_prerelease_download">Download prerelease</string>
     <string name="st_official_download_version">Download from the official site — v%1$s</string>
     <string name="st_official_checking">Checking the version on the official site…</string>
     <string name="st_official_check_download_hint">Check for a fresh version and download it if it is newer than the installed one</string>
@@ -2903,4 +2931,24 @@ The file is not on this phone</string>
     <string name="library_empty_media">No media yet</string>
     <string name="chat_media_picker_camera">Camera</string>
     <string name="library_download_started">Asking members for the file — it will appear here once downloaded.</string>
+    <!-- Task 84: member ranks and topic access by rank -->
+    <string name="group_rank_label">Rank %1$d</string>
+    <string name="group_rank_set">Rank</string>
+    <string name="group_rank_pick_hint">Choose a rank for the member</string>
+    <string name="group_topic_gate">Topic access</string>
+    <string name="group_topic_gate_pick">Min. rank &amp; access</string>
+    <string name="group_topic_gate_hint">From which rank the topic opens and what lower-rank members see</string>
+    <string name="group_topic_gate_min">Topic from rank</string>
+    <string name="group_topic_mode_hidden">Hide topic</string>
+    <string name="group_topic_mode_hidden_hint">Not visible to lower-rank members at all</string>
+    <string name="group_topic_mode_locked">Visible but locked</string>
+    <string name="group_topic_mode_locked_hint">Shown with a lock, cannot enter</string>
+    <string name="group_topic_mode_readonly">Read only</string>
+    <string name="group_topic_mode_readonly_hint">Can read, cannot write</string>
+    <string name="group_topic_locked_notice">Topic opens at rank %1$d</string>
+    <string name="group_topic_readonly_notice">Read-only topic — writing from rank %1$d</string>
+    <string name="group_topic_gate_rank_needed">You need rank %1$d</string>
+    <string name="admin_member_rank">Member rank</string>
+    <string name="admin_rank_right">Assign ranks</string>
+    <string name="group_rank_edit">Change rank</string>
 </resources>

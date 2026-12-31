@@ -46,7 +46,8 @@ class GroupAuthorityWireTest {
         assertNull(GroupWire.parse(packet("")))
         assertNull(GroupWire.parse(packet("!,,ADMIN,1")))
         assertNull(GroupWire.parse(packet("$id,,OWNER,0")))
-        assertNull(GroupWire.parse(packet("$id,,ADMIN,256")))
+        // Задача 84: бит 256 (ASSIGN_RANKS) теперь легален; неизвестный 512 отклоняем.
+        assertNull(GroupWire.parse(packet("$id,,ADMIN,512")))
         assertNull(GroupWire.parse(packet(
             "$id,,ADMIN,${GroupPermissions.ADMIN_EXPLICIT_ZERO_MASK_FLAG or GroupPermissions.Admin.CHANGE_INFO}")))
         assertNull(GroupWire.parse(packet("$id,,MEMBER,1")))

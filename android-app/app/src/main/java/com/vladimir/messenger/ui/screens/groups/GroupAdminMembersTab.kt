@@ -1,6 +1,7 @@
 package com.vladimir.messenger.ui.screens.groups
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,6 +70,8 @@ internal fun MembersTab(
     onQueryChange: (String) -> Unit,
     onToggleAdmin: (String, Boolean) -> Unit,
     onTogglePermission: (String, Long, Boolean) -> Unit,
+    onSetRank: ((String, Int) -> Unit)? = null,
+    canAssignRanks: Boolean = false,
     onBlock: (String, Boolean) -> Unit,
     onResync: () -> Unit,
     /**
@@ -110,6 +117,8 @@ internal fun MembersTab(
                     vip = member.nodeId.lowercase() in vipNodeIds,
                     onToggleAdmin = { onToggleAdmin(member.nodeId, member.role != GroupRole.ADMIN) },
                     onTogglePermission = { flag, enabled -> onTogglePermission(member.nodeId, flag, enabled) },
+                    onSetRank = onSetRank?.let { set -> { rank -> set(member.nodeId, rank) } },
+                    canAssignRanks = canAssignRanks,
                     onBlock = { onBlock(member.nodeId, true) },
                     onUnblock = { onBlock(member.nodeId, false) },
                 )
@@ -128,6 +137,8 @@ internal fun MemberRow(
     vip: Boolean = false,
     onToggleAdmin: () -> Unit,
     onTogglePermission: (Long, Boolean) -> Unit,
+    onSetRank: ((Int) -> Unit)? = null,
+    canAssignRanks: Boolean = false,
     onBlock: () -> Unit,
     onUnblock: () -> Unit,
 ) {
@@ -195,6 +206,45 @@ internal fun MemberRow(
             }
             val canRestrict = GroupAdminPolicy.canRestrictMember(isOwner, allMembers, member)
             val canUnban = GroupAdminPolicy.canUnbanMember(isOwner, allMembers, member)
+            // Задача 84: ранг виден всем; менять — владелец и админы с правом (не себе, не владельцу).
+            var rankDialog by remember { mutableStateOf(false) }
+            val canSetRank = canAssignRanks && onSetRank != null && !member.isMe &&
+                allMembers.firstOrNull { it.nodeId == member.nodeId }?.let { it.role != GroupRole.OWNER } != false
+            Row(
+                modifier = Modifier.padding(top = 4.dp)
+                    .then(if (canSetRank) Modifier.clickable { rankDialog = true } else Modifier),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.group_rank_label, member.rank),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (canSetRank) FontWeight.SemiBold else FontWeight.Normal,
+                    color = ApuBubbleMutedColor,
+                )
+                if (canSetRank) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = stringResource(R.string.group_rank_edit),
+                        modifier = Modifier.size(12.dp),
+                        tint = ApuBubbleMutedColor,
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        stringResource(R.string.group_rank_edit),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ApuBubbleMutedColor,
+                    )
+                }
+            }
+            if (rankDialog && onSetRank != null) {
+                MemberRankDialog(
+                    memberName = member.displayName,
+                    currentRank = member.rank,
+                    onPick = { rank -> onSetRank(rank); rankDialog = false },
+                    onDismiss = { rankDialog = false },
+                )
+            }
             if (canManageAdmin || canRestrict || canUnban) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

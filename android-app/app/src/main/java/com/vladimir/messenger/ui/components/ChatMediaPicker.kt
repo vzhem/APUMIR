@@ -164,12 +164,16 @@ private fun loadRecentMedia(context: Context, limit: Int = 300): List<MediaRow> 
                 MediaStore.Images.Media.DATE_ADDED,
             )
         }
+        // Задача 74: без LIMIT в сортировке — на ряде прошивок (Android 14)
+        // MediaProvider роняет весь запрос из-за LIMIT в sortOrder, и галерея
+        // молча оказывалась пустой при живых снимках; предел берём выборкой
+        // уже в памяти (как и сортировка по дате).
         val cursor = context.contentResolver.query(
             base,
             projection,
             null,
             null,
-            "${MediaStore.MediaColumns.DATE_ADDED} DESC LIMIT $limit",
+            "${MediaStore.MediaColumns.DATE_ADDED} DESC",
         )
         cursor?.use {
             val idColumn = it.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
