@@ -47,10 +47,12 @@ class JSONObject private constructor(private val fields: Map<String, Any>) {
 class JSONArray(private val items: List<JSONObject>) {
     // Задача 82 (починка harness): массив релизов приходит одной строкой;
     // фикстура harness для этого пути одна - объект из той же строки.
-    constructor(source: String) : this(
-        if (source.isBlank()) emptyList()
-        else runCatching { listOf(JSONObject(source)) }.getOrDefault(emptyList())
-    )
+    constructor(source: String) : this(parse(source))
     fun length(): Int = items.size
     fun optJSONObject(index: Int): JSONObject? = items.getOrNull(index)
+    companion object {
+        private fun parse(source: String): List<JSONObject> =
+            if (source.isBlank()) emptyList()
+            else try { listOf(JSONObject(source)) } catch (e: Exception) { emptyList() }
+    }
 }
