@@ -697,11 +697,11 @@ interface GroupDao {
     suspend fun updateMemberPermissions(groupId: String, nodeId: String, permissions: Long)
 
     @Query("UPDATE group_members SET isBanned = :banned WHERE groupId = :groupId AND nodeId = :nodeId")
+    suspend fun updateMemberBanned(groupId: String, nodeId: String, banned: Boolean)
 
     // Задача 84: ранг участника 1..5.
     @Query("UPDATE group_members SET `rank` = :rank WHERE groupId = :groupId AND nodeId = :nodeId")
     suspend fun updateMemberRank(groupId: String, nodeId: String, rank: Int)
-    suspend fun updateMemberBanned(groupId: String, nodeId: String, banned: Boolean)
 
     // ── Темы ──────────────────────────────────────────────────────────────────
     @Query("SELECT * FROM group_topics WHERE groupId = :groupId ORDER BY lastMessageAtMs DESC, createdAtMs ASC")
