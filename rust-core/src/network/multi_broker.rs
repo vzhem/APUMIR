@@ -41,18 +41,36 @@ pub fn parse_broker_endpoint(text: &str) -> Option<(String, u16)> {
     if without_path.is_empty() {
         return None;
     }
-    let (host, port) = match without_path.rsplit_once(':') {
-        Some((host, port_text)) => {
-            let port: u16 = port_text.trim().parse().ok()?;
-            (host.trim(), port)
+    let (host, port) = if let Some(inner) = without_path.strip_prefix('[') {
+        // `[addr]` или `[addr]:port`. Скобки сохраняем: rumqttc собирает
+        // `format!("{host}:{port}")` и разбирает это как SocketAddr
+        // (`[::1]:1883` — валидный), WSS-ветка снимает их в split_url, а
+        // SOCKS5-мост — в connect_request_bytes. Содержимое обязано быть
+        // литералом IPv6, иначе `[abc]:1883` прошёл бы разбор и молча не
+        // заработал. Пробу брокера чинит `probe_broker` (см. ниже).
+        let (addr, tail) = inner.split_once(']')?;
+        addr.parse::<std::net::Ipv6Addr>().ok()?;
+        let port = match tail {
+            "" => DEFAULT_MQTT_PORT,
+            _ => tail.strip_prefix(':')?.parse::<u16>().ok()?,
+        };
+        (&without_path[..addr.len() + 2], port)
+    } else {
+        // Без скобок — только `host` и `host:port`. Голый IPv6 неоднозначен:
+        // `rsplit_once` на `2a00:1fa0::1` даёт хост `2a00:1fa0:` и порт `1`.
+        // Второе двоеточие не пройдёт `parse::<u16>()`.
+        match without_path.split_once(':') {
+            Some((host, text)) => (host.trim(), text.trim().parse::<u16>().ok()?),
+            None => (without_path, DEFAULT_MQTT_PORT),
         }
-        None => (without_path, DEFAULT_MQTT_PORT),
     };
-    if host.is_empty() {
+    if host.is_empty()
+        || port == 0
+        || host.contains('@')
+        || host.chars().any(char::is_whitespace)
+    {
         return None;
     }
-    // Квадратные скобки IPv6 оставляем как есть: так адрес понимает и
-    // `TcpStream::connect`, и подключение брокера.
     Some((host.to_string(), port))
 }
 
@@ -320,6 +338,46 @@ mod tests {
         ] {
             assert_eq!(parse_broker_endpoint(text), None, "принято: {text:?}");
         }
+    }
+
+    #[test]
+    fn bare_ipv6_is_rejected_and_bracketed_ipv6_is_kept() {
+        // Голый IPv6 неоднозначен: последнее двоеточие выглядит как порт
+        // (`2a00:1fa0::1` → хост `2a00:1fa0:`, порт `1`). Только скобки.
+        for text in [
+            "2a00:1fa0::1",
+            "::1",
+            "user@host:1883",
+            "host:0",
+            "[abc]:1883",
+            "[]:1883",
+            "[1:2:3:4:5:6:7]:1883",
+            "[gggg::1]:1883",
+            "[2a00:1fa0::1]extra",
+            "[2a00:1fa0::1]:",
+        ] {
+            assert_eq!(parse_broker_endpoint(text), None, "принято: {text:?}");
+        }
+        assert_eq!(
+            parse_broker_endpoint("[::1]"),
+            Some(("[::1]".to_string(), DEFAULT_MQTT_PORT))
+        );
+        assert_eq!(
+            parse_broker_endpoint("[2a00:1fa0::1]:8883"),
+            Some(("[2a00:1fa0::1]".to_string(), 8883))
+        );
+        assert_eq!(
+            parse_broker_endpoint("[::ffff:1.2.3.4]:1883"),
+            Some(("[::ffff:1.2.3.4]".to_string(), 1883))
+        );
+        assert_eq!(
+            parse_broker_endpoint("host"),
+            Some(("host".to_string(), DEFAULT_MQTT_PORT))
+        );
+        assert_eq!(
+            parse_broker_endpoint("mqtt://host:1883"),
+            Some(("host".to_string(), 1883))
+        );
     }
 
     #[test]

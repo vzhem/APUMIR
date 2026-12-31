@@ -63,17 +63,25 @@ object BrokerSettings {
         val (host, port) = if (withoutPath.startsWith("[")) {
             val end = withoutPath.indexOf(']')
             if (end <= 1) return null
+            // Содержимое скобок — именно литерал IPv6, как в ядре
+            // (`Ipv6Addr::from_str`). Иначе `[abc]:1883` прошёл бы разбор здесь,
+            // а ядро его отвергло бы уже после сохранения.
+            if (!isIpv6Literal(withoutPath.substring(1, end))) return null
             val hostPart = withoutPath.substring(0, end + 1)
             val rest = withoutPath.substring(end + 1)
             if (rest.isEmpty()) hostPart to DEFAULT_PORT.toString()
             else if (!rest.startsWith(":")) return null
             else hostPart to rest.drop(1)
         } else {
+            // Без скобок допустимы только `host` и `host:port`. Голый IPv6
+            // (`2a00:1fa0::1`) неоднозначен: ядро взяло бы последнее двоеточие
+            // за разделитель порта и получило хост `2a00:1fa0:` с портом 1.
+            if (withoutPath.count { it == ':' } > 1) return null
             val colon = withoutPath.lastIndexOf(':')
             if (colon < 0) withoutPath to DEFAULT_PORT.toString()
             else withoutPath.substring(0, colon) to withoutPath.substring(colon + 1)
         }
-        if (host.isBlank() || host.any { it.isWhitespace() }) return null
+        if (host.isBlank() || '@' in host || host.any { it.isWhitespace() }) return null
         val portNumber = port.toIntOrNull() ?: return null
         if (portNumber !in 1..65535) return null
         return "$host:$portNumber"
@@ -81,6 +89,56 @@ object BrokerSettings {
 
     /** Порт MQTT по умолчанию: тот же, что в ядре (`multi_broker`). */
     private const val DEFAULT_PORT = 1883
+
+    private fun Char.isHexDigit(): Boolean =
+        this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+
+    /** Ровно четыре десятичных октета — IPv4-хвост вида `::ffff:1.2.3.4`. */
+    private fun isIpv4Literal(text: String): Boolean {
+        val parts = text.split('.')
+        if (parts.size != 4) return false
+        for (part in parts) {
+            if (part.isEmpty() || part.length > 3 || part.any { !it.isDigit() }) return false
+            if (part.toInt() > 255) return false
+        }
+        return true
+    }
+
+    /**
+     * Литерал IPv6 без зоны (`fe80::1%eth0` не принимаем — его не принимает и
+     * `Ipv6Addr::from_str` в ядре). Правило то же, что в
+     * `network::multi_broker::parse_broker_endpoint`: 8 групп по 4 шестнадцатеричных
+     * знака, не более одного `::`, IPv4-хвост считается двумя группами.
+     */
+    private fun isIpv6Literal(text: String): Boolean {
+        if (text.length < 2 || text.length > 45) return false
+        if (text.count { it == ':' } < 2) return false
+        if (":::" in text) return false
+        var head = text
+        var ipv4Groups = 0
+        val tail = head.substringAfterLast(':')
+        if ('.' in tail) {
+            if (!isIpv4Literal(tail)) return false
+            ipv4Groups = 2
+            head = head.substringBeforeLast(':')
+            if (head.isEmpty()) return false
+        }
+        val halves = head.split("::")
+        if (halves.size > 2) return false
+        var groups = 0
+        for (half in halves) {
+            if (half.isEmpty()) continue
+            if (half.startsWith(":") || half.endsWith(":")) return false
+            for (part in half.split(':')) {
+                if (part.isEmpty() || part.length > 4 || part.any { !it.isHexDigit() }) {
+                    return false
+                }
+                groups++
+            }
+        }
+        val total = groups + ipv4Groups
+        return if (halves.size == 2) total < 8 else total == 8
+    }
 
     /** Сохранённый адрес или пустая строка («только публичные»). */
     fun text(context: Context): String =
