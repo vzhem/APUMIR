@@ -34,6 +34,11 @@ class GroupOwnershipInvariantsTest {
                 rows[id]?.let { rows[id] = it.copy(role = args[2] as String, permissions = args[3] as Long) }
                 Unit
             }
+            "updateMemberRank" -> {
+                val id = args[1] as String
+                rows[id]?.let { rows[id] = it.copy(rank = args[2] as Int) }
+                Unit
+            }
             "updateGroupOwner" -> { group = group.copy(ownerId = args[1] as String); Unit }
             "insertMember" -> { val row = args[0] as GroupMemberEntity; rows[row.nodeId] = row; Unit }
             else -> {
@@ -57,6 +62,8 @@ class GroupOwnershipInvariantsTest {
         rows["s"] = GroupMemberEntity("g", "s", displayName = "Server67", role = GroupRole.OWNER)
         dao.normalizeOwnerRows("g", "o")
         assertEquals(GroupRole.OWNER, rows.getValue("o").role)
+        // Задача 85: владелец всегда с рангом 5 (дефолт строки теперь 1).
+        assertEquals(5, rows.getValue("o").rank)
         assertEquals(GroupOwnership.FORMER_OWNER_ROLE, rows.getValue("s").role)
         assertEquals(GroupPermissions.Admin.ALL, rows.getValue("s").permissions)
     }
