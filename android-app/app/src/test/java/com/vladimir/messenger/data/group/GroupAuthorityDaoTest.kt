@@ -59,6 +59,11 @@ class GroupAuthorityDaoTest {
                 rows[id] = rows.getValue(id).copy(isBanned = args[2] as Boolean)
                 Unit
             }
+            "updateMemberRank" -> {
+                val id = args[1] as String
+                rows[id] = rows.getValue(id).copy(rank = args[2] as Int)
+                Unit
+            }
             "updateGroupMemberPermissions" -> {
                 group = group.copy(memberPermissions = args[1] as Long)
                 Unit
