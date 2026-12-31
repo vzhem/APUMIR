@@ -106,23 +106,9 @@ class GroupRepository(
      */
     private val onNicknameLearned: suspend (ownerId: String, name: String) -> Unit =
         { _, _ -> },
-    /**
-     * Куда уходят фоновые рассылки (каталог, @имя, аватар).
-     *
-     * Раньше создание группы ЖДАЛО, пока каталог разойдётся по всем контактам:
-     * на слабой сети это десятки секунд с крутилкой на экране, хотя сама
-     * группа уже была записана в базу. Теперь рассылка живёт своей жизнью, а
-     * экран открывается сразу.
-     */
+    /** Фоновые рассылки каталога/@имени/аватара: живёт свой scope, экран не ждёт раздачи каталога (десятки секунд на слабой сети). */
     private val backgroundScope: CoroutineScope =
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    /**
-     * Рой постов (этап 1, docs/CHANNEL_SWARM_DESIGN.md): манифесты постов,
-     * закреплённые ключи подписантов и подпись моих манифестов. Без
-     * хранилищ (null) всё работает по-старому: посты без манифестов, досылка
-     * только от владельца.
-     */
-    private val manifestDao: PostManifestDao? = null,
     private val signerDao: PostSignerDao? = null,
     /** Подписать манифест моим ключом личности; null - подпись недоступна. */
     private val signManifest: (PostManifest) -> PostManifest? = { null },
@@ -137,12 +123,7 @@ class GroupRepository(
      */
     private val onCountersRequest: suspend (senderId: String, packet: GroupWire.Packet.CountersRequest) -> Unit = { _, _ -> },
     private val onCounters: suspend (senderId: String, packet: GroupWire.Packet.Counters) -> Unit = { _, _ -> },
-    /**
-     * Короткие ссылки (data.link.LinkShortener): спрятать длинную ссылку за
-     * кодом и узнать, куда ведёт код. Оба вызова ходят на наш сервис; null -
-     * сервис недоступен. Без них (по умолчанию) ссылки остаются длинными, а
-     * короткие не разворачиваются - так работают JVM-тесты.
-     */
+    /** Короткие ссылки (LinkShortener); без них (тесты) ссылки длинные. */
     private val shortenLink: suspend (target: String) -> String? = { null },
     private val expandShortLink: suspend (code: String) -> String? = { null },
     /**
@@ -213,13 +194,7 @@ class GroupRepository(
     private val joinOutbox: GroupJoinOutbox? = null,
     /** История «Моих заявок» на этом телефоне: что подано, когда, и чем закончилось. */
     private val myJoinStore: MyJoinRequestStore? = null,
-    /**
-     * р250: опросы групп, тем и каналов.
-     *
-     * null - хранилища нет (так живут JVM-тесты ядра): сообщения, ответы и
-     * медленный режим работают, а опросы молча недоступны, как без него
-     * работали манифесты роя.
-     */
+    /** р250: опросы групп/тем/каналов; без хранилища (JVM-тесты) недоступны. */
     private val pollDao: com.vladimir.messenger.data.local.dao.GroupPollDao? = null,
     private val isDeferredCancelled: (String, String) -> Boolean = { _, _ -> false },
     /** Android context for local text/name colour preferences; null in JVM tests. */
@@ -232,13 +207,23 @@ class GroupRepository(
     /** Раунд 137: что уже ретранслировали (и когда) - без повторного шторма. */
     private val deletionRelayedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    /**
-     * Досылка постов и сообщений: вынесена в [GroupBackfill] - аудит 2026-10-26,
-     * п. 4.1. Здесь только проводка; окно частоты [seedRate] общее с ответом на
-     * просьбы о постах, поэтому оно осталось здесь и передаётся одним объектом.
-     * Ленивая, потому что строится из методов этого класса.
-     */
+    /** Досылка постов/сообщений: вынесена в GroupBackfill (аудит 2026-10-26, п. 4.1). */
     private val topicIngress: GroupTopicIngress by lazy { GroupTopicIngress(groupDao, messageDao, clock) }
+    private val rankIngressInstance: GroupRankIngress by lazy { GroupRankIngress(groupDao, ::myId) }
+    // Задача 84: действия рангов вынесены в GroupRankActions (потолок этого файла).
+    private val rankActionsInstance: GroupRankActions by lazy {
+        GroupRankActions(groupDao, ::myId) { groupId, envelope -> broadcast(groupId, envelope, excludeSelf = true) }
+    }
+    // Задача 84: ранг участника; делегирует GroupRankActions.
+
+    suspend fun setMemberRank(groupId: String, targetId: String, rank: Int): Result<Unit> =
+        rankActionsInstance.setMemberRank(groupId, targetId, rank)
+
+
+    suspend fun setTopicGate(topicId: String, minRank: Int, accessMode: Int): Result<Unit> =
+        rankActionsInstance.setTopicGate(topicId, minRank, accessMode)
+
+    fun rankIngress(): GroupRankIngress = rankIngressInstance
 
     private val groupAvatars: GroupAvatarReplication by lazy {
         GroupAvatarReplication(
@@ -1054,6 +1039,8 @@ class GroupRepository(
         lastMessageAtMs = t.lastMessageAtMs,
         isClosed = t.isClosed,
         isGeneral = t.isGeneral,
+        minRank = t.minRank,
+        accessMode = t.accessMode,
     )
 
     /**
@@ -1139,6 +1126,7 @@ class GroupRepository(
             groupDao.updateTopicClosed(topicId, closed)
             Result.success(Unit)
         }
+
 
     /**
      * Задача 73: удаление темы со всеми сообщениями у всех участников.
@@ -1356,6 +1344,15 @@ class GroupRepository(
             ?: appContext?.let { TextColorSettingsStore.ownNameColor(it) }.orEmpty()
         if (!sos && topic.isClosed && !isAdmin) {
             return Result.failure(SecurityException("Тема закрыта для новых сообщений"))
+        }
+        // Задача 84: тема доступна по рангу — при ранге ниже минимума писать
+        // нельзя в любом режиме (hidden/locked/read-only). Владелец и
+        // администраторы не ограничены.
+        if (!sos && !isAdmin && topic.minRank > 1) {
+            val myRank = member?.rank ?: 5
+            if (myRank < topic.minRank) {
+                return Result.failure(SecurityException("Тема доступна с ранга ${topic.minRank}"))
+            }
         }
 
         val now = clock()
@@ -4414,6 +4411,7 @@ class GroupRepository(
         customTitle = m.customTitle,
         isBanned = m.isBanned,
         isMe = m.nodeId == myId(),
+        rank = m.rank,
     )
 
     /** Поиск участников по имени или идентификатору узла. */

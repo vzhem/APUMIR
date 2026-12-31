@@ -2931,4 +2931,23 @@ The file is not on this phone</string>
     <string name="library_empty_media">No media yet</string>
     <string name="chat_media_picker_camera">Camera</string>
     <string name="library_download_started">Asking members for the file — it will appear here once downloaded.</string>
+    <!-- Task 84: member ranks and topic access by rank -->
+    <string name="group_rank_label">Rank %1$d</string>
+    <string name="group_rank_set">Rank</string>
+    <string name="group_rank_pick_hint">Choose a rank for the member</string>
+    <string name="group_topic_gate">Topic access</string>
+    <string name="group_topic_gate_pick">Min. rank &amp; access</string>
+    <string name="group_topic_gate_hint">From which rank the topic opens and what lower-rank members see</string>
+    <string name="group_topic_gate_min">Topic from rank</string>
+    <string name="group_topic_mode_hidden">Hide topic</string>
+    <string name="group_topic_mode_hidden_hint">Not visible to lower-rank members at all</string>
+    <string name="group_topic_mode_locked">Visible but locked</string>
+    <string name="group_topic_mode_locked_hint">Shown with a lock, cannot enter</string>
+    <string name="group_topic_mode_readonly">Read only</string>
+    <string name="group_topic_mode_readonly_hint">Can read, cannot write</string>
+    <string name="group_topic_locked_notice">Topic opens at rank %1$d</string>
+    <string name="group_topic_readonly_notice">Read-only topic — writing from rank %1$d</string>
+    <string name="group_topic_gate_rank_needed">You need rank %1$d</string>
+    <string name="admin_member_rank">Member rank</string>
+    <string name="admin_rank_right">Assign ranks</string>
 </resources>

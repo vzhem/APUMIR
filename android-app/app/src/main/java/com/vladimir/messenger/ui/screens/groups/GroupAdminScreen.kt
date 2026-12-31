@@ -269,6 +269,8 @@ fun GroupAdminScreen(
                     onQueryChange = viewModel::onSearchQueryChanged,
                     onToggleAdmin = viewModel::toggleAdmin,
                     onTogglePermission = viewModel::setAdminPermission,
+                    onSetRank = viewModel::setMemberRank,
+                    canAssignRanks = uiState.canAssignRanks,
                     onBlock = viewModel::blockMember,
                     onResync = viewModel::resyncMembers,
                     lastResyncLabel = uiState.lastResyncLabel,

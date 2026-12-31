@@ -31,5 +31,7 @@ data class GroupMemberEntity(
     val joinedAtMs: Long = 0L,
     val permissions: Long = 0L,
     val customTitle: String = "",
+    /** Задача 84: ранг участника 1..5 (5 - высший, по умолчанию у всех). */
+    val rank: Int = 5,
     val isBanned: Boolean = false,
 )

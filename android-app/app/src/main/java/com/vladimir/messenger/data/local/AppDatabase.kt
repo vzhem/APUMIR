@@ -64,7 +64,7 @@ import com.vladimir.messenger.data.local.dao.DirectPollDao
  * (`data/backup`): копию с более новой базой восстанавливать нельзя, со старой -
  * миграции ниже доведут сами.
  */
-const val APP_DATABASE_VERSION = 43
+const val APP_DATABASE_VERSION = 44
 
 @Database(
     entities = [
@@ -152,6 +152,15 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS `index_group_block_mutations_groupId` " +
                         "ON `group_block_mutations` (`groupId`)"
                 )
+            }
+        }
+
+        /** Задача 84: ранги участников и доступ тем по рангу. */
+        val MIGRATION_43_44 = object : Migration(43, 44) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `group_members` ADD COLUMN `rank` INTEGER NOT NULL DEFAULT 5")
+                db.execSQL("ALTER TABLE `group_topics` ADD COLUMN `minRank` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `group_topics` ADD COLUMN `accessMode` INTEGER NOT NULL DEFAULT 1")
             }
         }
 

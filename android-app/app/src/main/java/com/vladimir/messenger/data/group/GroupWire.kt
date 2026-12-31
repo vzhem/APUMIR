@@ -1086,7 +1086,8 @@ object GroupWire {
         val forwards: Int = 0,
     )
 
-    data class TopicEntry(val topicId: String, val name: String, val iconEmoji: String = "")
+    data class TopicEntry(val topicId: String, val name: String, val iconEmoji: String = "",
+        val minRank: Int = 1, val accessMode: Int = 1)
 
     fun isGroupPacket(text: String?): Boolean =
         text != null && text.length <= MAX_ENVELOPE_BYTES && text.startsWith("$PREFIX|")
@@ -1596,11 +1597,12 @@ object GroupWire {
         return "$PREFIX|$KIND_ROSTER|$groupId|$csv$countCell"
     }
 
-    /** Список тем: строки "topicId,name[,iconEmoji]" через ';'. */
+    /** Список тем: строки "topicId,name[,iconEmoji[,gate]]" через ';'. gate = minRank*10+accessMode (задача 84). */
     fun buildTopics(groupId: String, entries: List<TopicEntry>): String {
         val csv = entries.joinToString(";") {
             "${encode(it.topicId)},${encode(it.name)}" +
-                if (it.iconEmoji.isNotEmpty()) ",${encode(it.iconEmoji)}" else ""
+                if (it.iconEmoji.isNotEmpty()) ",${encode(it.iconEmoji)}" else "" +
+                if (it.minRank != 1 || it.accessMode != 1) ",${it.minRank * 10 + it.accessMode}" else ""
         }
         return "$PREFIX|$KIND_TOPICS|$groupId|$csv"
     }
@@ -2671,12 +2673,15 @@ object GroupWire {
             if (row.isBlank()) continue
             val cells = row.split(',')
             // Строки старого образца - две ячейки, без значка темы.
-            if (cells.size != 2 && cells.size != 3) return null
+            if (cells.size !in 2..4) return null
             val topicId = decode(cells[0]) ?: return null
             val name = decode(cells[1]) ?: return null
             if (topicId.isBlank()) return null
-            val icon = if (cells.size == 3) decode(cells[2]).orEmpty() else ""
-            out.add(TopicEntry(topicId, name, icon))
+            val icon = if (cells.size >= 3) decode(cells[2]).orEmpty() else ""
+            val gate = if (cells.size == 4) cells[3].toIntOrNull() ?: return null else 11
+            val gateRank = gate / 10; val gateMode = gate % 10
+            if (gateRank !in 1..5 || gateMode !in 0..2) return null
+            out.add(TopicEntry(topicId, name, icon, gateRank, gateMode))
         }
         return out
     }

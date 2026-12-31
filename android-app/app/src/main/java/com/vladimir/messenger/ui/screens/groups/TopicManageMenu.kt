@@ -37,6 +37,7 @@ internal fun TopicManageButton(
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onToggleClosed: () -> Unit,
+    onOpenGate: (() -> Unit)? = null,
     onDelete: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -68,6 +69,15 @@ internal fun TopicManageButton(
                     icon = if (topic.isClosed) Icons.Filled.LockOpen else Icons.Filled.Lock,
                     onClick = onToggleClosed,
                 ),
+                if (onOpenGate != null) {
+                    ApuAction(
+                        title = stringResource(R.string.group_topic_gate_pick),
+                        icon = Icons.Filled.Lock,
+                        onClick = onOpenGate,
+                    )
+                } else {
+                    null
+                },
                 if (topic.isGeneral) {
                     null
                 } else {

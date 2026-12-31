@@ -28,6 +28,10 @@ data class GroupChatUiState(
     val me: MemberSummary? = null,
     val canPin: Boolean = false,
     val canManageTopics: Boolean = false,
+    /** Задача 84: могу ли я выдавать ранги участникам. */
+    val canAssignRanks: Boolean = false,
+    /** Задача 84: мой ранг (5 - высший). */
+    val myRank: Int = 5,
     /** Может ли этот пользователь модерировать сообщения в группе. */
     val canModerate: Boolean = false,
     /** Счётчики анти-рейтинга по узлам (`nodeId -> count`). */

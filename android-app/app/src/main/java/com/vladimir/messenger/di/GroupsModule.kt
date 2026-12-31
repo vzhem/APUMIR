@@ -330,7 +330,7 @@ object GroupsModule {
         contactReset: com.vladimir.messenger.data.contactreset.ContactResetCoordinator,
         avatarVideos: com.vladimir.messenger.data.avatavideo.AvatarVideoCoordinator,
         deviceIdentities: com.vladimir.messenger.data.security.DeviceIdentityCoordinator,
-    ): GroupRouter = GroupRouter(repository, contactReset, avatarVideos, deviceIdentities)
+    ): GroupRouter = GroupRouter(repository, contactReset, avatarVideos, deviceIdentities, repository.rankIngress())
 
     /** Очередь заявок на вступление: отдельная папка в данных приложения. */
     @Provides

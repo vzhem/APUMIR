@@ -84,8 +84,13 @@ internal class GroupTopicIngress(
                         ownerName = senderName,
                         iconEmoji = entry.iconEmoji,
                         createdAtMs = now,
+                        minRank = entry.minRank,
+                        accessMode = entry.accessMode,
                     ),
                 )
+            } else {
+                // Задача 84: снимок несёт доступ темы по рангу.
+                groupDao.updateTopicGate(entry.topicId, entry.minRank, entry.accessMode)
             }
         }
         Log.i(TAG, "topics applied group=${packet.groupId} count=${packet.entries.size}")

@@ -59,6 +59,9 @@ internal fun GroupMembersDialog(
     onInvite: () -> Unit = {},
     vipNodeIds: Set<String> = emptySet(),
     onMemberClick: ((MemberSummary) -> Unit)? = null,
+    /** Задача 84: бейдж ранга виден всем; смена - тем, кому можно (см. вызов). */
+    onRankClick: ((MemberSummary) -> Unit)? = null,
+    canAssignRanks: Boolean = false,
 ) {
     var query by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf(MembersFilter.ALL) }
@@ -175,6 +178,17 @@ internal fun GroupMembersDialog(
                                         }
                                     }
                                     if (member.isMe) Text(stringResource(R.string.call_captions_you))
+                                    // Задача 84: ранг виден всем; владельцу/админу с правом — по тапу.
+                                    Text(
+                                        stringResource(R.string.group_rank_label, member.rank),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ApuBubbleMutedColor,
+                                        modifier = if (canAssignRanks && onRankClick != null && !member.isMe && member.nodeId != ownerId) {
+                                            Modifier.clickable { onRankClick(member) }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
                                     when {
                                         // Владелец - только записанный в ownerId группы:
                                         // устаревшая OWNER-метка бывшего владельца не

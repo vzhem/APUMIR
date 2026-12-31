@@ -1109,6 +1109,8 @@ class GroupChatViewModel @Inject constructor(
                             ?.let { groupActorCanManageTopics(it.ownerId, me) } == true,
                         canModerate = state.group?.takeUnless { it.isLeft }
                             ?.let { groupActorCanModerateMessages(it.ownerId, me) } == true,
+                        myRank = me?.rank ?: 5,
+                        canAssignRanks = state.group?.takeUnless { it.isLeft }?.let { groupActorCanAssignRanks(it.ownerId, me) } == true,
                     )
                 }
                 refreshAttachRights(me, _uiState.value.group)
@@ -1155,14 +1157,7 @@ class GroupChatViewModel @Inject constructor(
     /** Просьбы о комментариях к сборщику, пока ветка канала открыта (рой, этап 4). */
     private var commentsJob: kotlinx.coroutines.Job? = null
 
-    /**
-     * Ветка открыта: на большом канале комментарии ходят через владельца и
-     * администраторов, и здесь могут быть не все. Просим последние и опись у
-     * сборщика сразу и повторяем раз в минуту, пока экран открыт: повтор
-     * добирает пропущенное и продлевает у сборщика «этот человек читает
-     * ветку» - живые комментарии идут ему сразу. На маленьком канале, в
-     * группе и у сборщика репозиторий ничего не шлёт.
-     */
+    /** Открытая ветка: просим последние у сборщика сразу и раз в минуту, пока экран открыт. */
     private fun followComments(topicId: String) {
         commentsJob?.cancel()
         commentsJob = viewModelScope.launch {
@@ -1407,6 +1402,9 @@ class GroupChatViewModel @Inject constructor(
     }
 
     fun deleteTopic(topicId: String) { viewModelScope.launch { groupRepository.deleteTopic(topicId).reportTopicError() } }
+    /** Задача 84: доступ темы по рангу и ранг участнику. */
+    fun setTopicGate(topicId: String, minRank: Int, accessMode: Int) { viewModelScope.launch { groupRepository.setTopicGate(topicId, minRank, accessMode).reportTopicError() } }
+    fun setMemberRank(targetId: String, rank: Int) { viewModelScope.launch { groupRepository.setMemberRank(groupId, targetId, rank).reportTopicError() } }
     fun setTopicClosed(topicId: String, closed: Boolean) { viewModelScope.launch { groupRepository.setTopicClosed(topicId, closed).reportTopicError() } }
     private fun Result<Unit>.reportTopicError() = onFailure { e -> _uiState.update { it.copy(error = e.message) } }
 

@@ -24,6 +24,11 @@ internal fun groupActorCanChangeWallpaper(group: GroupSummary?, actor: MemberSum
         group.ownerId, actor.nodeId, actor.role, actor.permissions, actor.isBanned,
     )
 
+internal fun groupActorCanAssignRanks(ownerId: String?, actor: MemberSummary?): Boolean =
+    GroupAuthority.canAssignRanks(
+        ownerId.orEmpty(), actor?.nodeId, actor?.role, actor?.permissions ?: 0L, actor?.isBanned == true,
+    )
+
 internal fun groupActorCanPin(ownerId: String?, actor: MemberSummary?): Boolean =
     GroupAuthority.canPinMessages(
         ownerId.orEmpty(), actor?.nodeId, actor?.role, actor?.permissions ?: 0L, actor?.isBanned == true,

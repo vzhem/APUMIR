@@ -25,7 +25,7 @@ class NotificationArrivalContract(unittest.TestCase):
         self.assertIn('val notificationPending: Boolean = false', entity)
         self.assertIn('@ColumnInfo(defaultValue = "0")', entity)
         self.assertIn('index_messages_notification_pending', entity)
-        self.assertIn('APP_DATABASE_VERSION = 43', database)
+        self.assertIn('APP_DATABASE_VERSION = 44', database)
         self.assertIn('object : Migration(40, 41)', database)
         self.assertIn('ADD COLUMN `notificationPending` INTEGER NOT NULL DEFAULT 0', database)
         self.assertIn('object : Migration(41, 42)', database)

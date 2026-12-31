@@ -2947,4 +2947,23 @@
     <string name="library_empty_media">Медиа пока нет</string>
     <string name="chat_media_picker_camera">Камера</string>
     <string name="library_download_started">Просим файл у участников — он появится здесь, когда скачается.</string>
+    <!-- Задача 84: ранги участников и доступ тем по рангу -->
+    <string name="group_rank_label">Ранг %1$d</string>
+    <string name="group_rank_set">Ранг</string>
+    <string name="group_rank_pick_hint">Выберите ранг участнику</string>
+    <string name="group_topic_gate">Доступ темы</string>
+    <string name="group_topic_gate_pick">Мин. ранг и доступ</string>
+    <string name="group_topic_gate_hint">От какого ранга открыта тема и что видят участники младшего ранга</string>
+    <string name="group_topic_gate_min">Тема с ранга</string>
+    <string name="group_topic_mode_hidden">Скрывать тему</string>
+    <string name="group_topic_mode_hidden_hint">Не видна вовсе участникам младшего ранга</string>
+    <string name="group_topic_mode_locked">Видна, но закрыта</string>
+    <string name="group_topic_mode_locked_hint">Видна с замком, войти нельзя</string>
+    <string name="group_topic_mode_readonly">Только чтение</string>
+    <string name="group_topic_mode_readonly_hint">Можно читать, писать нельзя</string>
+    <string name="group_topic_locked_notice">Тема доступна с ранга %1$d</string>
+    <string name="group_topic_readonly_notice">Тема только для чтения — писать можно с ранга %1$d</string>
+    <string name="group_topic_gate_rank_needed">Вам нужен ранг %1$d</string>
+    <string name="admin_member_rank">Ранг участника</string>
+    <string name="admin_rank_right">Выдача рангов</string>
 </resources>

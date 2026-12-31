@@ -232,6 +232,8 @@ fun GroupChatScreen(
     var showMembers by remember { mutableStateOf(false) }
     var topicToEdit by remember { mutableStateOf<TopicSummary?>(null) } // задача 73: тема из меню списка/шапки
     var topicToDelete by remember { mutableStateOf<TopicSummary?>(null) }
+    var topicGateTarget by remember { mutableStateOf<TopicSummary?>(null) } // задача 84: доступ по рангу
+    var rankTarget by remember { mutableStateOf<com.vladimir.messenger.data.group.MemberSummary?>(null) }
     // «Три точки» шапки: уведомления и все способы пригласить в группу/канал.
     var showTopMenu by remember { mutableStateOf(false) }
     var showNotificationMuteDialog by remember { mutableStateOf(false) }
@@ -565,12 +567,7 @@ fun GroupChatScreen(
             },
         )
     }
-    // В КАНАЛЕ список тем не показываем. Пост и комментарии к нему устроены
-    // как тема внутри, но человеку это знать незачем: он открыл комментарии к
-    // конкретному посту и должен видеть обычную переписку, а «Назад» обязано
-    // вернуть его к ленте постов. Раньше здесь всплывал список «тем» -
-    // одинаковые пузыри-оболочки постов, и выйти к ленте можно было только
-    // вторым нажатием.
+    // В КАНАЛЕ список тем не показываем: комментарии к посту — как тема внутри.
     val hasTopics = !isChannel &&
         uiState.group?.topicsEnabled == true &&
         uiState.topics.isNotEmpty()
@@ -580,6 +577,10 @@ fun GroupChatScreen(
     )
     TopicFeedVisibilityReporter(viewModel, showTopicsList, uiState.selectedTopicId)
     val selectedTopic = uiState.topics.firstOrNull { it.id == uiState.selectedTopicId }
+    val topicReadOnly = selectedTopic != null && selectedTopic.minRank > uiState.myRank &&
+        selectedTopic.accessMode == com.vladimir.messenger.data.group.TopicAccess.READONLY
+    val topicLockedNotice = selectedTopic != null && selectedTopic.minRank > uiState.myRank &&
+        selectedTopic.accessMode == com.vladimir.messenger.data.group.TopicAccess.LOCKED
     val selectedTopicName = selectedTopic?.name
     // Внутри темы группы наверху крупно - сама тема (значок и имя), а
     // название группы уходит в подзаголовок: раньше имя темы шло мелким
@@ -601,12 +602,7 @@ fun GroupChatScreen(
         else -> uiState.group?.title ?: stringResource(R.string.contacts_group)
     }
     val notificationsMuted = muteUntilMs > System.currentTimeMillis()
-    // Системный жест «Назад» (смахивание от края экрана, в т.ч. справа
-    // налево) и кнопка «Назад» телефона. Без этого перехватчика Android
-    // закрывал весь экран группы, и из темы человек попадал сразу в список
-    // групп, минуя список тем (владелец, 2026-09-15). Внутри темы - к списку
-    // тем; в списке тем и в группе без тем перехватчик выключен, и жест, как
-    // и прежде, закрывает экран.
+    // Жест/кнопка «Назад»: внутри темы - к списку тем; без перехватчика Android закрывал весь экран группы (2026-09-15).
     BackHandler(enabled = hasTopics && showFeed) { showFeed = false }
     // Подложка на весь экран, в том числе под верхней панелью.
             val shownMessages = remember(uiState.messages, searchQuery, textColorRevision) {
@@ -860,8 +856,13 @@ fun GroupChatScreen(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (hasTopics) {
+                    // Задача 84: скрытые темы (HIDDEN ниже ранга) в ленту не попадают; закрытые - с замком.
+                    val tabTopics = uiState.topics.filter { topic ->
+                        topic.minRank <= 1 || topic.minRank <= uiState.myRank ||
+                            topic.accessMode != com.vladimir.messenger.data.group.TopicAccess.HIDDEN
+                    }
                     TopicTabs(
-                        topics = uiState.topics,
+                        topics = tabTopics,
                         currentTopicId = if (showTopicsList) null else uiState.selectedTopicId,
                         onTopicClick = {
                             viewModel.selectTopic(it)
@@ -913,15 +914,25 @@ fun GroupChatScreen(
                             )
                         }
                     }
-                    items(uiState.topics, key = { it.id }) { topic ->
+                    val myRank = uiState.myRank
+                    val visibleTopics = uiState.topics.filter { topic ->
+                        topic.minRank <= 1 || topic.minRank <= myRank ||
+                            topic.accessMode != com.vladimir.messenger.data.group.TopicAccess.HIDDEN
+                    }
+                    items(visibleTopics, key = { it.id }) { topic ->
+                        val rankLocked = topic.minRank > myRank && topic.accessMode == com.vladimir.messenger.data.group.TopicAccess.LOCKED
                         TopicBubble(
                             topic = topic,
                             onEdit = if (uiState.canManageTopics) ({ topicToEdit = topic }) else null,
                             onToggleClosed = if (uiState.canManageTopics) ({ viewModel.setTopicClosed(topic.id, !topic.isClosed) }) else null,
+                            onOpenGate = if (uiState.canManageTopics) ({ topicGateTarget = topic }) else null,
                             onDelete = if (uiState.canManageTopics) ({ topicToDelete = topic }) else null,
+                            rankLocked = rankLocked,
                         ) {
-                            viewModel.selectTopic(topic.id)
-                            showFeed = true
+                            if (!rankLocked) {
+                                viewModel.selectTopic(topic.id)
+                                showFeed = true
+                            }
                         }
                     }
                     if (uiState.canManageTopics) {
@@ -1053,14 +1064,7 @@ fun GroupChatScreen(
             }
             com.vladimir.messenger.ui.components.ChatFeedWithStickyDate(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp), feedListState, remember(shownMessages) { shownMessages.map { com.vladimir.messenger.ui.components.ChatDateEntry(it.id, it.timestamp) } }, dateRevision) { LazyColumn(
                 state = feedListState,
-                // Раунд 151: лента сжимается над клавиатурой. Подъём делает
-                // imePadding САМОГО Scaffold (он стоит на своём modifier выше),
-                // и этот отступ уже уменьшил доступную высоту ленты. Второй
-                // imePadding здесь вычитал клавиатуру ещё раз: при открытой
-                // клавиатуре лента сжималась вдвое сильнее нужного и
-                // превращалась в узкую полоску (владелец 2026-11-18: «чат
-                // залазит не красиво»). Пузыри ввода больше не перекрывают
-                // переписку - запас под них задаёт contentPadding ниже.
+                // Раунд 151: подъём делает imePadding самого Scaffold; второй здесь сжимал ленту вдвое.
                 modifier = Modifier
                     .fillMaxSize()
                     // Лёгкая подложка под пузырями: рисунок обоев мягко проступает
@@ -1069,12 +1073,7 @@ fun GroupChatScreen(
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.22f),
                         shape = RoundedCornerShape(22.dp),
                     ),
-                // Раунд 147: снизу запас под оверлей поля ввода. Владелец
-                // 2026-11-18: 200dp были догадкой «на глаз» и отнимали треть
-                // ленты даже на высоком экране, а на низком оставляли
-                // последнее сообщение под кнопкой. Теперь считаем по
-                // фактической высоте оверлея (замер ниже): запас ровно под
-                // поле, «Отправить» и ряд действий.
+                // Раунд 147: запас под оверлей поля считаем по фактической высоте, а не «200dp на глаз».
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = if (composerHeight > 0.dp) composerHeight + 8.dp else 172.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -1235,21 +1234,7 @@ fun GroupChatScreen(
     // Показ - только ВНУТРИ темы (или в группе без тем): на списке
     // тем поля ввода и «Отправить» нет (владелец, раунд 148).
     if (!showTopicsList) {
-    // Раунд 147: поле ввода - оверлей НА ВЕСЬ экран, включая область
-    // пузырей тем слева (просьба владельца).
-    //
-    // Владелец 2026-11-18 (скрин): панель ввода уезжала под системную
-    // навигацию — поле и золотая «Отправить» наполовину срезаны краем
-    // экрана, «Ещё» под ними. Причина: этот оверлей лежит ВНЕ Scaffold
-    // (Scaffold уже закрыт выше), поэтому padding из Scaffold до него не
-    // доходит, а системную панель он не учитывал вовсе.
-    //
-    // imePadding ЗДЕСЬ НУЖЕН И НЕ ДУБЛИРУЕТСЯ: Scaffold — сосед в Box, а не
-    // родитель, его imePadding поднимает только содержимое Scaffold.
-    // Поэтому клавиатуру компенсируем здесь, а системную панель добавляем
-    // сверху: imePadding() при открытой клавиатуре сам по себе её не
-    // покрывает. Если убрать navigationBarsPadding, при закрытой клавиатуре
-    // поле снова уедет под жестовую панель — ровно то, что на скрине.
+    // Раунд 147: оверлей ввода на весь экран ВНЕ Scaffold — тут нужен свой imePadding + navigationBarsPadding, иначе поле уезжает под клавиатуру/жестовую панель.
     Column(
         modifier = Modifier
             .align(Alignment.BottomCenter)
@@ -1526,9 +1511,25 @@ fun GroupChatScreen(
                             onDismiss = { showVoiceEffectPicker = false },
                         )
                     }
+                    if (topicReadOnly) {
+                        Text(
+                            stringResource(R.string.group_topic_readonly_notice, selectedTopic.minRank),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApuBubbleMutedColor,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        )
+                    } else if (topicLockedNotice) {
+                        Text(
+                            stringResource(R.string.group_topic_locked_notice, selectedTopic.minRank),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ApuBubbleMutedColor,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        )
+                    }
                     ApuBubbleField(
                         value = uiState.draft,
-                        onValueChange = { viewModel.onDraftChanged(it) },
+                        readOnly = topicReadOnly,
+                        onValueChange = if (topicReadOnly) ({}) else ({ viewModel.onDraftChanged(it) }),
                         modifier = Modifier.fillMaxWidth().onFocusChanged { inputFocused = it.isFocused },
                         placeholder = { Text(stringResource(R.string.group_message_placeholder)) },
                         minLines = 1, maxLines = 6,
@@ -1545,7 +1546,7 @@ fun GroupChatScreen(
                 Spacer(Modifier.height(6.dp))
                 val canSend = (uiState.draft.isNotBlank() || uiState.stagedFile != null) &&
                     !uiState.sending && !uiState.isPreparingFile && !voice.processing &&
-                    slowWaitSeconds <= 0L && !quietBlocked
+                    slowWaitSeconds <= 0L && !quietBlocked && !topicReadOnly
                 ApuPremiumButton(
                     label = if (slowWaitSeconds > 0L) stringResource(R.string.slow_wait_seconds, slowWaitSeconds)
                         else stringResource(R.string.action_send),
@@ -1563,9 +1564,7 @@ fun GroupChatScreen(
                 // Раунд 152: активная «Отправить» - золотая заливка и белый
                 // текст: сразу видно, что сообщение можно отправить (раньше
                 // менялся только оттенок текста - владелец не замечал).
-                // р250: пока идёт пауза медленного режима, кнопка показывает
-                // остаток и не отправляет - репозиторий бы всё равно отказал,
-                // но человеку понятнее видеть счётчик, а не сообщение об ошибке.
+                // р250: на паузе медленного режима кнопка показывает остаток и не отправляет.
                 if (quietSchedule != null && !iAmGroupAdmin && localScheduleNotice.isNotBlank()) {
                     Text(localScheduleNotice, style = MaterialTheme.typography.labelSmall,
                         color = ApuBubbleMutedColor, modifier = Modifier.padding(6.dp))
@@ -1681,10 +1680,26 @@ fun GroupChatScreen(
                 showMembers = false
                 viewModel.openPeerProfile(member.nodeId, member.displayName)
             },
+            // Задача 84: смена ранга из списка участников (владелец/админ с правом).
+            onRankClick = if (uiState.canAssignRanks) ({ member -> rankTarget = member }) else null,
+            canAssignRanks = uiState.canAssignRanks,
             onInvite = {
                 showMembers = false
                 inviteMethodGroup = uiState.group
             },
+        )
+    }
+
+    // Задача 84: диалог выбора ранга участнику.
+    rankTarget?.let { target ->
+        MemberRankDialog(
+            memberName = target.displayName,
+            currentRank = target.rank,
+            onPick = { rank ->
+                viewModel.setMemberRank(target.nodeId, rank)
+                rankTarget = null
+            },
+            onDismiss = { rankTarget = null },
         )
     }
 
@@ -1704,6 +1719,20 @@ fun GroupChatScreen(
 
     // Задача 73: подтверждение удаления темы из её меню в списке тем.
     TopicDeleteDialog(topicToDelete, onDismiss = { topicToDelete = null }, onConfirm = { viewModel.deleteTopic(it); topicToDelete = null })
+
+    // Задача 84: доступ темы по рангу (минимум + режим для младших).
+    topicGateTarget?.let { topic ->
+        TopicGateDialog(
+            topicName = topic.name,
+            currentMinRank = topic.minRank,
+            currentMode = topic.accessMode,
+            onPick = { minRank, mode ->
+                viewModel.setTopicGate(topic.id, minRank, mode)
+                topicGateTarget = null
+            },
+            onDismiss = { topicGateTarget = null },
+        )
+    }
 
     inviteMethodGroup?.let { group ->
         GroupInviteMethodDialog(
@@ -2048,7 +2077,7 @@ private fun messagesLabel(count: Int): String = when {
 }
 
 @Composable
-private fun TopicBubble(topic: TopicSummary, onEdit: (() -> Unit)? = null, onToggleClosed: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun TopicBubble(topic: TopicSummary, onEdit: (() -> Unit)? = null, onToggleClosed: (() -> Unit)? = null, onOpenGate: (() -> Unit)? = null, onDelete: (() -> Unit)? = null, rankLocked: Boolean = false, onClick: () -> Unit) {
     ApuBubbleCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -2082,7 +2111,7 @@ private fun TopicBubble(topic: TopicSummary, onEdit: (() -> Unit)? = null, onTog
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (topic.isClosed) {
+                    if (topic.isClosed || rankLocked) {
                         Spacer(Modifier.width(4.dp))
                         Icon(
                             Icons.Filled.Lock,
@@ -2130,7 +2159,7 @@ private fun TopicBubble(topic: TopicSummary, onEdit: (() -> Unit)? = null, onTog
                 }
             }
             // Задача 73: меню управления темой (есть только у управляющих).
-            if (onEdit != null) TopicManageButton(topic, onOpen = onClick, onEdit = onEdit, onToggleClosed = { onToggleClosed?.invoke() }, onDelete = { onDelete?.invoke() })
+            if (onEdit != null) TopicManageButton(topic, onOpen = onClick, onEdit = onEdit, onToggleClosed = { onToggleClosed?.invoke() }, onOpenGate = onOpenGate, onDelete = { onDelete?.invoke() })
         }
     }
 }

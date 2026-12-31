@@ -697,6 +697,10 @@ interface GroupDao {
     suspend fun updateMemberPermissions(groupId: String, nodeId: String, permissions: Long)
 
     @Query("UPDATE group_members SET isBanned = :banned WHERE groupId = :groupId AND nodeId = :nodeId")
+
+    // Задача 84: ранг участника 1..5.
+    @Query("UPDATE group_members SET `rank` = :rank WHERE groupId = :groupId AND nodeId = :nodeId")
+    suspend fun updateMemberRank(groupId: String, nodeId: String, rank: Int)
     suspend fun updateMemberBanned(groupId: String, nodeId: String, banned: Boolean)
 
     // ── Темы ──────────────────────────────────────────────────────────────────
@@ -721,6 +725,10 @@ interface GroupDao {
     // Раунд 260: смена значка темы (эмодзи/живой значок).
     @Query("UPDATE group_topics SET iconEmoji = :emoji WHERE id = :topicId")
     suspend fun updateTopicIcon(topicId: String, emoji: String)
+
+    // Задача 84: минимум ранга и режим доступа темы.
+    @Query("UPDATE group_topics SET minRank = :minRank, accessMode = :accessMode WHERE id = :topicId")
+    suspend fun updateTopicGate(topicId: String, minRank: Int, accessMode: Int)
 
     @Query("UPDATE group_topics SET isClosed = :closed WHERE id = :topicId")
     suspend fun updateTopicClosed(topicId: String, closed: Boolean)

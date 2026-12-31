@@ -58,7 +58,18 @@ data class TopicSummary(
     val lastMessageAtMs: Long?,
     val isClosed: Boolean,
     val isGeneral: Boolean,
+    /** Задача 84: минимальный ранг входа в тему. */
+    val minRank: Int = 1,
+    /** Задача 84: режим для участников ниже minRank (TopicAccess). */
+    val accessMode: Int = 1,
 )
+
+/** Задача 84: что видит участник с рангом ниже минимума темы. */
+object TopicAccess {
+    const val HIDDEN = 0
+    const val LOCKED = 1
+    const val READONLY = 2
+}
 
 data class MemberSummary(
     val nodeId: String,
@@ -69,6 +80,8 @@ data class MemberSummary(
     val customTitle: String,
     val isBanned: Boolean,
     val isMe: Boolean,
+    /** Задача 84: ранг участника 1..5. */
+    val rank: Int = 5,
 )
 
 data class JoinRequestSummary(
