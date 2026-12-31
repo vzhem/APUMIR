@@ -72,6 +72,33 @@ class GroupTopicIngressTest {
         assertEquals("admin", topics.getValue("new").ownerId)
     }
 
+    @Test
+    fun topicsSnapshotCarriesRankGateForNewAndExisting() = runBlocking {
+        val topics = mutableMapOf(
+            "existing" to GroupTopicEntity("existing", "g1", "Original"),
+            "new" to GroupTopicEntity("new", "g1", "New"),
+        )
+        val members = mutableMapOf(
+            "owner" to member("owner", GroupRole.OWNER),
+            "me" to member("me", GroupRole.MEMBER),
+            "admin" to member("admin", GroupRole.ADMIN, GroupPermissions.Admin.MANAGE_TOPICS),
+        )
+        val ingress = GroupTopicIngress(
+            groupDao(group(), members, topics), messageDao(mutableListOf()), clock = { 5L },
+        )
+        val packet = GroupWire.Packet.Topics(
+            "g1", listOf(
+                GroupWire.TopicEntry("existing", "Original", "", minRank = 3, accessMode = TopicAccess.READONLY),
+                GroupWire.TopicEntry("fresh", "Fresh", "", minRank = 4, accessMode = TopicAccess.HIDDEN),
+            ),
+        )
+        ingress.apply("me", "admin", packet)
+        assertEquals(3, topics.getValue("existing").minRank)
+        assertEquals(TopicAccess.READONLY, topics.getValue("existing").accessMode)
+        assertEquals(4, topics.getValue("fresh").minRank)
+        assertEquals(TopicAccess.HIDDEN, topics.getValue("fresh").accessMode)
+    }
+
     private fun group() = GroupEntity("g1", "Group", ownerId = "owner")
 
     private fun member(
@@ -102,6 +129,17 @@ class GroupTopicIngressTest {
             "updateTopicIcon" -> {
                 val id = args[0] as String
                 topics[id]?.let { topics[id] = it.copy(iconEmoji = args[1] as String) }
+                Unit
+            }
+            // Задача 84: снимок тем несёт minRank/accessMode.
+            "updateTopicGate" -> {
+                val id = args[0] as String
+                topics[id]?.let {
+                    topics[id] = it.copy(minRank = args[1] as Int, accessMode = args[2] as Int)
+                }
+                Unit
+            }
+            "updateMemberRank" -> {
                 Unit
             }
             "deleteTopic" -> { topics.remove(args[0] as String); Unit }

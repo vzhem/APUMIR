@@ -281,6 +281,29 @@ class GroupWireTest {
     }
 
     @Test
+    fun topicsGateCellRoundTripsAndLegacyRowsStillParse() {
+        // Задача 84: четвёртая ячейка gate = minRank*10+accessMode; старые строки без неё - 1/1.
+        val envelope = GroupWire.buildTopics(
+            "g",
+            listOf(
+                GroupWire.TopicEntry("t1", "Общий", "💬", minRank = 3, accessMode = TopicAccess.READONLY),
+                GroupWire.TopicEntry("t2", "Флуд"),
+            ),
+        )
+        val topics = (GroupWire.parse(envelope) as GroupWire.Packet.Topics).entries
+        assertEquals(3, topics[0].minRank)
+        assertEquals(TopicAccess.READONLY, topics[0].accessMode)
+        assertEquals(1, topics[1].minRank)
+        assertEquals(TopicAccess.LOCKED, topics[1].accessMode)
+
+        val legacy = "${GroupWire.PREFIX}|${GroupWire.KIND_TOPICS}|g|t1,Old"
+        val old = (GroupWire.parse(legacy) as GroupWire.Packet.Topics).entries
+        assertEquals(1, old[0].minRank)
+        assertEquals(TopicAccess.LOCKED, old[0].accessMode)
+        assertEquals(null, GroupWire.parse("${GroupWire.PREFIX}|${GroupWire.KIND_TOPICS}|g|t1,Bad,💬,99"))
+    }
+
+    @Test
     fun groupInfoRoundTrip() {
         val envelope = GroupWire.buildGroupInfo(
             groupId = "grp-1",
