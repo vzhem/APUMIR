@@ -905,6 +905,56 @@ private fun PostCard(
     // Копирование текста поста: удержание открывает меню действий (с пунктами
     // «Копировать текст», «Удалить и модерация…» и др.).
     var selectPostText by remember { mutableStateOf(false) }
+    // Задача 83: ОДИН список для меню поста и точек карточки файла.
+    val postActions = buildList {
+        add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
+        fileCard?.onSave?.let { save ->
+            add(ApuAction(stringResource(R.string.ft_save_folder), Icons.Filled.Save) { save() })
+        }
+        fileCard?.onShare?.let { share ->
+            add(ApuAction(stringResource(R.string.admin_share), Icons.Filled.Share) { share() })
+        }
+        fileCard?.onFavorite?.let { fav ->
+            add(ApuAction(stringResource(R.string.chat_file_to_saved), Icons.Filled.Star) { fav() })
+        }
+        add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
+        add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
+        add(ApuAction(stringResource(R.string.channel_share_ellipsis), Icons.Filled.Share) { onSharePost() })
+        add(ApuAction(if (post.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin), Icons.Filled.PushPin) { onTogglePin() })
+        if (post.title.isNotBlank() || post.text.isNotBlank()) {
+            add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) { selectPostText = true })
+        }
+        if (!isAuthorMe && post.authorId.isNotBlank()) {
+            add(ApuAction(stringResource(R.string.channel_profile_reputation), Icons.Filled.Person) { onOpenAuthorProfile() })
+        }
+        add(
+            ApuAction(
+                if (isSelected) stringResource(R.string.channel_deselect) else stringResource(R.string.channel_select_many),
+                Icons.Filled.CheckCircle,
+            ) { onToggleSelect() }
+        )
+        if (canEdit) {
+            add(ApuAction(stringResource(R.string.channel_edit_post), Icons.Filled.Edit) { onEdit() })
+        }
+        if (canModerate || canEdit) {
+            add(
+                ApuAction(
+                    if (canModerate && !isAuthorMe) stringResource(R.string.channel_delete_moderate) else stringResource(R.string.channel_delete_ellipsis),
+                    Icons.Filled.Delete,
+                    destructive = true,
+                ) { onDeletePost() }
+            )
+        }
+    }
+    // Задача 83: наша ссылка в тексте поста - тап по фото к источнику.
+    val postSourceCode = remember(post.text, post.title) {
+        com.vladimir.messenger.data.link.ShortLinks.codeOf(post.text + "\n" + post.title)
+    }
+    val postJumpScope = androidx.compose.runtime.rememberCoroutineScope()
+    val postContext = androidx.compose.ui.platform.LocalContext.current
+    val postPhotoClick: (() -> Unit)? = postSourceCode?.let { code ->
+        { postJumpScope.launch { com.vladimir.messenger.data.link.ShortShare.openSourceByCode(postContext, code) } }
+    }
     val time = remember(post.timeMs) {
         SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(post.timeMs))
     }
@@ -996,56 +1046,6 @@ private fun PostCard(
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                }
-                // Задача 83: ОДИН список для меню поста и точек карточки файла.
-                val postActions = buildList {
-                    add(ApuAction(stringResource(R.string.channel_share_in_apu), Icons.Filled.Send) { onShareToApu() })
-                    fileCard?.onSave?.let { save ->
-                        add(ApuAction(stringResource(R.string.ft_save_folder), Icons.Filled.Save) { save() })
-                    }
-                    fileCard?.onShare?.let { share ->
-                        add(ApuAction(stringResource(R.string.admin_share), Icons.Filled.Share) { share() })
-                    }
-                    fileCard?.onFavorite?.let { fav ->
-                        add(ApuAction(stringResource(R.string.chat_file_to_saved), Icons.Filled.Star) { fav() })
-                    }
-                    add(ApuAction(stringResource(R.string.channel_add_reaction), Icons.Filled.EmojiEmotions) { showReactions = true })
-                    add(ApuAction(stringResource(R.string.channel_to_favorites), Icons.Filled.Star) { onSaveToFavorites() })
-                    add(ApuAction(stringResource(R.string.channel_share_ellipsis), Icons.Filled.Share) { onSharePost() })
-                    add(ApuAction(if (post.isPinned) stringResource(R.string.channel_unpin) else stringResource(R.string.channel_pin), Icons.Filled.PushPin) { onTogglePin() })
-                    if (post.title.isNotBlank() || post.text.isNotBlank()) {
-                        add(ApuAction(stringResource(R.string.channel_copy_text), Icons.Filled.ContentCopy) { selectPostText = true })
-                    }
-                    if (!isAuthorMe && post.authorId.isNotBlank()) {
-                        add(ApuAction(stringResource(R.string.channel_profile_reputation), Icons.Filled.Person) { onOpenAuthorProfile() })
-                    }
-                    add(
-                        ApuAction(
-                            if (isSelected) stringResource(R.string.channel_deselect) else stringResource(R.string.channel_select_many),
-                            Icons.Filled.CheckCircle,
-                        ) { onToggleSelect() }
-                    )
-                    if (canEdit) {
-                        add(ApuAction(stringResource(R.string.channel_edit_post), Icons.Filled.Edit) { onEdit() })
-                    }
-                    if (canModerate || canEdit) {
-                        add(
-                            ApuAction(
-                                if (canModerate && !isAuthorMe) stringResource(R.string.channel_delete_moderate) else stringResource(R.string.channel_delete_ellipsis),
-                                Icons.Filled.Delete,
-                                destructive = true,
-                            ) { onDeletePost() }
-                        )
-                    }
-                }
-                // Задача 83: наша ссылка в тексте поста - тап по фото к источнику.
-                val postSourceCode = remember(post.text, post.title) {
-                    com.vladimir.messenger.data.link.ShortLinks.codeOf(post.text + "\n" + post.title)
-                }
-                val postJumpScope = androidx.compose.runtime.rememberCoroutineScope()
-                val postContext = androidx.compose.ui.platform.LocalContext.current
-                val postPhotoClick: (() -> Unit)? = postSourceCode?.let { code ->
-                    { postJumpScope.launch { com.vladimir.messenger.data.link.ShortShare.openSourceByCode(postContext, code) } }
                 }
                 // Раунд 210: «три точки» поста - то же выпадающее меню действий,
                 // что у сообщений в личке и группе (владелец: меню должно быть
