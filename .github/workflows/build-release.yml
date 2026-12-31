@@ -123,6 +123,7 @@ jobs:
           python3 scripts/ci/check-initial-sync-contract.py
           python3 scripts/ci/check-launcher-icon.py
           python3 scripts/ci/check-delivery-cadence.py
+          python3 scripts/ci/check-motion-energy.py
           python3 scripts/ci/check-emergency-keepalive.py
           python3 scripts/ci/check-notification-arrival.py
           python3 scripts/ci/check-local-notification-sql.py
