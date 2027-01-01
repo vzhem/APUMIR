@@ -553,9 +553,10 @@ private fun ProfileTabContent(
                             Spacer(Modifier.height(6.dp))
                             ApuTextAction(
                                 label = stringResource(R.string.settings_remove_avatar),
+                                // Ролик убираем целиком: запись, файл, метка второго устройства.
                                 onClick = {
                                     AvatarHolder.set(context, null)
-                                    com.vladimir.messenger.data.profile.VideoAvatarStore.set(context, null)
+                                    com.vladimir.messenger.data.profile.VideoAvatarInstaller.clear(context)
                                 },
                             )
                         }

@@ -1,5 +1,6 @@
 package com.vladimir.messenger.ui.screens.settings
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -90,7 +91,7 @@ internal fun ProfileAvatarDialogs(onDismiss: () -> Unit) {
         AvatarPickerDialog(
             context = context,
             onPickUri = { uri ->
-                AvatarHolder.set(context, uri)
+                useStillAvatar(context, uri)
                 onDismiss()
             },
             onPickGallery = {
@@ -131,8 +132,7 @@ internal fun ProfileAvatarDialogs(onDismiss: () -> Unit) {
         AvatarCropDialog(
             source = source,
             onConfirm = { cropped ->
-                AvatarFiles.saveCropped(context, cropped)
-                    ?.let { AvatarHolder.set(context, it) }
+                useStillAvatar(context, AvatarFiles.saveCropped(context, cropped))
                 avatarToCrop = null
                 onDismiss()
             },
@@ -158,5 +158,25 @@ internal fun ProfileAvatarDialogs(onDismiss: () -> Unit) {
                 onDismiss()
             },
         )
+    }
+}
+
+/**
+ * Поставить обычную картинку аватаром (значок из набора, галерея, камера).
+ *
+ * Видеоаватар живёт отдельно от картинки-постера и рисуется ПОВЕРХ неё
+ * (`MyAvatar`). Если ролик не убрать, выбранный значок не виден, а на смене
+ * экрана мелькает на долю секунды, пока плеер не выдал первый кадр
+ * (владелец, скриншот 01.01.2027: «хотел поменять аватар на значок, а он не
+ * меняется… на долю секунды мелькает то, что я пытался поставить»). Поэтому
+ * новая картинка замещает ролик так же, как «Убрать видеоаватар»: запись
+ * стирается, файл удаляется, контактам уходит отзыв ролика, второе
+ * устройство получает метку поля.
+ */
+private fun useStillAvatar(context: Context, uri: String?) {
+    if (uri == null) return
+    AvatarHolder.set(context, uri)
+    if (com.vladimir.messenger.data.profile.VideoAvatarStore.snapshot().isActive) {
+        com.vladimir.messenger.data.profile.VideoAvatarInstaller.clear(context)
     }
 }
