@@ -54,7 +54,7 @@ private fun heartWallpaperAccentColor(): Color =
     if (LocalAppDarkTheme.current) Color(0xFFF0C96A) else ApuBubbleAccentColor
 
 @Composable
-fun HeartGameCounter(onlyWhenEnabled: Boolean = false) {
+fun HeartGameCounter(onlyWhenEnabled: Boolean = false, onClick: (() -> Unit)? = null) {
     val context = LocalContext.current
     val revision by HeartGameStore.revision.collectAsStateWithLifecycle()
     val ready by com.vladimir.messenger.service.CoreStatus.ready.collectAsStateWithLifecycle()
@@ -73,8 +73,16 @@ fun HeartGameCounter(onlyWhenEnabled: Boolean = false) {
     val account = id ?: return
     if (onlyWhenEnabled && !enabled) return
     val count = remember(account, revision) { HeartGameStore.score(context, account) }
-    Column(Modifier.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // Владелец, скриншот 01.01.2027: «Когда нажимаешь на количество сердечек то
+    // тоже должно открываться "Лидеры по сердечкам"». Весь счётчик — сердечко,
+    // число и место в таблице — открывает ту же таблицу, что и кнопка ниже.
+    Column(
+        Modifier.padding(top = 8.dp).then(
+            if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+        ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Icons.Default.Favorite, null, tint = Color(0xFFFF537F), modifier = Modifier.size(20.dp))
             Text(count.toString(), fontWeight = FontWeight.Bold, color = heartWallpaperAccentColor())
@@ -206,7 +214,7 @@ fun HeartGameSettings(
                 }
             }
         }
-        HeartGameCounter()
+        HeartGameCounter(onClick = { showBoard = true })
         ApuTextAction(
             label = stringResource(if (refreshing) R.string.heart_game_refresh_working else R.string.heart_game_refresh),
             enabled = !refreshing && id != null,
