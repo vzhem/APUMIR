@@ -2902,6 +2902,26 @@ The file is not on this phone</string>
     <string name="pet_name_clear">Remove name</string>
     <string name="pet_name_default_is">Usually called “%1$s”</string>
     <string name="pet_name_rank_hint">You can name your pet from the “Friend Circle” rank — the third rank or higher.</string>
+    <!-- Ginger cat skeleton: captions of the live pet -->
+    <string name="pet_cat_stroke">Stroke the pet</string>
+    <string name="pet_cat_wave">Wave</string>
+    <string name="pet_cat_knock">Knock</string>
+    <string name="pet_cat_jump">Jump</string>
+    <string name="pet_cat_yarn">Yarn</string>
+    <string name="pet_cat_groom">Groom</string>
+    <string name="pet_cat_stretch">Stretch</string>
+    <string name="pet_cat_spin">Spin</string>
+    <string name="pet_cat_walk">Walk</string>
+    <string name="pet_cat_sleep">Sleep</string>
+    <string name="pet_cat_dances">Dances</string>
+    <string name="pet_cat_toctoc">Toc Toc</string>
+    <string name="pet_cat_michico">Mi Chico</string>
+    <string name="pet_cat_tecktonik">Tecktonik</string>
+    <string name="pet_cat_nohands">No Hands</string>
+    <string name="pet_cat_jingle">Jingle Bell Rock</string>
+    <string name="pet_cat_shoulders">Dame Hombro</string>
+    <string name="pet_cat_crab">Crab</string>
+
     <string name="settings_keep_forever_title">Always keep received files</string>
     <string name="settings_keep_forever_hint">Files already on this phone are not deleted by age: they stay until you remove them in the media library or with the “Clear completed” button below. The phone also keeps serving group files to newcomers until they have their own copies.</string>
     <string name="settings_load_history_title">Load old group history</string>

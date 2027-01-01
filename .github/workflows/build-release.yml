@@ -140,6 +140,7 @@ jobs:
           python3 scripts/ci/check-dictation.py
           python3 scripts/ci/check-chat-photo.py
           python3 scripts/ci/check-pet-name.py
+          python3 scripts/ci/check-pet-cat.py
           python3 scripts/ci/check-worker-quota.py
           python3 scripts/ci/check-lan-direct.py
           # Прокрутка внутри прокручивающегося диалога роняет Compose при

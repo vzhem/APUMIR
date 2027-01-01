@@ -2918,6 +2918,26 @@
     <string name="pet_name_clear">Убрать имя</string>
     <string name="pet_name_default_is">Обычно зовётся «%1$s»</string>
     <string name="pet_name_rank_hint">Своё имя питомцу можно дать с ранга «Круг друзей» — нужен третий ранг или выше.</string>
+    <!-- Ginger cat skeleton: captions of the live pet -->
+    <string name="pet_cat_stroke">Погладить питомца</string>
+    <string name="pet_cat_wave">Помахать</string>
+    <string name="pet_cat_knock">Постучать</string>
+    <string name="pet_cat_jump">Прыжок</string>
+    <string name="pet_cat_yarn">Клубок</string>
+    <string name="pet_cat_groom">Умыться</string>
+    <string name="pet_cat_stretch">Потянуться</string>
+    <string name="pet_cat_spin">Пируэт</string>
+    <string name="pet_cat_walk">Гулять</string>
+    <string name="pet_cat_sleep">Спать</string>
+    <string name="pet_cat_dances">Танцы</string>
+    <string name="pet_cat_toctoc">Toc Toc</string>
+    <string name="pet_cat_michico">Mi Chico</string>
+    <string name="pet_cat_tecktonik">Tecktonik</string>
+    <string name="pet_cat_nohands">No Hands</string>
+    <string name="pet_cat_jingle">Jingle Bell Rock</string>
+    <string name="pet_cat_shoulders">Плечики</string>
+    <string name="pet_cat_crab">Крабик</string>
+
     <string name="settings_keep_forever_title">Хранить полученные файлы всегда</string>
     <string name="settings_keep_forever_hint">Файлы, которые уже лежат на этом телефоне, не удаляются по сроку: остаются, пока вы сами не удалите их в медиатеке или кнопкой «Очистить завершённые» ниже. Телефон при этом продолжает раздавать файлы групп новичкам, пока у тех не соберутся свои копии.</string>
     <string name="settings_load_history_title">Загружать старую историю групп</string>

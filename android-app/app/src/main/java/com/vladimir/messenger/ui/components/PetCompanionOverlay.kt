@@ -46,6 +46,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.vladimir.messenger.R
+import com.vladimir.messenger.ui.components.pet.CatRoamingPet
 import com.vladimir.messenger.data.pet.PetProgressStore
 import kotlinx.coroutines.delay
 import kotlin.random.Random
@@ -119,7 +120,13 @@ fun PetCompanionOverlay(
             label = "pet_cameo_y",
         )
 
-        if (enabled && pose != PetPose.HIDDEN) {
+        // Рыжий кот — живой скелет; остальные питомцы работают по-прежнему.
+        val isCat = progress.selectedPet == PetProgressStore.PET_GINGER_CAT
+        if (isCat) {
+            CatRoamingPet(enabled = enabled, petName = progress.petName, lastTouchAt = { lastTouchAt })
+        }
+
+        if (!isCat && enabled && pose != PetPose.HIDDEN) {
             PetCameoSticker(
                 drawable = drawable,
                 pose = pose,
@@ -132,7 +139,7 @@ fun PetCompanionOverlay(
         }
 
         LaunchedEffect(enabled, progress.selectedPet, owner) {
-            if (!enabled) {
+            if (!enabled || progress.selectedPet == PetProgressStore.PET_GINGER_CAT) {
                 pose = PetPose.HIDDEN
                 return@LaunchedEffect
             }

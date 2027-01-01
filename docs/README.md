@@ -74,6 +74,7 @@
 | [`OPERATIONAL_DIAGNOSTICS_AND_STORIES.md`](OPERATIONAL_DIAGNOSTICS_AND_STORIES.md) | Операционные метрики и досылка историй |
 | [`PC_TRANSFER.md`](PC_TRANSFER.md) | Перенос работы на другой ПК |
 | [`PEER_EXCHANGE.md`](PEER_EXCHANGE.md) | Прямой поиск через участников |
+| [`PET_CAT.md`](PET_CAT.md) | Живой рыжий кот-питомец: скелетная анимация, хореография, генераторы спрайтов |
 | [`PROFILE_BACKGROUND.md`](PROFILE_BACKGROUND.md) | Локальный фон профиля |
 | [`RANK_ENTITLEMENTS.md`](RANK_ENTITLEMENTS.md) | Что доступно по рангам: минимум до третьего ранга и что открывается дальше |
 | [`FEATURE_PACKS.md`](FEATURE_PACKS.md) | Докачиваемые пакеты функций: лёгкая база, замер состава APK и раздел «Дополнительные функции» в настройках |
