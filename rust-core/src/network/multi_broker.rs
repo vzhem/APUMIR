@@ -404,7 +404,9 @@ mod tests {
             let (mut socket, _) = listener.accept().await.expect("connect");
             let mut connect = [0u8; 20];
             socket.read_exact(&mut connect).await.expect("CONNECT");
-            assert_eq!(&connect[2..6], b"MQTT".as_slice());
+            // MQTT CONNECT: байт 0 — тип/флаги, байт 1 — длина, байты 2..4 — длина
+            // имени протокола (00 04), само имя «MQTT» лежит в 4..8.
+            assert_eq!(&connect[4..8], b"MQTT".as_slice());
             socket
                 .write_all(&[0x20, 0x02, 0x00, 0x00])
                 .await
