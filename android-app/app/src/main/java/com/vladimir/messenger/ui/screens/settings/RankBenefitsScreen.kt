@@ -87,8 +87,15 @@ import com.vladimir.messenger.ui.components.DiagnosticsActionStyle
 fun RankBenefitsScreen(
     onBackClick: () -> Unit,
     onOpenPet: () -> Unit = {},
-    onOpenPeerChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
-    onAddPeerContact: (peerId: String, peerName: String) -> Unit = { _, _ -> },
+    /**
+     * Перейти в личную переписку из карточки участника таблицы лидеров.
+     * Колбэки обязательны: раньше у них было пустое значение по умолчанию, и
+     * вызов `HeartGameSettings()` без них оставлял карточку участника без
+     * кнопок «Написать» и «Добавить в друзья» (владелец, 01.01.2027).
+     */
+    onOpenPeerChat: (chatId: String, contactName: String, contactId: String) -> Unit,
+    /** Добавить приглашённого в контакты из карточки профиля. */
+    onAddPeerContact: (peerId: String, peerName: String) -> Unit,
 ) {
     val context = LocalContext.current
     // Счётчик обновляется после промокода: увеличиваем метку - и ранг с
@@ -161,7 +168,10 @@ fun RankBenefitsScreen(
                     // Переход из профиля тоже открывает общую связку: игровой
                     // счёт, бонус за приглашение и ранг должны быть рядом.
                     ApuSettingsCard(modifier = Modifier.fillMaxWidth()) {
-                        com.vladimir.messenger.ui.components.HeartGameSettings()
+                        com.vladimir.messenger.ui.components.HeartGameSettings(
+                            onOpenChat = onOpenPeerChat,
+                            onAddContact = onAddPeerContact,
+                        )
                     }
                 }
                 item {

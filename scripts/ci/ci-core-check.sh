@@ -247,6 +247,8 @@ if python3 scripts/ci/check-chat-startup.py >>"$LOG" 2>&1 && \
    python3 scripts/ci/check-bubble-ink.py >>"$LOG" 2>&1 && \
    python3 scripts/ci/check-wallpaper-titles.py >>"$LOG" 2>&1 && \
    python3 scripts/ci/check-peer-rank.py >>"$LOG" 2>&1 && \
+   python3 scripts/ci/check-peer-profile-card.py >>"$LOG" 2>&1 && \
+   python3 scripts/ci/check-pet-cat.py >>"$LOG" 2>&1 && \
    python3 scripts/ci/check-rank-entitlements.py >>"$LOG" 2>&1 && \
    python3 scripts/ci/check-feature-packs.py >>"$LOG" 2>&1 && \
    python3 scripts/ci/check-site-publishing.py >>"$LOG" 2>&1 && \
@@ -284,6 +286,8 @@ if python3 scripts/ci/check-chat-startup.py >>"$LOG" 2>&1 && \
    python3 scripts/ci/check-release-abi.py >>"$LOG" 2>&1 && \
    python3 scripts/ci/check-silent-catch.py >>"$LOG" 2>&1 && \
    python3 scripts/ci/check-dual-stack.py >>"$LOG" 2>&1 && \
+   python3 scripts/ci/check-network-settings-fixes.py >>"$LOG" 2>&1 && \
+   python3 scripts/ci/check-motion-energy.py >>"$LOG" 2>&1 && \
    ( command -v java >/dev/null 2>&1 || [ -x "${JAVA_HOME:-}/bin/java" ] \
        && bash scripts/ci/check-chat-history.sh >>"$LOG" 2>&1 ) ; then
     say "local-first chat history: OK"

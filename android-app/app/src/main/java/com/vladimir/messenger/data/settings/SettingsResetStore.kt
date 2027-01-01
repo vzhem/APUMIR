@@ -13,6 +13,8 @@ import com.vladimir.messenger.data.voice.VoicePlaybackSpeedStore
 import com.vladimir.messenger.data.wallpaper.ConversationWallpaper
 import com.vladimir.messenger.data.profile.InvitePrivacy
 import com.vladimir.messenger.data.profile.InvitePrivacyStore
+import com.vladimir.messenger.data.swarm.BrokerSettings
+import com.vladimir.messenger.data.swarm.NetworkPathSettings
 import com.vladimir.messenger.data.swarm.OnlineHelperSettings
 import com.vladimir.messenger.data.swarm.ServerMode
 import com.vladimir.messenger.data.swarm.ServerModePolicy
@@ -126,13 +128,27 @@ object SettingsResetStore {
 
     /** Network behaviour defaults; no account or transport identity is removed. */
     fun resetNetwork(context: Context) {
-        context.applicationContext.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences("p2p_prefs", Context.MODE_PRIVATE)
+        prefs.edit()
             // Пункт прокси скрыт: сброс не возвращает включённый туннель.
-            .edit().putBoolean(
+            .putBoolean(
                 "proxy_tunnel_enabled",
-                com.vladimir.messenger.data.settings.ProxyFeature.AVAILABLE,
-            ).apply()
+                ProxyFeature.AVAILABLE,
+            )
+            .apply()
         com.vladimir.messenger.data.swarm.Ipv6NetworkSettings.setEnabled(context, false)
+
+        // Свой брокер: вернуться к встроенным. Пустая строка — то же значение,
+        // что и по умолчанию; ядро при нём пересоздаёт MQTT-сессию.
+        if (!BrokerSettings.set(app, "")) {
+            prefs.edit().remove("own_broker").apply()
+        }
+        NetworkPathSettings.setRelayOnly(app, false)
+        NetworkPathSettings.setSaveTraffic(app, false)
+        // Переключатель IPv6 скрыт из настроек: сброс — единственный способ
+        // вернуть значение по умолчанию.
+        NetworkPathSettings.setIpv6Enabled(app, true)
     }
 
     /** File/seeding defaults; stored files and transfer history remain. */

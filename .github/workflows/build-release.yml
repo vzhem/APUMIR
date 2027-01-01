@@ -123,6 +123,7 @@ jobs:
           python3 scripts/ci/check-initial-sync-contract.py
           python3 scripts/ci/check-launcher-icon.py
           python3 scripts/ci/check-delivery-cadence.py
+          python3 scripts/ci/check-motion-energy.py
           python3 scripts/ci/check-emergency-keepalive.py
           python3 scripts/ci/check-notification-arrival.py
           python3 scripts/ci/check-local-notification-sql.py
@@ -135,9 +136,11 @@ jobs:
           python3 scripts/ci/check-map-opening.py
           python3 scripts/ci/check-topic-read-contract.py
           python3 scripts/ci/check-invite-text.py
+          python3 scripts/ci/check-peer-profile-card.py
           python3 scripts/ci/check-dictation.py
           python3 scripts/ci/check-chat-photo.py
           python3 scripts/ci/check-pet-name.py
+          python3 scripts/ci/check-pet-cat.py
           python3 scripts/ci/check-worker-quota.py
           python3 scripts/ci/check-lan-direct.py
           # Прокрутка внутри прокручивающегося диалога роняет Compose при
@@ -502,10 +505,17 @@ jobs:
           cat "$RUNNER_TEMP/gradle-release.log"
           exit "$status"
 
+      # QA-кандидат для магазина: только на релизном теге. Раньше шаг был
+      # привязан к имени ветки arena/b18267ab-apumir, то есть к уже закрытой
+      # работе. Собранный storeRelease (APU_SELF_UPDATE=false) переподписывается
+      # тем же шагом ротации, что и релиз, а его секреты APU_RELEASE_* есть
+      # только у тега — поэтому и сборка, и артефакт имеют смысл лишь на теге.
+      # Номер версии берётся из тега (releaseVersionName по умолчанию), а не
+      # из зашитой строки v11.74.550.
       - name: Build Uptodown QA candidate (no publication)
-        if: github.ref_name == 'arena/b18267ab-apumir'
+        if: github.ref_type == 'tag'
         working-directory: ./android-app
-        run: ./gradlew :app:assembleStoreRelease --no-daemon -Papu.lightBase=true -Papu.storeVersioned=true -PreleaseVersionName=v11.74.550
+        run: ./gradlew :app:assembleStoreRelease --no-daemon -Papu.lightBase=true -Papu.storeVersioned=true
 
       # Второй вариант при скачивании (только релизные теги): полная
       # версия одним файлом — все библиотеки внутри, функции работают
@@ -563,10 +573,16 @@ jobs:
       # секретов, а файл apu-signing-lineage (родословная подписи) говорит
       # Android, что новый ключ - законный преемник старого. Телефоны обновятся
       # без переустановки. Порядок и команды - docs/SIGNING_KEY_ROTATION.md.
+      # Переподпись — только на релизном теге. На ветке arena/** секреты
+      # APU_RELEASE_* были бы доступны шагу, и диагностическая сборка ветки
+      # получала бы APK, подписанный боевым ключом. Ветке такой APK не нужен:
+      # она проверяет компиляцию и тесты, а релиз делается только из тега.
       - name: Install build-tools (apksigner)
+        if: github.ref_type == 'tag'
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;35.0.0" > /dev/null
 
       - name: Re-sign with the rotated release key
+        if: github.ref_type == 'tag'
         env:
           APU_KS_B64: ${{ secrets.APU_RELEASE_KEYSTORE_B64 }}
           APU_KS_PASS: ${{ secrets.APU_RELEASE_KEYSTORE_PASSWORD }}
@@ -718,7 +734,7 @@ jobs:
           retention-days: 30
 
       - name: Upload Uptodown QA candidate
-        if: github.ref_name == 'arena/b18267ab-apumir'
+        if: github.ref_type == 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: uptodown-qa

@@ -2385,7 +2385,7 @@ The file is not on this phone</string>
     <string name="settings_reset_details_notifications">Notification pauses and flashlight alerts for chats, groups, channels, topics and SOS.</string>
     <string name="settings_reset_details_appearance">Theme, text size, wallpaper and tint, text and name colours, reading filter, language, voice speed and voice effect.</string>
     <string name="settings_reset_details_security">Who may send group and channel invitations: the default is everyone.</string>
-    <string name="settings_reset_details_network">The proxy tunnel.</string>
+    <string name="settings_reset_details_network">The proxy tunnel, your own broker, the relay-only mode, traffic saving and the IPv6 setting.</string>
     <string name="settings_reset_details_hearts">Show the falling heart: off by default. Score, ranks and referral data are not changed.</string>
     <string name="settings_reset_details_files">Swarm mode, helping other phones, whether this phone stores other people\'s data and the default forwarding quota.</string>
     <string name="settings_reset_colors">Reset colours and filter to default</string>
@@ -2794,9 +2794,9 @@ The file is not on this phone</string>
     <string name="motion_wallpaper">Wallpaper shimmer</string>
     <string name="motion_wallpaper_hint">Brief shimmer when sending in a chat</string>
     <string name="motion_auto_saving">Automatic power saving</string>
-    <string name="motion_auto_saving_hint">Temporarily pause effects at low battery without changing your choices</string>
+    <string name="motion_auto_saving_hint">Temporarily pause effects at low battery, in Android Battery Saver or when overheating, without changing your choices</string>
     <string name="motion_battery_threshold">Save power below %1$d%% battery</string>
-    <string name="motion_saving_active">Power saving is active; your selected effects will return when the battery level rises.</string>
+    <string name="motion_saving_active">Power saving is active; your chosen effects return once the cause is gone.</string>
     <string name="motion_threshold_down">Decrease by 1%</string>
     <string name="motion_threshold_up">Increase by 1%</string>
     <string name="motion_stop_story_video">Stop story videos</string>
@@ -2902,6 +2902,26 @@ The file is not on this phone</string>
     <string name="pet_name_clear">Remove name</string>
     <string name="pet_name_default_is">Usually called “%1$s”</string>
     <string name="pet_name_rank_hint">You can name your pet from the “Friend Circle” rank — the third rank or higher.</string>
+    <!-- Ginger cat skeleton: captions of the live pet -->
+    <string name="pet_cat_stroke">Stroke the pet</string>
+    <string name="pet_cat_wave">Wave</string>
+    <string name="pet_cat_knock">Knock</string>
+    <string name="pet_cat_jump">Jump</string>
+    <string name="pet_cat_yarn">Yarn</string>
+    <string name="pet_cat_groom">Groom</string>
+    <string name="pet_cat_stretch">Stretch</string>
+    <string name="pet_cat_spin">Spin</string>
+    <string name="pet_cat_walk">Walk</string>
+    <string name="pet_cat_sleep">Sleep</string>
+    <string name="pet_cat_dances">Dances</string>
+    <string name="pet_cat_toctoc">Toc Toc</string>
+    <string name="pet_cat_michico">Mi Chico</string>
+    <string name="pet_cat_tecktonik">Tecktonik</string>
+    <string name="pet_cat_nohands">No Hands</string>
+    <string name="pet_cat_jingle">Jingle Bell Rock</string>
+    <string name="pet_cat_shoulders">Dame Hombro</string>
+    <string name="pet_cat_crab">Crab</string>
+
     <string name="settings_keep_forever_title">Always keep received files</string>
     <string name="settings_keep_forever_hint">Files already on this phone are not deleted by age: they stay until you remove them in the media library or with the “Clear completed” button below. The phone also keeps serving group files to newcomers until they have their own copies.</string>
     <string name="settings_load_history_title">Load old group history</string>

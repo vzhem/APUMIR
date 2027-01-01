@@ -61,7 +61,9 @@
 | [`MESSAGE_PIN_LIMIT_NOTICE.md`](MESSAGE_PIN_LIMIT_NOTICE.md) | Предупреждение о лимите закрепов |
 | [`MIRROR_FULL.md`](MIRROR_FULL.md) | Полная синхронизация устройств |
 | [`MIRROR_SYNC.md`](MIRROR_SYNC.md) | Живое зеркало устройств одной личности |
+| [`MQTT_BRIDGE_AUTH_DESIGN.md`](MQTT_BRIDGE_AUTH_DESIGN.md) | Проект аутентификации и ACL MQTT-моста (TASK-6; код не менялся) |
 | [`MQTT_HIBERNATION.md`](MQTT_HIBERNATION.md) | Гибернация MQTT-моста |
+| [`MQTT_TLS_AND_BROKERS_DESIGN.md`](MQTT_TLS_AND_BROKERS_DESIGN.md) | Проект TLS для брокеров и единого списка брокеров (TASK-7; код не менялся) |
 | [`MQTT_MULTI_BROKER_DESIGN.md`](MQTT_MULTI_BROKER_DESIGN.md) | Multi-broker MQTT overlay |
 | [`SCALING_SHARDS_PLAN.md`](SCALING_SHARDS_PLAN.md) | Когда и как шардировать MQTT-мост: пороги, порядок, чего не делать |
 | [`MULTI_DEVICE_IDENTITY.md`](MULTI_DEVICE_IDENTITY.md) | Один аккаунт на нескольких устройствах |
@@ -72,6 +74,7 @@
 | [`OPERATIONAL_DIAGNOSTICS_AND_STORIES.md`](OPERATIONAL_DIAGNOSTICS_AND_STORIES.md) | Операционные метрики и досылка историй |
 | [`PC_TRANSFER.md`](PC_TRANSFER.md) | Перенос работы на другой ПК |
 | [`PEER_EXCHANGE.md`](PEER_EXCHANGE.md) | Прямой поиск через участников |
+| [`PET_CAT.md`](PET_CAT.md) | Живой рыжий кот-питомец: скелетная анимация, хореография, генераторы спрайтов |
 | [`PROFILE_BACKGROUND.md`](PROFILE_BACKGROUND.md) | Локальный фон профиля |
 | [`RANK_ENTITLEMENTS.md`](RANK_ENTITLEMENTS.md) | Что доступно по рангам: минимум до третьего ранга и что открывается дальше |
 | [`FEATURE_PACKS.md`](FEATURE_PACKS.md) | Докачиваемые пакеты функций: лёгкая база, замер состава APK и раздел «Дополнительные функции» в настройках |

@@ -1,5 +1,9 @@
 package com.vladimir.messenger.ui.components
 
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.unit.IntOffset
+import com.vladimir.messenger.ui.motion.AnimationSettings
 import android.os.SystemClock
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -42,6 +46,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.vladimir.messenger.R
+import com.vladimir.messenger.ui.components.pet.CatRoamingPet
 import com.vladimir.messenger.data.pet.PetProgressStore
 import kotlinx.coroutines.delay
 import kotlin.random.Random
@@ -63,7 +68,9 @@ fun PetCompanionOverlay(
         PetProgressStore.PET_SKY_DRAGON -> R.drawable.pet_option_sky_dragon
         else -> R.drawable.pet_option_ginger_cat
     }
-    val enabled = visible && progress.enabled && progress.animationEnabled
+    remember(context) { AnimationSettings.init(context) }
+    val saving by AnimationSettings.saving.collectAsState()
+    val enabled = visible && progress.enabled && progress.animationEnabled && !saving
     var pose by remember { mutableStateOf(PetPose.HIDDEN) }
     var lastTouchAt by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
     var appearsFromRight by remember { mutableStateOf(false) }
@@ -101,18 +108,25 @@ fun PetCompanionOverlay(
             PetPose.SLEEPING -> sleepX
             PetPose.DANCING -> danceX
         }
-        val x by animateDpAsState(
+        // Kept as State: reading x/y here would recompose the whole overlay (and content()) per frame.
+        val x = animateDpAsState(
             targetValue = targetX,
             animationSpec = tween(durationMillis = if (pose == PetPose.WALKING) 5_200 else 520),
             label = "pet_cameo_x",
         )
-        val y by animateDpAsState(
+        val y = animateDpAsState(
             targetValue = (maxHeight - (if (pose == PetPose.HAPPY) 230.dp else 188.dp)).coerceAtLeast(0.dp),
             animationSpec = tween(durationMillis = if (pose == PetPose.HAPPY) 220 else 520),
             label = "pet_cameo_y",
         )
 
-        if (enabled && pose != PetPose.HIDDEN) {
+        // Рыжий кот — живой скелет; остальные питомцы работают по-прежнему.
+        val isCat = progress.selectedPet == PetProgressStore.PET_GINGER_CAT
+        if (isCat) {
+            CatRoamingPet(enabled = enabled, petName = progress.petName, lastTouchAt = { lastTouchAt })
+        }
+
+        if (!isCat && enabled && pose != PetPose.HIDDEN) {
             PetCameoSticker(
                 drawable = drawable,
                 pose = pose,
@@ -125,7 +139,7 @@ fun PetCompanionOverlay(
         }
 
         LaunchedEffect(enabled, progress.selectedPet, owner) {
-            if (!enabled) {
+            if (!enabled || progress.selectedPet == PetProgressStore.PET_GINGER_CAT) {
                 pose = PetPose.HIDDEN
                 return@LaunchedEffect
             }
@@ -194,8 +208,8 @@ fun PetCompanionOverlay(
 private fun PetCameoSticker(
     drawable: Int,
     pose: PetPose,
-    x: Dp,
-    y: Dp,
+    x: State<Dp>,
+    y: State<Dp>,
     mirrored: Boolean,
     petName: String,
     onTap: () -> Unit,
@@ -205,17 +219,16 @@ private fun PetCameoSticker(
     val dancing = pose == PetPose.DANCING
     val happy = pose == PetPose.HAPPY
     val playful = waving || dancing || happy
-    val playfulMotion = if (playful) {
+    val playfulMotion: State<Float> = if (playful) {
         val transition = rememberInfiniteTransition(label = "pet_playful_motion")
-        val motion by transition.animateFloat(
+        transition.animateFloat(
             initialValue = -1f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(if (dancing) 260 else 210), repeatMode = RepeatMode.Reverse),
             label = "pet_playful_phase",
         )
-        motion
     } else {
-        0f
+        remember { mutableFloatStateOf(0f) }
     }
     val contentDescription = stringResource(
         when {
@@ -228,7 +241,7 @@ private fun PetCameoSticker(
 
     Box(
         modifier = Modifier
-            .offset(x = x, y = y)
+            .offset { IntOffset(x.value.roundToPx(), y.value.roundToPx()) }
             .size(width = 164.dp, height = 170.dp)
             .clickable(onClickLabel = contentDescription, onClick = onTap),
         contentAlignment = Alignment.Center,
@@ -241,13 +254,13 @@ private fun PetCameoSticker(
             contentDescription = contentDescription,
             size = 158.dp,
             walking = pose == PetPose.WALKING || dancing || happy,
-            motion = playfulMotion,
+            motion = { playfulMotion.value },
             mirrored = mirrored,
             modifier = Modifier.graphicsLayer {
                 rotationZ = if (sleeping) 90f else 0f
                 translationY = when {
-                    dancing -> playfulMotion * 7f
-                    happy -> -((playfulMotion + 1f) * 7f)
+                    dancing -> playfulMotion.value * 7f
+                    happy -> -((playfulMotion.value + 1f) * 7f)
                     else -> 0f
                 }
             },
@@ -271,7 +284,7 @@ private fun PetCameoSticker(
                 text = "👋",
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .graphicsLayer { rotationZ = playfulMotion * 22f },
+                    .graphicsLayer { rotationZ = playfulMotion.value * 22f },
                 style = MaterialTheme.typography.titleLarge,
             )
             Text(

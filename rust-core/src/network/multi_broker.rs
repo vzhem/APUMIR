@@ -41,18 +41,36 @@ pub fn parse_broker_endpoint(text: &str) -> Option<(String, u16)> {
     if without_path.is_empty() {
         return None;
     }
-    let (host, port) = match without_path.rsplit_once(':') {
-        Some((host, port_text)) => {
-            let port: u16 = port_text.trim().parse().ok()?;
-            (host.trim(), port)
+    let (host, port) = if let Some(inner) = without_path.strip_prefix('[') {
+        // `[addr]` или `[addr]:port`. Скобки сохраняем: rumqttc собирает
+        // `format!("{host}:{port}")` и разбирает это как SocketAddr
+        // (`[::1]:1883` — валидный), WSS-ветка снимает их в split_url, а
+        // SOCKS5-мост — в connect_request_bytes. Содержимое обязано быть
+        // литералом IPv6, иначе `[abc]:1883` прошёл бы разбор и молча не
+        // заработал. Пробу брокера чинит `probe_broker` (см. ниже).
+        let (addr, tail) = inner.split_once(']')?;
+        addr.parse::<std::net::Ipv6Addr>().ok()?;
+        let port = match tail {
+            "" => DEFAULT_MQTT_PORT,
+            _ => tail.strip_prefix(':')?.parse::<u16>().ok()?,
+        };
+        (&without_path[..addr.len() + 2], port)
+    } else {
+        // Без скобок — только `host` и `host:port`. Голый IPv6 неоднозначен:
+        // `rsplit_once` на `2a00:1fa0::1` даёт хост `2a00:1fa0:` и порт `1`.
+        // Второе двоеточие не пройдёт `parse::<u16>()`.
+        match without_path.split_once(':') {
+            Some((host, text)) => (host.trim(), text.trim().parse::<u16>().ok()?),
+            None => (without_path, DEFAULT_MQTT_PORT),
         }
-        None => (without_path, DEFAULT_MQTT_PORT),
     };
-    if host.is_empty() {
+    if host.is_empty()
+        || port == 0
+        || host.contains('@')
+        || host.chars().any(char::is_whitespace)
+    {
         return None;
     }
-    // Квадратные скобки IPv6 оставляем как есть: так адрес понимает и
-    // `TcpStream::connect`, и подключение брокера.
     Some((host.to_string(), port))
 }
 
@@ -79,11 +97,20 @@ pub async fn probe_broker(host: &str, port: u16) -> bool {
     let handshake = async {
         let io_err = |error: std::io::Error| error.to_string();
         let mut stream = if let Some(proxy) = crate::network::socks5::mqtt_socks5_proxy_config() {
+            // SOCKS5-мост сам снимает скобки перед передачей адреса.
             crate::network::socks5::connect_through(&proxy, host.to_string(), port)
                 .await
                 .map_err(io_err)?
         } else {
-            tokio::net::TcpStream::connect((host, port)).await.map_err(io_err)?
+            // `TcpStream::connect((host, port))` не принимает `[::1]`: кортеж
+            // сначала пробует разобрать host как `Ipv6Addr` (со скобками это
+            // не литерал), а потом уходит в DNS, который `[::1]` не знает.
+            // Сама сессия MQTT скобки переживает: rumqttc собирает
+            // `format!("{host}:{port}")` и tokio разбирает `[::1]:1883` как
+            // `SocketAddr` (а WSS-`split_url` снимает скобки сам). Поэтому
+            // чистим хост только на пробе, результат разбора не меняем.
+            let dial_host = host.trim_start_matches('[').trim_end_matches(']');
+            tokio::net::TcpStream::connect((dial_host, port)).await.map_err(io_err)?
         };
         stream.write_all(CONNECT).await.map_err(io_err)?;
         let mut header = [0u8; 2];
@@ -320,6 +347,73 @@ mod tests {
         ] {
             assert_eq!(parse_broker_endpoint(text), None, "принято: {text:?}");
         }
+    }
+
+    #[test]
+    fn bare_ipv6_is_rejected_and_bracketed_ipv6_is_kept() {
+        // Голый IPv6 неоднозначен: последнее двоеточие выглядит как порт
+        // (`2a00:1fa0::1` → хост `2a00:1fa0:`, порт `1`). Только скобки.
+        for text in [
+            "2a00:1fa0::1",
+            "::1",
+            "user@host:1883",
+            "host:0",
+            "[abc]:1883",
+            "[]:1883",
+            "[1:2:3:4:5:6:7]:1883",
+            "[gggg::1]:1883",
+            "[2a00:1fa0::1]extra",
+            "[2a00:1fa0::1]:",
+        ] {
+            assert_eq!(parse_broker_endpoint(text), None, "принято: {text:?}");
+        }
+        assert_eq!(
+            parse_broker_endpoint("[::1]"),
+            Some(("[::1]".to_string(), DEFAULT_MQTT_PORT))
+        );
+        assert_eq!(
+            parse_broker_endpoint("[2a00:1fa0::1]:8883"),
+            Some(("[2a00:1fa0::1]".to_string(), 8883))
+        );
+        assert_eq!(
+            parse_broker_endpoint("[::ffff:1.2.3.4]:1883"),
+            Some(("[::ffff:1.2.3.4]".to_string(), 1883))
+        );
+        assert_eq!(
+            parse_broker_endpoint("host"),
+            Some(("host".to_string(), DEFAULT_MQTT_PORT))
+        );
+        assert_eq!(
+            parse_broker_endpoint("mqtt://host:1883"),
+            Some(("host".to_string(), 1883))
+        );
+    }
+
+    /// Проба обязана работать с bracketed IPv6: `TcpStream::connect` не принимает
+    /// `[::1]`, поэтому хост для дозвона очищаем от скобок. Поднимаем настоящий
+    /// loopback-слушатель и отвечаем CONNACK, как настоящий брокер.
+    #[tokio::test]
+    async fn bracketed_ipv6_loopback_probe_succeeds() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv6Addr::LOCALHOST, 0))
+            .await
+            .expect("loopback IPv6 доступен");
+        let port = listener.local_addr().expect("локальный адрес").port();
+        let broker = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.expect("connect");
+            let mut connect = [0u8; 20];
+            socket.read_exact(&mut connect).await.expect("CONNECT");
+            // MQTT CONNECT: байт 0 — тип/флаги, байт 1 — длина, байты 2..4 — длина
+            // имени протокола (00 04), само имя «MQTT» лежит в 4..8.
+            assert_eq!(&connect[4..8], b"MQTT".as_slice());
+            socket
+                .write_all(&[0x20, 0x02, 0x00, 0x00])
+                .await
+                .expect("CONNACK");
+        });
+        assert!(probe_broker("[::1]", port).await);
+        broker.await.expect("сервер пробы");
     }
 
     #[test]

@@ -38,7 +38,7 @@ globalThis.caches = globalThis.caches || {
 const scratch = mkdtempSync(join(tmpdir(), "apu-bridge-test-"));
 const modulePath = join(scratch, "worker-under-test.mjs");
 writeFileSync(modulePath, source, "utf8");
-const { MqttBridge: WorkerMqttBridge } = await import(modulePath);
+const { MqttBridge: WorkerMqttBridge, handleRegister } = await import(modulePath);
 
 // У CF SQLite-DO synchronous KV; новый экземпляр объекта после спячки
 // получает ту же storage и WebSockets, но НИКАКУЮ старую память JS.
@@ -467,6 +467,23 @@ test("лимит retained в SQLite и вытеснение самого ста�
   assert.equal(bridge.retainedTopics().length, 512);
   assert.equal(bridge.state.storage.kv.get("mqtt:retained:topic:p2pm2/test/0"), undefined);
   assert.deepEqual([...bridge.state.storage.kv.get("mqtt:retained:topic:p2pm2/test/512")], [0]);
+});
+
+test("реестр: чужой public_key не подменяет существующую запись (409)", async () => {
+  const kv = new FakeKv();
+  const env = { REGISTRY: kv };
+  const post = (body) => ({ json: async () => body });
+  const first = await handleRegister(
+    post({ node_id: "pk_a", public_key: "pk_a", display_name: "A" }), env);
+  assert.equal(first.status, 200, "первая регистрация проходит");
+  const clash = await handleRegister(
+    post({ node_id: "pk_a", public_key: "pk_b", display_name: "B" }), env);
+  assert.equal(clash.status, 409, "другой ключ под тем же node_id отклонён");
+  const same = await handleRegister(
+    post({ node_id: "pk_a", public_key: "pk_a", display_name: "A" }), env);
+  assert.equal(same.status, 200, "тот же ключ проходит");
+  const stored = JSON.parse(kv.get("registry:pk_a"));
+  assert.equal(stored.public_key, "pk_a", "запись не перезаписана");
 });
 
 test("зеркало после спячки: те же участники, без закрепления DO в памяти", () => {

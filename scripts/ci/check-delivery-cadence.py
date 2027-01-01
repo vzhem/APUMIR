@@ -189,8 +189,20 @@ class DeliveryCadenceContractTest(unittest.TestCase):
 
     def test_opt_in_decoration_stops_outside_resumed_screen(self):
         motion = read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/motion/AnimationSettings.kt")
-        self.assertIn("val decorations: Boolean = false", motion)
-        self.assertIn("if (!enabled || !resumed) return remember(rest) { mutableStateOf(rest) }", motion)
+        # Задача 87: data class вынесен в свой чистый файл (без Android-типов),
+        # чтобы правила экономии проверялись JVM-тестами в чистом Kotlin-харнесе.
+        prefs = read(ROOT / "android-app/app/src/main/java/com/vladimir/messenger/ui/motion/AnimationPreferences.kt")
+        self.assertIn("val decorations: Boolean = false", prefs)
+        # Маркер сменился с возврата `remember(rest) { mutableStateOf(rest) }` на
+        # корутинный цикл в LaunchedEffect (задача 87: общие часы DecorClock, 30 Гц).
+        # Смысл проверки прежний: вне RESUMED экрана и при системном «убрать
+        # анимации» фаза встаёт на rest и цикл не крутится.
+        self.assertIn(
+            "if (!enabled || !resumed || coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {",
+            motion,
+        )
+        self.assertIn("phase.floatValue = rest", motion)
+        self.assertIn("return@LaunchedEffect", motion)
         self.assertIn("Lifecycle.State.RESUMED", motion)
         for name in ("AnimatedTopicIcon.kt", "RankMedal.kt", "ApuVipRing.kt", "ShinyEmoji.kt", "ShimmerIcon.kt", "ApuSkeleton.kt",
                      "GifCatalogDialog.kt", "MessageReactions.kt"):

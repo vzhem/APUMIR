@@ -45,7 +45,7 @@ class NotificationArrivalInstrumentedTest {
         listOf("", "-wal", "-shm", "-journal").forEach { suffix -> File(it.path + suffix).delete() }
     }
 
-    @Test fun migrationFortyToFortyThreePreservesHistoryAndRoomValidatesSchema() = runBlocking {
+    @Test fun migrationFortyToFortyFourPreservesHistoryAndRoomValidatesSchema() = runBlocking {
         context.deleteDatabase(databaseName)
         val original = Room.databaseBuilder(context, AppDatabase::class.java, databaseName).build()
         original.messageDao().insertMessage(row("legacy", 123L))
@@ -57,14 +57,20 @@ class NotificationArrivalInstrumentedTest {
             db.execSQL("DROP INDEX index_messages_notification_pending")
             db.execSQL("DROP INDEX index_messages_outbox_status_order")
             db.execSQL("ALTER TABLE messages DROP COLUMN notificationPending")
+            // Undo everything later migrations add, so this really is a v40 database.
+            db.execSQL("DROP TABLE group_block_mutations")
+            db.execSQL("ALTER TABLE group_members DROP COLUMN rank")
+            db.execSQL("ALTER TABLE group_topics DROP COLUMN minRank")
+            db.execSQL("ALTER TABLE group_topics DROP COLUMN accessMode")
             db.version = 40
         }
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43)
+            .addMigrations(AppDatabase.MIGRATION_40_41, AppDatabase.MIGRATION_41_42,
+                AppDatabase.MIGRATION_42_43, AppDatabase.MIGRATION_43_44)
             .build()
         try {
             val sql = migrated.openHelper.writableDatabase // Room validates the complete migrated schema
-            assertEquals(43, sql.version)
+            assertEquals(44, sql.version)
             sql.query("SELECT name FROM sqlite_master WHERE type='table' AND name='group_block_mutations'").use {
                 assertTrue(it.moveToFirst())
             }
@@ -83,7 +89,7 @@ class NotificationArrivalInstrumentedTest {
         }
     }
 
-    @Test fun migrationFortyOneToFortyThreePreservesRowsAndIndexesSentRetries() = runBlocking {
+    @Test fun migrationFortyOneToFortyFourPreservesRowsAndIndexesSentRetries() = runBlocking {
         context.deleteDatabase(databaseName)
         val original = Room.databaseBuilder(context, AppDatabase::class.java, databaseName).build()
         original.messageDao().insertMessage(row("sent", 123L).copy(isFromMe = true, status = "SENT"))
@@ -94,13 +100,19 @@ class NotificationArrivalInstrumentedTest {
         // Return the fresh schema to its genuine v41 index layout.
         SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
             db.execSQL("DROP INDEX index_messages_outbox_status_order")
+            // Undo everything later migrations add, so this really is a v41 database.
+            db.execSQL("DROP TABLE group_block_mutations")
+            db.execSQL("ALTER TABLE group_members DROP COLUMN rank")
+            db.execSQL("ALTER TABLE group_topics DROP COLUMN minRank")
+            db.execSQL("ALTER TABLE group_topics DROP COLUMN accessMode")
             db.version = 41
         }
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-            .addMigrations(AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43).build()
+            .addMigrations(AppDatabase.MIGRATION_41_42, AppDatabase.MIGRATION_42_43,
+                AppDatabase.MIGRATION_43_44).build()
         try {
             val sql = migrated.openHelper.writableDatabase
-            assertEquals(43, sql.version)
+            assertEquals(44, sql.version)
             sql.query("SELECT name FROM sqlite_master WHERE type='table' AND name='group_block_mutations'").use {
                 assertTrue(it.moveToFirst())
             }

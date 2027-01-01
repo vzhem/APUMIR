@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -33,11 +37,12 @@ import com.vladimir.messenger.data.referral.ReferralAttributionStore
 import com.vladimir.messenger.ui.components.ApuSettingsDivider
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuTextAction
+import com.vladimir.messenger.ui.components.ApuVipBadge
 import com.vladimir.messenger.ui.components.HintBubbleMutedColor
-import com.vladimir.messenger.ui.components.PeerContactActionsViewModel
-import com.vladimir.messenger.ui.components.PeerProfileSheet
-import com.vladimir.messenger.ui.components.rememberPeerOnline
-import androidx.hilt.navigation.compose.hiltViewModel
+import com.vladimir.messenger.ui.components.PeerProfileCardHost
+import com.vladimir.messenger.ui.components.apuVipNameStyle
+import com.vladimir.messenger.ui.components.isVipNode
+import com.vladimir.messenger.ui.components.rememberVipNodeIds
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -57,8 +62,6 @@ internal fun ConfirmedFriendsCountText(
 ) {
     var showList by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf<ConfirmedFriendProfile?>(null) }
-    val peerActions: PeerContactActionsViewModel = hiltViewModel()
-    val contactIds by peerActions.contactIds.collectAsStateWithLifecycle()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.clickable { showList = true },
@@ -87,35 +90,25 @@ internal fun ConfirmedFriendsCountText(
     }
     val target = profile
     if (target != null) {
-        val context = LocalContext.current
-        val online = rememberPeerOnline(context, target.nodeId)
-        // Полная карточка (задача 67): писать можно и не контакту (друг уже
-        // с нами через приглашение), а «добавить» показываем, только пока
-        // человека нет в адресной книге (живой снимок, не снимок на тапе).
-        val isContactNow = target.isContact ||
-            contactIds.any { it.equals(target.nodeId, ignoreCase = true) }
-        PeerProfileSheet(
+        // Полная карточка (задача 67) — та же, что в таблице лидеров, группах
+        // и переписке: VIP, присутствие, сердечки, анти-рейтинг, «Написать» и
+        // «Добавить в контакт» собирает общий хост (владелец, 01.01.2027:
+        // «Нужно чтобы общая была и ничего не терялось»). «Добавить» больше
+        // не исчезает у того, кто уже в контактах: кнопка серая «Уже в
+        // контактах», как в группах и каналах.
+        PeerProfileCardHost(
+            nodeId = target.nodeId,
             name = target.name,
-            contactId = target.nodeId,
-            isOnline = online,
-            onDismiss = { profile = null },
             username = target.username,
-            isContact = isContactNow,
-            onAddContact = if (!isContactNow) {
-                {
-                    profile = null
-                    onAddPeerContact(target.nodeId, target.name)
-                }
-            } else {
-                null
+            onDismiss = { profile = null },
+            onOpenChat = { chatId, contactName, contactId ->
+                profile = null
+                onOpenPeerChat(chatId, contactName, contactId)
             },
-            onMessage = {
-                peerActions.openChat(target.nodeId, target.name) { chat ->
-                    profile = null
-                    onOpenPeerChat(chat.id, chat.contactName, chat.contactId)
-                }
+            onAddContact = { peerId, peerName ->
+                profile = null
+                onAddPeerContact(peerId, peerName)
             },
-            messageEnabled = true,
         )
     }
 }
@@ -125,7 +118,6 @@ private data class ConfirmedFriendProfile(
     val nodeId: String,
     val name: String,
     val username: String,
-    val isContact: Boolean,
 )
 
 @Composable
@@ -154,6 +146,10 @@ private fun ConfirmedFriendsDialog(
             (RankWire.canonicalNodeId(it.id) ?: it.id.trim().lowercase()) to it
         }
     }
+    // Кто из приглашённых уже VIP: тот же общий поток узлов-элиты, что и в
+    // списке чатов (владелец, скриншот 01.01.2027: «в этой карточке было
+    // видно кто уже VIP»).
+    val vipNodeIds = rememberVipNodeIds()
     val dateFormat = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
     // Свежие зачёты сверху; записи без даты — после них.
     val sorted = remember(invitees, creditedAt) {
@@ -175,6 +171,7 @@ private fun ConfirmedFriendsDialog(
                         items(sorted, key = { it }) { invitee ->
                             val contact = contactById[invitee]
                             val displayName = contact?.displayName?.ifBlank { null } ?: shortNodeId(invitee)
+                            val isVip = isVipNode(invitee, vipNodeIds)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -184,16 +181,27 @@ private fun ConfirmedFriendsDialog(
                                                 nodeId = invitee,
                                                 name = displayName,
                                                 username = contact?.username.orEmpty(),
-                                                isContact = contact != null,
                                             )
                                         )
                                     }
                                     .padding(vertical = 6.dp),
                             ) {
-                                Text(
-                                    displayName,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    // Знак VIP стоит рядом с именем, а не вместо
+                                    // него: имя должно читаться в первую очередь.
+                                    Text(
+                                        displayName,
+                                        fontWeight = FontWeight.Bold,
+                                        // База — тот же стиль, что и у обычной строки
+                                        // (LocalTextStyle), VIP лишь добавляет золото.
+                                        style = apuVipNameStyle(LocalTextStyle.current, isVip),
+                                        color = if (isVip) Color(0xFF8A5F00) else Color.Unspecified,
+                                    )
+                                    if (isVip) {
+                                        Spacer(Modifier.width(6.dp))
+                                        ApuVipBadge(compact = true)
+                                    }
+                                }
                                 val at = creditedAt[invitee]
                                 if (at != null) {
                                     Text(

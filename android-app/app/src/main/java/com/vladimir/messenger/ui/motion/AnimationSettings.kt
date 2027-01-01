@@ -1,16 +1,18 @@
 package com.vladimir.messenger.ui.motion
 
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.MotionDurationScale
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.delay
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.DisposableEffect
@@ -26,40 +28,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Chosen effects are local to this device. Automatic saving never overwrites them. */
-data class AnimationPreferences(
-    val decorations: Boolean = false,
-    val avatars: Boolean = false,
-    val gifChat: Boolean = false,
-    val gifPicker: Boolean = false,
-    val stickerChat: Boolean = false,
-    val stickerPicker: Boolean = false,
-    val storyAdvance: Boolean = false,
-    val transitions: Boolean = false,
-    val reactions: Boolean = false,
-    val sendAppearance: Boolean = false,
-    val deleteParticles: Boolean = false,
-    val wallpaperEffect: Boolean = false,
-    val storyMotion: Boolean = false,
-    // Content playback is separate from decorative effects and their presets.
-    val stopStoryVideo: Boolean = false,
-    val autoSaving: Boolean = false,
-    val batteryThreshold: Int = 30,
-) {
-    val allEnabled get() = decorations && avatars && gifChat && gifPicker && stickerChat && stickerPicker &&
-        storyAdvance && transitions && reactions && sendAppearance && deleteParticles && wallpaperEffect && storyMotion
-
-    fun withAllEffects(enabled: Boolean) = copy(
-        decorations = enabled, avatars = enabled, gifChat = enabled, gifPicker = enabled,
-        stickerChat = enabled, stickerPicker = enabled, storyAdvance = enabled, transitions = enabled,
-        reactions = enabled, sendAppearance = enabled, deleteParticles = enabled, wallpaperEffect = enabled, storyMotion = enabled,
-    )
-    fun effective(batteryPercent: Int?): AnimationPreferences =
-        if (autoSaving && batteryPercent != null && batteryPercent >= 0 && batteryPercent < batteryThreshold) withAllEffects(false) else this
-
-    companion object { fun all(enabled: Boolean) = AnimationPreferences().withAllEffects(enabled) }
-}
-
 object AnimationSettings {
     private const val PREFS = "apu_animation_preferences"
     private val mutable = MutableStateFlow(AnimationPreferences())
@@ -68,18 +36,31 @@ object AnimationSettings {
     private val batteryMutable = MutableStateFlow<Int?>(null)
     val battery = batteryMutable.asStateFlow()
     val effectiveState = effectiveMutable.asStateFlow()
+    private val savingMutable = MutableStateFlow(false)
+    /** For features with their own switch (pet cameo) that must still respect saving. */
+    val saving = savingMutable.asStateFlow()
+    private var powerSave = false
+    private var thermalHot = false
+    private var thermalListener: Any? = null
     private var initialized = false
     private var receiverRegistered = false
     private var batteryPercent: Int? = null
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
+                synchronized(this@AnimationSettings) {
+                    powerSave = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+                    publish()
+                }
+                return
+            }
             if (intent.action != Intent.ACTION_BATTERY_CHANGED) return
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
             synchronized(this@AnimationSettings) {
                 batteryPercent = if (level >= 0 && scale > 0) (level.toLong() * 100 / scale).toInt().coerceIn(0, 100) else null
                 batteryMutable.value = batteryPercent
-                effectiveMutable.value = mutable.value.effective(batteryPercent)
+                publish()
             }
         }
     }
@@ -124,15 +105,42 @@ object AnimationSettings {
         if (mutable.value.autoSaving && !receiverRegistered) {
             // ACTION_BATTERY_CHANGED is a system-only, sticky broadcast: no polling.
             val initial = app.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            app.registerReceiver(receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
             receiverRegistered = true
+            val power = app.getSystemService(PowerManager::class.java)
+            powerSave = power?.isPowerSaveMode == true
+            if (Build.VERSION.SDK_INT >= 29 && power != null) {
+                thermalHot = power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+                val listener = PowerManager.OnThermalStatusChangedListener { status ->
+                    synchronized(this@AnimationSettings) {
+                        thermalHot = status >= PowerManager.THERMAL_STATUS_SEVERE
+                        publish()
+                    }
+                }
+                power.addThermalStatusListener(listener)
+                thermalListener = listener
+            }
             if (initial != null) receiver.onReceive(app, initial)
         } else if (!mutable.value.autoSaving && receiverRegistered) {
             app.unregisterReceiver(receiver)
             receiverRegistered = false
             batteryPercent = null
             batteryMutable.value = null
+            powerSave = false
+            thermalHot = false
+            if (Build.VERSION.SDK_INT >= 29) {
+                (thermalListener as? PowerManager.OnThermalStatusChangedListener)?.let {
+                    app.getSystemService(PowerManager::class.java)?.removeThermalStatusListener(it)
+                }
+                thermalListener = null
+            }
         }
-        effectiveMutable.value = mutable.value.effective(batteryPercent)
+        publish()
+    }
+
+    private fun publish() {
+        effectiveMutable.value = mutable.value.effective(batteryPercent, powerSave, thermalHot)
+        savingMutable.value = mutable.value.savingActive(batteryPercent, powerSave, thermalHot)
     }
 }
 
@@ -157,7 +165,13 @@ fun chosenAnimationPreferences(): AnimationPreferences {
 fun decorativePhase(rest: Float, durationMs: Int = 4200): Float =
     decorativePhaseState(rest, durationMs).value
 
-/** Consumers can read the phase in drawing rather than invalidate composition. */
+/**
+ * Consumers can read the phase in drawing rather than invalidate composition.
+ *
+ * Decorations tick at [DecorClock.FRAME_MS] (30 fps) instead of the display rate. All
+ * consumers wake on the same time grid, so their invalidations share one frame and the
+ * phase is identical everywhere.
+ */
 @Composable
 internal fun decorativePhaseState(rest: Float, durationMs: Int): State<Float> {
     val enabled = animationPreferences().decorations
@@ -168,11 +182,17 @@ internal fun decorativePhaseState(rest: Float, durationMs: Int): State<Float> {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    if (!enabled || !resumed) return remember(rest) { mutableStateOf(rest) }
-    val transition = rememberInfiniteTransition(label = "apu-decoration")
-    return transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(durationMs, easing = LinearEasing), RepeatMode.Restart),
-        label = "apu-decoration-phase",
-    )
+    val phase = remember { mutableFloatStateOf(rest) }
+    LaunchedEffect(enabled, resumed, durationMs, rest) {
+        // Honour the system "remove animations" switch, as InfiniteTransition did.
+        if (!enabled || !resumed || coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {
+            phase.floatValue = rest
+            return@LaunchedEffect
+        }
+        while (true) {
+            phase.floatValue = DecorClock.phase(SystemClock.uptimeMillis(), durationMs)
+            delay(DecorClock.delayToNextTick(SystemClock.uptimeMillis()))
+        }
+    }
+    return phase
 }

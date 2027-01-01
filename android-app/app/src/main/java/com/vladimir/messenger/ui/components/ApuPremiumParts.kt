@@ -11,6 +11,8 @@ package com.vladimir.messenger.ui.components
 // на нажатие, около 0,6 с, после чего кадры не тратятся.
 // =============================================================================
 
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -65,16 +67,17 @@ fun ApuPremiumSpinner(
     color: Color = ApuGold,
     strokeWidth: Dp = 3.dp,
 ) {
-    val angle = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) {
+    // State, not a delegated value: the angle is read only inside Canvas (draw phase).
+    val angleState: State<Float> = if (com.vladimir.messenger.ui.motion.animationPreferences().transitions) {
         val transition = rememberInfiniteTransition(label = "apu-spinner")
-        val animated by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f, targetValue = 360f,
             animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
             label = "apu-spinner-angle",
         )
-        animated
-    } else 0f
+    } else remember { mutableFloatStateOf(0f) }
     Canvas(modifier = modifier) {
+        val angle = angleState.value
         val stroke = strokeWidth.toPx()
         val inset = stroke / 2f
         val arcSize = Size(size.width - stroke, size.height - stroke)

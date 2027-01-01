@@ -2540,7 +2540,7 @@
     <string name="settings_reset_details_notifications">Паузы уведомлений и вспышка фонарика для чатов, групп, каналов, тем и SOS.</string>
     <string name="settings_reset_details_appearance">Тема, размер текста, обои и оттенок, цвета текста и имени, фильтр чтения, язык, скорость голосовых и эффект голоса.</string>
     <string name="settings_reset_details_security">Кто может присылать приглашения в группы и каналы: значение по умолчанию — все.</string>
-    <string name="settings_reset_details_network">Туннель прокси.</string>
+    <string name="settings_reset_details_network">Туннель прокси, свой брокер, «только через relay», экономия трафика и настройка IPv6.</string>
     <string name="settings_reset_details_hearts">Показывать падающее сердечко: выключено по умолчанию. Счёт, ранги и referral-данные не изменяются.</string>
     <string name="settings_reset_details_files">Режим роя, помощь другим телефонам, режим хранения чужих данных и стандартная квота места под пересылку.</string>
     <string name="settings_reset_colors">Вернуть цвета и фильтр по умолчанию</string>
@@ -2811,9 +2811,9 @@
     <string name="motion_wallpaper">Перелив обоев</string>
     <string name="motion_wallpaper_hint">Короткий перелив при отправке в чате</string>
     <string name="motion_auto_saving">Автоматическая экономия</string>
-    <string name="motion_auto_saving_hint">При низком заряде временно выключать эффекты, не меняя ваш выбор</string>
+    <string name="motion_auto_saving_hint">При низком заряде, энергосбережении Android или перегреве временно выключать эффекты, не меняя ваш выбор</string>
     <string name="motion_battery_threshold">Включать экономию при заряде ниже %1$d%%</string>
-    <string name="motion_saving_active">Сейчас экономия включена; ваши выбранные эффекты восстановятся при повышении заряда.</string>
+    <string name="motion_saving_active">Сейчас экономия включена; ваши выбранные эффекты восстановятся, когда причина исчезнет.</string>
     <string name="motion_threshold_down">Меньше на 1%</string>
     <string name="motion_threshold_up">Больше на 1%</string>
     <string name="motion_stop_story_video">Останавливать видеоистории</string>
@@ -2918,6 +2918,26 @@
     <string name="pet_name_clear">Убрать имя</string>
     <string name="pet_name_default_is">Обычно зовётся «%1$s»</string>
     <string name="pet_name_rank_hint">Своё имя питомцу можно дать с ранга «Круг друзей» — нужен третий ранг или выше.</string>
+    <!-- Ginger cat skeleton: captions of the live pet -->
+    <string name="pet_cat_stroke">Погладить питомца</string>
+    <string name="pet_cat_wave">Помахать</string>
+    <string name="pet_cat_knock">Постучать</string>
+    <string name="pet_cat_jump">Прыжок</string>
+    <string name="pet_cat_yarn">Клубок</string>
+    <string name="pet_cat_groom">Умыться</string>
+    <string name="pet_cat_stretch">Потянуться</string>
+    <string name="pet_cat_spin">Пируэт</string>
+    <string name="pet_cat_walk">Гулять</string>
+    <string name="pet_cat_sleep">Спать</string>
+    <string name="pet_cat_dances">Танцы</string>
+    <string name="pet_cat_toctoc">Toc Toc</string>
+    <string name="pet_cat_michico">Mi Chico</string>
+    <string name="pet_cat_tecktonik">Tecktonik</string>
+    <string name="pet_cat_nohands">No Hands</string>
+    <string name="pet_cat_jingle">Jingle Bell Rock</string>
+    <string name="pet_cat_shoulders">Плечики</string>
+    <string name="pet_cat_crab">Крабик</string>
+
     <string name="settings_keep_forever_title">Хранить полученные файлы всегда</string>
     <string name="settings_keep_forever_hint">Файлы, которые уже лежат на этом телефоне, не удаляются по сроку: остаются, пока вы сами не удалите их в медиатеке или кнопкой «Очистить завершённые» ниже. Телефон при этом продолжает раздавать файлы групп новичкам, пока у тех не соберутся свои копии.</string>
     <string name="settings_load_history_title">Загружать старую историю групп</string>

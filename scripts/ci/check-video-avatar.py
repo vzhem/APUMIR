@@ -428,5 +428,39 @@ class VideoAvatarContract(unittest.TestCase):
         )
 
 
+    # 11) картинка вместо ролика ---------------------------------------------
+    def test_setting_a_still_picture_replaces_the_video_avatar(self):
+        """
+        Владелец, скриншот 01.01.2027: «В профиле хотел поменять аватар на
+        предлагаемый значок — он не меняется, а когда переходишь с одной
+        страницы на другую, он на долю секунды мелькает на то, что я пытался
+        поставить».
+
+        Причина не в самой картинке: видеоаватар живёт отдельно от постера и
+        рисуется ПОВЕРХ него (`MyAvatar`). Выбор значка/галереи/камеры менял
+        только `AvatarHolder`, ролик оставался — поэтому новый значок был
+        закрыт старым роликом, а на смене экрана виден один кадр постера, пока
+        плеер не выдал первый кадр. Теперь обычная картинка замещает ролик
+        тем же путём, что и «Убрать видеоаватар».
+        """
+        flow = read(JAVA / "ui/screens/settings/ProfileAvatarDialogs.kt")
+        # Оба пути (значок и обрезанный снимок) идут через один помощник.
+        self.assertIn("useStillAvatar(context, uri)", flow)
+        self.assertIn("useStillAvatar(context, AvatarFiles.saveCropped(context, cropped))", flow)
+        self.assertIn("private fun useStillAvatar(context: Context, uri: String?)", flow)
+        self.assertIn("if (uri == null) return", flow)
+        self.assertIn("AvatarHolder.set(context, uri)", flow)
+        self.assertIn("VideoAvatarStore.snapshot().isActive", flow)
+        self.assertIn("VideoAvatarInstaller.clear(context)", flow)
+        # Прежний прямой путь в обход ролика не вернулся.
+        self.assertNotIn("?.let { AvatarHolder.set(context, it) }", flow)
+        # «Убрать аватар» тоже убирает ролик целиком (запись, файл, метка
+        # второго устройства), а не только запись в настройках.
+        settings = self.settings
+        self.assertIn("AvatarHolder.set(context, null)", settings)
+        self.assertNotIn("VideoAvatarStore.set(context, null)", settings)
+        self.assertEqual(settings.count("VideoAvatarInstaller.clear(context)"), 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -66,6 +66,7 @@ import com.vladimir.messenger.ui.components.ApuSettingsCard
 import com.vladimir.messenger.ui.components.ApuSettingsHeader
 import com.vladimir.messenger.ui.components.ChatWallpaper
 import com.vladimir.messenger.ui.components.PetShowcase
+import com.vladimir.messenger.ui.components.pet.CatShowcase
 
 private data class PetOption(val id: String, val name: Int, val image: Int, val unlockLevel: Int)
 
@@ -119,11 +120,18 @@ fun PetScreen(onBackClick: () -> Unit) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            PetShowcase(
-                                imageRes = selected.image,
-                                contentDescription = selectedName,
-                                active = progress.enabled && progress.animationEnabled,
-                            )
+                            if (selected.id == PetProgressStore.PET_GINGER_CAT) {
+                                CatShowcase(
+                                    contentDescription = selectedName,
+                                    active = progress.enabled && progress.animationEnabled,
+                                )
+                            } else {
+                                PetShowcase(
+                                    imageRes = selected.image,
+                                    contentDescription = selectedName,
+                                    active = progress.enabled && progress.animationEnabled,
+                                )
+                            }
                             Text(selectedName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                             if (progress.petName.isNotEmpty()) {
                                 Text(

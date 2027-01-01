@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.vladimir.messenger.data.repository.ChatRepository
 import com.vladimir.messenger.data.repository.ContactRepository
 import com.vladimir.messenger.domain.model.Chat
+import com.vladimir.messenger.domain.model.Contact
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -24,10 +25,18 @@ class PeerContactActionsViewModel @Inject constructor(
     private val _contactIds = MutableStateFlow<Set<String>>(emptySet())
     val contactIds = _contactIds.asStateFlow()
 
+    /**
+     * Строки адресной книги как есть: общей карточке профиля нужен @ник
+     * человека, а не только «в контактах ли он».
+     */
+    private val _contacts = MutableStateFlow<List<Contact>>(emptyList())
+    val contacts = _contacts.asStateFlow()
+
     init {
         viewModelScope.launch {
             contactRepository.observeContacts().collect { contacts ->
                 _contactIds.value = contacts.flatMap { listOf(it.id, it.fingerprint) }.toSet()
+                _contacts.value = contacts
             }
         }
     }

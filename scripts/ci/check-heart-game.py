@@ -63,6 +63,18 @@ class HeartGameContracts(unittest.TestCase):
         self.assertIn('HeartGameStore.board(context, id)', header)
         self.assertIn('HeartGameStore.score(context, id)', header)
 
+    def test_tapping_the_heart_counter_opens_the_leaderboard(self):
+        # Владелец, скриншот 01.01.2027: «Когда нажимаешь на количество
+        # сердечек то тоже должно открываться "Лидеры по сердечкам"».
+        # Счётчик на экране «Ранги и возможности» теперь кликабелен и открывает
+        # ту же таблицу, что и кнопка под ним.
+        ui = (SRC / 'ui/components/HeartGameSettings.kt').read_text()
+        self.assertIn('fun HeartGameCounter(onlyWhenEnabled: Boolean = false, onClick: (() -> Unit)? = null)', ui)
+        self.assertIn('HeartGameCounter(onClick = { showBoard = true })', ui)
+        counter = ui.split('fun HeartGameCounter(', 1)[1].split('fun HeartGameHeaderStatus(', 1)[0]
+        self.assertIn('if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier', counter)
+        self.assertIn('heart_game_my_place_short', counter)
+
     def test_leaderboard_numbers_top_100_and_pins_own_place(self):
         ui = (SRC / 'ui/components/HeartGameSettings.kt').read_text()
         for text in ('take(100)', 'take(99)', '(100 to entries[ownIndex])', 'LazyColumn(', 'heart_game_you_place',
