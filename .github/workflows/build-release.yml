@@ -136,6 +136,7 @@ jobs:
           python3 scripts/ci/check-map-opening.py
           python3 scripts/ci/check-topic-read-contract.py
           python3 scripts/ci/check-invite-text.py
+          python3 scripts/ci/check-peer-profile-card.py
           python3 scripts/ci/check-dictation.py
           python3 scripts/ci/check-chat-photo.py
           python3 scripts/ci/check-pet-name.py

@@ -1,8 +1,5 @@
 package com.vladimir.messenger.ui.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -132,10 +130,15 @@ fun HeartGameHeaderStatus(modifier: Modifier = Modifier, onClick: (() -> Unit)? 
 @Composable
 fun HeartGameSettings(
     onOpenRanks: (() -> Unit)? = null,
-    /** Перейти в личную переписку из карточки участника таблицы лидеров. */
-    onOpenChat: ((chatId: String, contactName: String, contactId: String) -> Unit)? = null,
-    /** Добавить участника в друзья из карточки (где есть навигация). */
-    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
+    /**
+     * Перейти в личную переписку из карточки участника таблицы лидеров.
+     * Колбэк обязателен: раньше он был необязательным, экран «Ранги и
+     * возможности» его не передавал — и карточка участника открывалась вообще
+     * без кнопок («Кнопка добавить в друзья потерялась», владелец 01.01.2027).
+     */
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit,
+    /** Добавить участника в друзья из карточки. Обязателен по той же причине. */
+    onAddContact: (peerId: String, peerName: String) -> Unit,
 ) {
     val context = LocalContext.current
     val revision by HeartGameStore.revision.collectAsStateWithLifecycle()
@@ -252,10 +255,10 @@ fun HeartGameSettings(
 @Composable
 fun HeartGameLeaderboardDialog(
     id: String?,
-    /** Перейти в личную переписку из карточки участника (где есть навигация). */
-    onOpenChat: ((chatId: String, contactName: String, contactId: String) -> Unit)? = null,
-    /** Добавить участника в друзья из карточки (где есть навигация). */
-    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
+    /** Перейти в личную переписку из карточки участника. Обязателен: без него кнопка пропадает. */
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit,
+    /** Добавить участника в друзья из карточки. Обязателен: без него кнопка пропадает. */
+    onAddContact: (peerId: String, peerName: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -297,6 +300,11 @@ fun HeartGameLeaderboardDialog(
         catch (_: Exception) { failed = true }
         finally { loading = false }
     }
+    // Кто из участников уже VIP: тот же общий поток узлов-элиты, что и в
+    // списке чатов (владелец, скриншот 01.01.2027: «в этой карточке было
+    // видно кто уже VIP»).
+    val vipNodeIds = rememberVipNodeIds()
+    val selfVip = rememberSelfVip()
     val ownIndex = entries.indexOfFirst { it.entry.keyId == ownKey }
     val ownPlace = ownIndex + 1
     val mergedAny = entries.any { it.merged > 1 }
@@ -340,10 +348,26 @@ fun HeartGameLeaderboardDialog(
                                     tint = listOf(Color(0xFFD9A329), Color(0xFF8B9CAD), Color(0xFFB77942))[place - 1],
                                     modifier = Modifier.size(22.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(
-                                        entry.name,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                    // remember зовётся всегда (не в ветке): у
+                                    // Compose это правило, а не стиль.
+                                    val peerVip = remember(entry.nodeId, vipNodeIds) {
+                                        isVipNode(entry.nodeId, vipNodeIds)
+                                    }
+                                    val isVipRow = if (isMe) selfVip else peerVip
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        // Знак VIP стоит рядом с именем, а не
+                                        // вместо него: имя читается первым.
+                                        Text(
+                                            entry.name,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = apuVipNameStyle(LocalTextStyle.current, isVipRow),
+                                            color = if (isVipRow) Color(0xFF8A5F00) else Color.Unspecified,
+                                        )
+                                        if (isVipRow) {
+                                            Spacer(Modifier.width(6.dp))
+                                            ApuVipBadge(compact = true)
+                                        }
+                                    }
                                     if (isMe) {
                                         Text(stringResource(R.string.heart_game_you_place, ownPlace),
                                             style = MaterialTheme.typography.labelSmall, color = ApuBubbleAccentColor)
@@ -371,19 +395,18 @@ fun HeartGameLeaderboardDialog(
         HeartGamePeerProfileCard(
             entry = entry,
             isMe = entry.keyId == ownKey,
-            onOpenChat = onOpenChat?.let { navigate ->
-                { chatId: String, contactName: String, contactId: String ->
-                    profilePeer = null
-                    onDismiss()
-                    navigate(chatId, contactName, contactId)
-                }
+            // @ник из адресной книги: карточка профиля показывает его под
+            // именем, как в личной переписке.
+            username = boardContacts[entry.nodeId.trim().lowercase()]?.username.orEmpty(),
+            onOpenChat = { chatId, contactName, contactId ->
+                profilePeer = null
+                onDismiss()
+                onOpenChat(chatId, contactName, contactId)
             },
-            onAddContact = onAddContact?.let { add ->
-                { peerId: String, peerName: String ->
-                    profilePeer = null
-                    onDismiss()
-                    add(peerId, peerName)
-                }
+            onAddContact = { peerId, peerName ->
+                profilePeer = null
+                onDismiss()
+                onAddContact(peerId, peerName)
             },
             onDismiss = { profilePeer = null },
         )
@@ -400,73 +423,21 @@ fun HeartGameLeaderboardDialog(
 private fun HeartGamePeerProfileCard(
     entry: HeartGameWire.Entry,
     isMe: Boolean,
-    onOpenChat: ((chatId: String, contactName: String, contactId: String) -> Unit)?,
-    onAddContact: ((peerId: String, peerName: String) -> Unit)?,
+    username: String,
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit,
+    onAddContact: (peerId: String, peerName: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val peerActions: PeerContactActionsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
-    val contactIds by peerActions.contactIds.collectAsStateWithLifecycle()
-    val hearts = remember(context) {
-        runCatching {
-            dagger.hilt.android.EntryPointAccessors.fromApplication(
-                context.applicationContext,
-                com.vladimir.messenger.MainActivityEntryPoint::class.java,
-            ).heartRepository()
-        }.getOrNull()
-    }
-    val nodeId = entry.nodeId
-    val heartCountFlow = remember(nodeId, hearts) {
-        hearts?.observeCount(nodeId) ?: kotlinx.coroutines.flow.flowOf(0)
-    }
-    val heartCount by heartCountFlow.collectAsStateWithLifecycle(initialValue = 0)
-    var heartMine by remember(nodeId) { mutableStateOf(false) }
-    LaunchedEffect(nodeId, hearts) {
-        heartMine = runCatching { hearts?.isMine(nodeId) ?: false }.getOrDefault(false)
-    }
-    PeerProfileSheet(
+    // Та же полная карточка, что и везде: VIP, присутствие, сердечки,
+    // анти-рейтинг, «Написать» и «Добавить в контакт» собирает общий хост
+    // (владелец 01.01.2027: «Нужно чтобы общая была и ничего не терялось»).
+    PeerProfileCardHost(
+        nodeId = entry.nodeId,
         name = entry.name,
-        contactId = nodeId,
-        // Настоящее присутствие: то, что телефон знает (владелец 2026-12-22:
-        // «показывает что он в сети хотя он не в сети»).
-        isOnline = rememberPeerOnline(context, nodeId),
-        isContact = nodeId in contactIds,
+        username = username,
         isSelf = isMe,
-        heartCount = heartCount,
-        heartMine = heartMine,
-        onHeartClick = if (!isMe && hearts != null) {
-            {
-                scope.launch {
-                    runCatching { hearts.toggle(nodeId) }.onSuccess { heartMine = it }
-                }
-            }
-        } else {
-            null
-        },
-        // Таблица лидеров — место знакомства: писать можно и не контакту.
-        messageEnabled = true,
-        onMessage = if (!isMe && onOpenChat != null) {
-            {
-                peerActions.openChat(nodeId, entry.name) { chat ->
-                    onOpenChat(chat.id, chat.contactName, chat.contactId)
-                }
-            }
-        } else {
-            null
-        },
-        onAddContact = if (!isMe && onAddContact != null) {
-            {
-                onAddContact(nodeId, entry.name)
-            }
-        } else {
-            null
-        },
-        onCopyId = {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.grp_node), nodeId))
-            Toast.makeText(context, context.getString(R.string.toast_copied), Toast.LENGTH_SHORT).show()
-        },
+        onOpenChat = onOpenChat,
+        onAddContact = onAddContact,
         onDismiss = onDismiss,
     )
 }

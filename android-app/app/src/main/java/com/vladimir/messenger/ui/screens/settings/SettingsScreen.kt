@@ -130,10 +130,14 @@ import com.vladimir.messenger.ui.components.ApuPremiumSwitch
 @Composable
 fun SettingsScreen(
     onBackClick: () -> Unit,
-    /** Перейти в личную переписку из карточки участника таблицы лидеров. */
-    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
+    /**
+     * Перейти в личную переписку из карточки участника таблицы лидеров.
+     * Колбэки обязательны: раньше «Добавить в друзья» было необязательным, и
+     * карточка участника открывалась без кнопок (владелец, 01.01.2027).
+     */
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit,
     /** Добавить участника в друзья из карточки таблицы лидеров. */
-    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
+    onAddContact: (peerId: String, peerName: String) -> Unit,
     onShareProfileClick: () -> Unit = {},
     onMtProxyClick: () -> Unit = {},
     onRankBenefitsClick: () -> Unit = {},
@@ -719,9 +723,9 @@ private fun SettingsTabContent(
     onProfileClick: () -> Unit = {},
     onRankBenefits: () -> Unit = {},
     /** Перейти в личную переписку из карточки участника таблицы лидеров. */
-    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit = { _, _, _ -> },
+    onOpenChat: (chatId: String, contactName: String, contactId: String) -> Unit,
     /** Добавить участника в друзья из карточки таблицы лидеров. */
-    onAddContact: ((peerId: String, peerName: String) -> Unit)? = null,
+    onAddContact: (peerId: String, peerName: String) -> Unit,
     /** Раунд 219: «Поддержать разработчика» (черновик). */
     onSupportClick: () -> Unit = {},
     /** «Написать разработчику»: открывает экран обратной связи. */

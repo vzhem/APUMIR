@@ -31,7 +31,10 @@ internal fun ChannelPeerProfileDialog(
     PeerProfileSheet(
         name = peerName,
         contactId = peerId,
-        isOnline = true,
+        // Настоящее присутствие, как в группах и в карточке лидера: раньше
+        // здесь стояло `true`, и карточка всегда писала «в сети» (владелец
+        // 2026-12-22: «показывает что он в сети хотя он не в сети»).
+        isOnline = com.vladimir.messenger.ui.components.rememberPeerOnline(context, peerId),
         vip = peerId.lowercase() in state.vipNodeIds,
         heartCount = state.inspectedPeerHearts,
         heartMine = state.inspectedPeerHeartMine,
@@ -45,6 +48,9 @@ internal fun ChannelPeerProfileDialog(
         isContact = peerId in peerContactIds,
         isSelf = isSelf,
         onAddContact = if (!isSelf) ({ onAddContact(peerId, peerName) }) else null,
+        // Писать можно и постороннему автору канала — без добавления в
+        // контакты (то же правило, что в группе: владелец 2026-12-22).
+        messageEnabled = true,
         onMessage = if (!isSelf) ({
             peerActions.openChat(peerId, peerName) { chat ->
                 viewModel.closePeerProfile()

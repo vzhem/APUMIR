@@ -88,6 +88,8 @@ interface MainActivityEntryPoint {
     /** Строки чатов — для настоящего присутствия участника в карточке профиля. */
     fun chatRepository(): com.vladimir.messenger.data.repository.ChatRepository
     fun peerRankBroadcaster(): com.vladimir.messenger.data.rank.PeerRankBroadcaster
+    /** Узлы-элита: общая карточка профиля и списки показывают VIP из одного потока. */
+    fun peerRankStore(): com.vladimir.messenger.data.rank.PeerRankStore
     /** Запрос подписанного токена приглашения (пакет tokq) после добавления по ссылке. */
     fun referralAttributionSender(): com.vladimir.messenger.data.referral.ReferralAttributionSender
 }
