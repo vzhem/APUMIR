@@ -8641,3 +8641,21 @@ Android-эмулятор `46078979971` (включая скрытый пункт
 Проверено: `git apply --check` и `git apply` проходят; `check-network-settings-fixes`, `check-delivery-cadence`, `check-presence-recovery`, `check-worker-quota`, `check-peer-profile-card`, `check-god-files`, `check_unresolved_symbols` — зелёные. Полный набор `scripts/ci/check-*.py` до и после одинаков: падают 5 скриптов, которые падают и на `32c1bec` в песочнице (`android-instrumentation-phase`, `android-navigation-results`, `android-notification-results`, `firebase-client-config`, `push-mailbox-jvm-results`).
 
 НЕ проверено: `cargo test` и `cargo test --features mqtt-dual-broker` (в песочнице нет cargo; сеть к crates.io закрыта) — проверка идёт через CI ветки; Kotlin-сборка и тесты — через CI; поведение на телефоне. Замеры из передачи (p50/p99 на локальном брокере) не перепроверялись. Не сделано из передачи: дубли (раздел 6), присутствие (раздел 7, решение владельца), стенд нагрузки (приложение B), аудит `runBlocking` и `catch` (раздел 8).
+
+## Дубли: D2, D6, D3 (2027-01-02, ветка `arena/0b15dfe1-apumir`)
+
+Продолжение передачи (раздел 6). Каждый пункт перепроверен построчно до правки: передача местами неточна, поэтому перед объединением сравнивались тела функций.
+
+- **D2 (`e8c54f0`):** `QuoteBlock` (группа) и `MessageQuoteBlock` (общий) имели идентичные тела; группа использует общий. Удалён `QuoteBlock`.
+- **D6 (`83d1728`):** `util/Hashing.kt` (`sha256OfFile`, 3 копии; вывод `FeaturePackSeeder` тот же, проверено по семантике `%02x` для `Byte`), `util/Base64Url.kt` (`decodeBase64UrlUtf8`, **9** идентичных копий `private fun decode`, не 6), `util/NetAddress.kt` (`lanIpv4Address`, `ProfileSyncDirect.lanIpv4` и `MirrorLan.localIpv4`). Публичные имена `ApkUpdate.sha256OfFile`, `ApkDiffPatch.sha256OfFile`, `ProfileSyncDirect.lanIpv4` оставлены: на них опираются контракты и вызовы.
+- **D3 (`097697c`):** `data/forward/ForwardResolver.kt` — `forwardTargets`, `forwardTopics`, `resolveForwardTap` из `GroupChatViewModel`, `ChatDetailViewModel`, `ChannelViewModel` (тела побайтно совпадали). ViewModel делегируют с теми же сигнатурами.
+- **Потолки (`check-god-files.py --write`):** опущены до фактического размера (`GroupChatViewModel` 1971→1927, `GroupWire` 2725→2718, `ChatDetailViewModel` 1729→1676 и др.). Рост не допускался.
+
+**Поправки к передаче (проверено по коду):**
+- `groupMemberIdsOnce` в `GroupChatViewModel` **не** копия: читает `groupRepository.searchMembers`, а не `groupDao.getMembers`. Объединять нельзя без решения, какое поведение верное.
+- `shareInvite` в `GroupsViewModel` и `prepareQrInvite` в `GroupsViewModel` не совпадают с `ShortShare`/`AppShare`. Их аналоги в `ChatListViewModel` называются `shareGroupInvite` и `prepareQrGroupInvite` и имеют то же тело — в передаче имена перепутаны.
+- `resolveForwardTap` нет в `ChannelViewModel` (передача это не уточняет).
+
+**Не сделано:** D5 (списки и приглашения, выгода мала, в основном `withContext`), D4 (медиа-помощники), D1 (контроллер профиля: меняет форму UI-состояния, поэтому требует отдельного прохода с компилятором).
+
+**Проверено:** `check-god-files.py` зелёный; все `scripts/ci/check-*.py` совпадают с базовым прогоном; имена в `util` не конфликтуют. **НЕ проверено:** компиляция Kotlin — сборка ветки в CI (`build-release.yml`), поведение на телефоне.
