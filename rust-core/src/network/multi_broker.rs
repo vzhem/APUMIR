@@ -74,10 +74,23 @@ pub fn parse_broker_endpoint(text: &str) -> Option<(String, u16)> {
     Some((host.to_string(), port))
 }
 
+/// CONNECT пробы: 10 12 | 00 04 "MQTT" | 04 (уровень 3.1.1) | 02 (clean session)
+/// | 00 3C (keep-alive 60 c) | 00 06 "pXXXXX".
+///
+/// Client ID каждый раз новый: по MQTT брокер обязан отключить прежнего
+/// клиента с тем же ID, и с общим "probe1" одновременные пробы разных
+/// телефонов выбивали друг друга.
+fn probe_connect_packet(nonce: u32) -> [u8; 20] {
+    let mut packet = *b"\x10\x12\x00\x04MQTT\x04\x02\x00\x3c\x00\x06p00000";
+    let suffix = format!("{:05x}", nonce & 0xF_FFFF);
+    packet[15..].copy_from_slice(suffix.as_bytes());
+    packet
+}
+
 /// Отвечает ли брокер на порт в пределах [`BROKER_PROBE_TIMEOUT`].
 ///
 /// Проба - НАСТОЯЩЕЕ MQTT-рукопожатие: шлём минимальный CONNECT (MQTT 3.1.1,
-/// чистая сессия, клиент "probe1") и ждём CONNACK с кодом успеха. Раньше
+/// чистая сессия, случайный client ID) и ждём CONNACK с кодом успеха. Раньше
 /// проверяли только установку TCP-соединения - и в сетях, где порт «приоткрыт»,
 /// а полезный трафик режется (белые списки оператора, DPI), проба говорила
 /// «жив», движок садился на мёртвого адреса и никогда не добирался до
@@ -88,12 +101,9 @@ pub fn parse_broker_endpoint(text: &str) -> Option<(String, u16)> {
 pub async fn probe_broker(host: &str, port: u16) -> bool {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    // CONNECT: 10 12 | 00 04 "MQTT" | 04 (уровень 3.1.1) | 02 (clean session)
-    // | 00 3C (keep-alive 60 c) | 00 06 "probe1".
-    const CONNECT: &[u8] = &[
-        0x10, 0x12, 0x00, 0x04, b'M', b'Q', b'T', b'T', 0x04, 0x02, 0x00, 0x3C, 0x00, 0x06, b'p',
-        b'r', b'o', b'b', b'e', b'1',
-    ];
+    // Имя CONNECT сохранено: на него опирается check-network-settings-fixes.py.
+    #[allow(non_snake_case)]
+    let CONNECT: &[u8] = &probe_connect_packet(rand::random::<u32>());
     let handshake = async {
         let io_err = |error: std::io::Error| error.to_string();
         let mut stream = if let Some(proxy) = crate::network::socks5::mqtt_socks5_proxy_config() {
@@ -313,6 +323,16 @@ impl Default for MultiBroker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn probe_connect_uses_a_distinct_client_id_and_stays_well_formed() {
+        let first = probe_connect_packet(1);
+        let second = probe_connect_packet(2);
+        assert_ne!(first[14..], second[14..]);
+        assert_eq!(usize::from(first[1]), first.len() - 2);
+        assert_eq!(&first[14..], b"p00001");
+        assert_eq!(&probe_connect_packet(u32::MAX)[14..], b"pfffff");
+    }
 
     #[test]
     fn broker_endpoint_forms_are_accepted() {

@@ -470,7 +470,6 @@ fn settled_backoff(current_secs: u64, connected_at: Option<Instant>) -> u64 {
     }
 }
 
-const PRESENCE_INTERVAL: Duration = Duration::from_secs(120);
 const MQTT_EVENT_BUFFER: usize = 256;
 const MQTT_CLIENT_REQUEST_BUFFER: usize = 100;
 const MQTT_RECONNECT_BACKOFF_MAX_SECS: u64 = 30;
@@ -856,8 +855,16 @@ fn wss_bridge_transport() -> Option<rumqttc::Transport> {
 /// WSS_BRIDGE_CONNECT_TIMEOUT_SECS). Для прямого TCP оставляем дефолт rumqttc:
 /// мёртвый брокер там виден за 5 с, и это удобно.
 fn wss_bridge_network_options() -> rumqttc::NetworkOptions {
-    let mut network = rumqttc::NetworkOptions::new();
+    let mut network = mqtt_network_options();
     network.set_connection_timeout(WSS_BRIDGE_CONNECT_TIMEOUT_SECS);
+    network
+}
+
+/// Общие сетевые настройки всех MQTT-сессий. Алгоритм Нейгла выключен:
+/// кадры переписки маленькие, и ждать ACK перед следующим нельзя.
+fn mqtt_network_options() -> rumqttc::NetworkOptions {
+    let mut network = rumqttc::NetworkOptions::new();
+    network.set_tcp_nodelay(true);
     network
 }
 
@@ -1146,9 +1153,11 @@ impl MqttTransport {
         }
 
         let (client, mut eventloop) = AsyncClient::new(opts, MQTT_CLIENT_REQUEST_BUFFER);
-        if wss_bridge {
-            eventloop.set_network_options(wss_bridge_network_options());
-        }
+        eventloop.set_network_options(if wss_bridge {
+            wss_bridge_network_options()
+        } else {
+            mqtt_network_options()
+        });
         let (event_tx, event_rx) = mpsc::channel(MQTT_EVENT_BUFFER);
         let liveness = Arc::new(MqttLivenessProbe::new());
         liveness.set_loss_intolerant_pending(shared_state.loss_intolerant_inbox.len());
@@ -1222,9 +1231,11 @@ impl MqttTransport {
             }
             let (secondary_client, mut secondary_eventloop) =
                 AsyncClient::new(secondary_options, MQTT_CLIENT_REQUEST_BUFFER);
-            if secondary_wss {
-                secondary_eventloop.set_network_options(wss_bridge_network_options());
-            }
+            secondary_eventloop.set_network_options(if secondary_wss {
+                wss_bridge_network_options()
+            } else {
+                mqtt_network_options()
+            });
             if secondary_duplicates_primary {
                 tracing::info!(
                     "MQTT SECONDARY STATUS: broker=secondary transport={} state=standby mode=single_publish reason=duplicate_endpoint",
