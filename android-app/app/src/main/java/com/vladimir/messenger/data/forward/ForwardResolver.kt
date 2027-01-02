@@ -4,6 +4,7 @@ import android.content.Context
 import com.vladimir.messenger.R
 import com.vladimir.messenger.data.group.GroupRepository
 import com.vladimir.messenger.data.repository.ChatRepository
+import com.vladimir.messenger.data.repository.forwardFriendUsernames
 import com.vladimir.messenger.ui.components.ForwardKind
 import com.vladimir.messenger.ui.components.ForwardTarget
 import com.vladimir.messenger.ui.components.ForwardTopic
