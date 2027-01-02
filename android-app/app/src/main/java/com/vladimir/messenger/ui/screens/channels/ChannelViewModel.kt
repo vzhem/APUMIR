@@ -919,10 +919,10 @@ class ChannelViewModel @Inject constructor(
         if (peerId.isBlank()) return
         _uiState.update {
             it.copy(
-                inspectedPeerId = peerId,
-                inspectedPeerName = peerName,
-                inspectedPeerAntiCount = it.antiRatings[peerId] ?: 0,
-                inspectedPeerAntiMine = peerId in it.myAntiRatings,
+                inspectedPeerId = peerId, inspectedPeerName = peerName,
+                inspectedPeerHearts = 0, inspectedPeerHeartMine = false,
+                inspectedPeerAntiCount = it.antiRatings[peerId] ?: 0, inspectedPeerAntiMine = peerId in it.myAntiRatings,
+                inspectedPeerAntiWarning = false, inspectedPeerAntiUntilMs = 0L,
             )
         }
         viewModelScope.launch {
