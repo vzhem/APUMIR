@@ -1864,14 +1864,27 @@ class GroupChatViewModel @Inject constructor(
     }
 
     // Раунд 203: «Поделиться в APU» - друзья, группы+темы, каналы+посты.
-    private val forwardResolver = com.vladimir.messenger.data.forward.ForwardResolver(chatRepository, groupRepository, appContext)
-
-    suspend fun forwardTargets(): List<com.vladimir.messenger.ui.components.ForwardTarget> =
-        forwardResolver.forwardTargets()
+    suspend fun forwardTargets(): List<com.vladimir.messenger.ui.components.ForwardTarget> {
+        val nicks = chatRepository.forwardFriendUsernames()
+        val friends = chatRepository.forwardFriends().map {
+            ForwardTarget(ForwardKind.FRIEND, it.id, it.contactName, subtitle = nicks[it.contactId].orEmpty())
+        }
+        val groups = groupRepository.forwardGroups().map {
+            com.vladimir.messenger.ui.components.ForwardTarget(
+                com.vladimir.messenger.ui.components.ForwardKind.GROUP,
+                it.id,
+                it.title,
+                it.isChannel,
+            )
+        }
+        return friends + groups
+    }
 
     /** Темы группы / посты канала для второго шага выбора цели. */
     suspend fun forwardTopics(groupId: String): List<com.vladimir.messenger.ui.components.ForwardTopic> =
-        forwardResolver.forwardTopics(groupId)
+        groupRepository.forwardTopics(groupId).map {
+            com.vladimir.messenger.ui.components.ForwardTopic(it.id, it.name, it.iconEmoji)
+        }
 
     /**
      * Раунд 203: переслать текст в выбранную цель. Над пересылаемым
@@ -1911,8 +1924,37 @@ class GroupChatViewModel @Inject constructor(
     }
 
     /** Раунд 203: тап по источнику пересылки - куда открывать. */
-    suspend fun resolveForwardTap(ref: com.vladimir.messenger.util.ForwardMarker.Ref): com.vladimir.messenger.util.ForwardMarker.Open =
-        forwardResolver.resolveForwardTap(ref)
+    suspend fun resolveForwardTap(ref: com.vladimir.messenger.util.ForwardMarker.Ref): com.vladimir.messenger.util.ForwardMarker.Open {
+        return if (!ref.isGroup) {
+            val chat = chatRepository.forwardChatByContact(ref.id)
+            if (chat == null) {
+                com.vladimir.messenger.util.ForwardMarker.Open.Missing(appContext.getString(R.string.cd_no_contact))
+            } else {
+                com.vladimir.messenger.util.ForwardMarker.Open.Chat(chat.id, chat.contactName, chat.contactId)
+            }
+        } else {
+            val group = groupRepository.forwardGroupById(ref.id)
+            if (group == null || group.isLeft) {
+                // Раунд 203 (владелец): вместо «недоступно» - вступить/подписаться.
+                if (ref.slug.isNotBlank()) {
+                    com.vladimir.messenger.util.ForwardMarker.Open.Join(
+                        com.vladimir.messenger.data.group.GroupInviteLinks.build(
+                            ref.slug,
+                            ref.id,
+                            ref.ownerId.takeIf { it.isNotBlank() },
+                            ref.isChannel,
+                            false,
+                            ref.topicId.takeIf { it.isNotBlank() },
+                        )
+                    )
+                } else {
+                    com.vladimir.messenger.util.ForwardMarker.Open.Missing(appContext.getString(R.string.cd_no_invite_link))
+                }
+            } else {
+                com.vladimir.messenger.util.ForwardMarker.Open.Group(group.id, ref.topicId.takeIf { it.isNotBlank() })
+            }
+        }
+    }
 
     private companion object {
         /** р237: черновик уходит партнёру не чаще раза в 1.5 с. */
