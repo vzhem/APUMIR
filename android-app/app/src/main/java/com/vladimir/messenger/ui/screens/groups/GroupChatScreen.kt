@@ -15,6 +15,7 @@ import com.vladimir.messenger.ui.components.ApuNotificationBadge
 import com.vladimir.messenger.ui.components.ApuSettingsDialog
 import com.vladimir.messenger.ui.components.ApuBubbleCard
 import com.vladimir.messenger.ui.components.ApuBubbleTextColor
+import com.vladimir.messenger.ui.components.MessageQuoteBlock
 import com.vladimir.messenger.ui.components.ApuBubbleMutedColor
 import com.vladimir.messenger.ui.components.ApuBubbleAccentColor
 import com.vladimir.messenger.ui.components.ApuAntiRatingInlineBadge
@@ -1853,7 +1854,6 @@ fun GroupChatScreen(
     }
 }
 
-
 /** Полоса тем не отнимает ширину у сообщений и поля ввода. */
 @Composable
 private fun TopicTabs(
@@ -2421,7 +2421,7 @@ private fun MessageBubble(
                 // сообщению (если оно в загруженной части ветки).
                 val quoteId = message.replyToId
                 if (!quoteId.isNullOrBlank()) {
-                    QuoteBlock(
+                    MessageQuoteBlock(
                         author = message.replyAuthor,
                         text = message.replyText,
                         color = bubbleTextColor,

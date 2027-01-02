@@ -1,7 +1,6 @@
 package com.vladimir.messenger.ui.screens.groups
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,56 +29,6 @@ import androidx.compose.ui.unit.dp
 import com.vladimir.messenger.R
 import com.vladimir.messenger.ui.components.ApuBubbleMutedColor
 import com.vladimir.messenger.ui.components.ApuBubbleTextColor
-
-/**
- * Цитата ответа внутри пузыря: цветная полоса слева, имя автора и текст.
- *
- * Текст цитаты хранится рядом с сообщением (колонки `replyAuthor`/`replyText`),
- * поэтому цитата рисуется даже тогда, когда исходное сообщение удалено или не
- * доехало до этого телефона. Тап прокручивает ленту к исходному сообщению.
- */
-@Composable
-internal fun QuoteBlock(
-    author: String,
-    text: String,
-    color: Color,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 4.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 2.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .heightIn(min = 30.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)),
-        )
-        Spacer(Modifier.width(6.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                author.ifBlank { stringResource(R.string.group_message_placeholder) },
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text.ifBlank { stringResource(R.string.grp_attachment) },
-                style = MaterialTheme.typography.bodySmall,
-                color = color.copy(alpha = 0.85f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
 
 /** Цитата над полем ввода: видно, на что отвечаем, и можно отменить ответ. */
 @Composable
