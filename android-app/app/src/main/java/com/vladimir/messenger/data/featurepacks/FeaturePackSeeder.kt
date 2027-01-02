@@ -32,6 +32,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import com.vladimir.messenger.util.sha256OfFile
 
 /**
  * Раздача пакетов функций (docs/FEATURE_PACKS.md). Порядок источников —
@@ -623,16 +624,3 @@ class FeaturePackSeeder @Inject constructor(
     }
 }
 
-/** SHA-256 файла пакета: сверка с объявлением роя и официальным манифестом. */
-internal fun sha256OfFile(file: File): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    file.inputStream().use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val read = input.read(buffer)
-            if (read <= 0) break
-            digest.update(buffer, 0, read)
-        }
-    }
-    return digest.digest().joinToString("") { "%02x".format(it) }
-}

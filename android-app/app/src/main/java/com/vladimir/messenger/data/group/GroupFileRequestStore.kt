@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Base64
+import com.vladimir.messenger.util.decodeBase64UrlUtf8
 
 /**
  * Мои просьбы о файлах групп на диске (рой, этап 10).
@@ -128,11 +129,7 @@ class GroupFileRequestStore(private val file: File) {
         Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(StandardCharsets.UTF_8))
 
     /** Пустая ячейка - пустая строка (пустой base64 законен). */
-    private fun decode(value: String): String? = try {
-        String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8)
-    } catch (_: IllegalArgumentException) {
-        null
-    }
+    private fun decode(value: String): String? = decodeBase64UrlUtf8(value)
 
     companion object {
         const val HEADER = "apu-group-file-requests-v1"

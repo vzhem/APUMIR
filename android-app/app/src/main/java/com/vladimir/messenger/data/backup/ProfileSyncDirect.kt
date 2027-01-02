@@ -62,14 +62,7 @@ object ProfileSyncDirect {
     fun newToken(): String = String.format("%08x", RANDOM.nextInt())
 
     /** Первый Wi-Fi/LAN-адрес этого устройства (для показа на экране). */
-    fun lanIpv4(): String? = runCatching {
-        NetworkInterface.getNetworkInterfaces().asSequence()
-            .filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.asSequence() }
-            .filter { it.isSiteLocalAddress }
-            .mapNotNull { it.hostAddress }
-            .firstOrNull { !it.contains(':') }
-    }.getOrNull()
+    fun lanIpv4(): String? = com.vladimir.messenger.util.lanIpv4Address()
 
     // ── Источник: одноразовый сервер раздачи ────────────────────────────────
 

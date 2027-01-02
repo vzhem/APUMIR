@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import com.vladimir.messenger.util.decodeBase64UrlUtf8
 
 /**
  * Стикер из каталога РОЯ (раунд 139): чей-то стикер, который хранят другие
@@ -391,11 +392,7 @@ class StickerLibrary @Inject constructor(
     private fun encode(value: String): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(StandardCharsets.UTF_8))
 
-    private fun decode(value: String): String? = try {
-        String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8)
-    } catch (_: IllegalArgumentException) {
-        null
-    }
+    private fun decode(value: String): String? = decodeBase64UrlUtf8(value)
 
     companion object {
         private const val TAG = "StickerLibrary"

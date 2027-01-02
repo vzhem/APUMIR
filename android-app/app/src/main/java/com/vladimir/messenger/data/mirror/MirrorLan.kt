@@ -36,14 +36,7 @@ object MirrorLan {
     /** Сколько ждать того, кто придёт за файлом (открытие/докачка вручную). */
     private const val IDLE_TIMEOUT_MS = 10 * 60_000L
 
-    fun localIpv4(): String? = runCatching {
-        NetworkInterface.getNetworkInterfaces().asSequence()
-            .filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.asSequence() }
-            .filter { it.isSiteLocalAddress }
-            .mapNotNull { it.hostAddress }
-            .firstOrNull { !it.contains(':') }
-    }.getOrNull()
+    fun localIpv4(): String? = com.vladimir.messenger.util.lanIpv4Address()
 
     fun newToken(): String =
         String.format("%08x", java.security.SecureRandom().nextInt())

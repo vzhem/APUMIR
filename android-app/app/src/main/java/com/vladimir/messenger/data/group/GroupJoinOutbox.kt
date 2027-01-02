@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Base64
+import com.vladimir.messenger.util.decodeBase64UrlUtf8
 
 /**
  * Очередь исходящих заявок на вступление.
@@ -121,11 +122,7 @@ class GroupJoinOutbox(private val root: File) {
     private fun encode(value: String): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(StandardCharsets.UTF_8))
 
-    private fun decode(value: String): String? = try {
-        String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8)
-    } catch (_: IllegalArgumentException) {
-        null
-    }
+    private fun decode(value: String): String? = decodeBase64UrlUtf8(value)
 
     companion object {
         private const val HEADER = "APU-JOIN1"
