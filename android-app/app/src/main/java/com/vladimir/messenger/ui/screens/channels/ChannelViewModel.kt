@@ -710,14 +710,27 @@ class ChannelViewModel @Inject constructor(
     // ===== Раунд 212: «Поделиться в APU» - пересылка поста внутрь APU =====
 
     /** Цели пересылки: друзья и сообщества (тот же список, что в личных чатах). */
-    private val forwardResolver = com.vladimir.messenger.data.forward.ForwardResolver(chatRepository, groupRepository, appContext)
-
-    suspend fun forwardTargets(): List<com.vladimir.messenger.ui.components.ForwardTarget> =
-        forwardResolver.forwardTargets()
+    suspend fun forwardTargets(): List<com.vladimir.messenger.ui.components.ForwardTarget> {
+        val nicks = chatRepository.forwardFriendUsernames()
+        val friends = chatRepository.forwardFriends().map {
+            ForwardTarget(ForwardKind.FRIEND, it.id, it.contactName, subtitle = nicks[it.contactId].orEmpty())
+        }
+        val groups = groupRepository.forwardGroups().map {
+            com.vladimir.messenger.ui.components.ForwardTarget(
+                com.vladimir.messenger.ui.components.ForwardKind.GROUP,
+                it.id,
+                it.title,
+                it.isChannel,
+            )
+        }
+        return friends + groups
+    }
 
     /** Темы группы / посты канала для второго шага выбора цели. */
     suspend fun forwardTopics(groupId: String): List<com.vladimir.messenger.ui.components.ForwardTopic> =
-        forwardResolver.forwardTopics(groupId)
+        groupRepository.forwardTopics(groupId).map {
+            com.vladimir.messenger.ui.components.ForwardTopic(it.id, it.name, it.iconEmoji)
+        }
 
     /**
      * Раунд 213: короткая ссылка-приглашение для «Пригласить по QR коду»
